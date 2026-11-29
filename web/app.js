@@ -848,9 +848,9 @@ function vReg() {
       const nm = x.byName || rcvName(x.by), rem = retRemark(x);
       h += rqCard({ where: 'ret', req: x.no, store: x.store, tapA: 'editReturn', tapV: x.id, status: x.serial ? ['On CUIMS', 'c-ok'] : ['Not on CUIMS yet', 'c-gd'],
         meta: ['came ' + fmtShort(x.recvDate || x.date), esc(rcvLabel(x.by)) + (nm ? ' ' + esc(nm) : ''), x.items.length + (x.items.length === 1 ? ' article' : ' articles')],
-        chips: x.serial ? '<div class="scrow"><span class="stag ret" style="position:static">Serial</span>' + serFmt(x.serial) + '</div>' : '',
+        chips: (x.corrOf ? '<div class="scrow"><span class="sc gd">Correction part of ' + esc(x.no) + '</span></div>' : '') + (x.serial ? '<div class="scrow"><span class="stag ret" style="position:static">Serial</span>' + serFmt(x.serial) + '</div>' : ''),
         left: x.items.map(i => ({ code: i.code, qty: i.qty })), leftWord: x.serial ? 'returned article' : 'article to return', leftWords: x.serial ? 'returned articles' : 'articles to return', leftCls: x.serial ? 'okl' : 'retl',
-        cta: x.serial ? '<button class="btn sm ret full" data-a="verRet" data-v="' + x.id + '">' + (x.verified ? (x.verified.issues ? 'Verify again · ' + x.verified.issues + ' to check' : 'Verified ✓ · check again') : 'Verify on CUIMS') + '</button>' : '<button class="btn ret full" data-a="retCuims" data-v="' + x.id + '">Return on CUIMS · ' + x.items.length + ' articles</button>' });
+        cta: x.serial ? '<button class="btn sm ret full" data-a="verRet" data-v="' + x.id + '">' + (x.verified ? (x.verified.issues ? 'Verify again · ' + x.verified.issues + ' to check' : 'Verified ✓ · check again') : 'Verify on CUIMS') + '</button><button class="btn sm full" data-a="rcorrOpen" data-v="' + x.id + '" style="margin-top:8px">Correct quantities after return</button>' : '<button class="btn ret full" data-a="retCuims" data-v="' + x.id + '">Return on CUIMS · ' + x.items.length + ' articles</button>' });
     });
   }
   return h + '</main>';
@@ -879,7 +879,7 @@ function shReturn() {
   const f = ui.form;
   let h = '<div class="row"><h2>' + (f._new ? 'New return' : 'Return ' + esc(f.no)) + '</h2><button class="btn sm ghost" data-a="closeSheet">Close</button></div>';
   if (f._new && f._autoNo) f.no = nextReturnNo(f.recvDate || today());
-  const dupNo = S.returns.some(x => String(x.no).toUpperCase() === String(f.no || '').trim().toUpperCase() && x.id !== f.id);
+  const dupNo = S.returns.some(x => String(x.no).toUpperCase() === String(f.no || '').trim().toUpperCase() && x.id !== f.id && !(f.id && retRoot(x) === retRoot(f)));
   h += '<div class="grid2"><label class="f">Return No (yours)<input type="text" data-f="no" data-retno="1" value="' + esc(f.no) + '" class="mono" autocapitalize="characters"><span class="rcvname ' + (dupNo ? 'new' : 'ok') + '">' + (dupNo ? 'Already used. Next free: ' + esc(nextReturnNo(f.recvDate || today())) : RET_RE.test(f.no || '') ? 'Free to use' : 'Format R-DDMM-NN, e.g. ' + esc(nextReturnNo(f.recvDate || today()))) + '</span></label><label class="f">Against Issue No<input type="text" data-f="against" value="' + esc(f.against) + '" class="mono" inputmode="numeric"></label></div>';
   h += '<label class="f">Store (Project Area)<input type="text" data-f="store" list="areaList" value="' + esc(f.store) + '" autocapitalize="characters"></label>' + areaDatalist();
   h += '<div class="grid2"><label class="f">Returned by (GA or E code)<input type="text" data-f="by" value="' + esc(f.by) + '" class="mono" inputmode="numeric" maxlength="6"></label><label class="f">Name<input type="text" data-f="byName" value="' + esc(f.byName || '') + '"></label></div>';
@@ -890,6 +890,7 @@ function shReturn() {
   h += '<label class="f">Overall remarks<input type="text" data-f="remarks" value="' + esc(f.remarks || '') + '"></label>';
   h += '<div class="grid2"><label class="f">Entered by (name)<input type="text" data-f="ebName" value="' + esc(f.ebName) + '"></label><label class="f">Emp code<input type="text" data-f="ebEmp" value="' + esc(f.ebEmp) + '"></label></div>';
   h += '<div class="sect">Items</div>' + itemRowsHtml(f.items) + '<button class="btn ghost" data-a="addItem">+ Add item</button>';
+  if (!f._new && f.serial) h += '<button class="btn full" data-a="rcorrOpen" data-v="' + f.id + '">Correct quantities after return</button>';
   h += '<button class="btn ret full" data-a="saveReturnCuims">Save & return on CUIMS</button>';
   h += '<div class="grid2">' + (f._new ? '<span></span>' : '<button class="btn warn" data-a="delReturn">Delete</button>') + '<button class="btn main" data-a="saveReturn">Save only</button></div>';
   return h;
@@ -1496,8 +1497,14 @@ function countKey(k) {
 }
 function countOpenFail() { openCountCycle(); }
 function countListSig() { return (S.countList || []).join('|') + '#' + (S.countPerDay || 0); }
-function diffOf(i) { if (i.physical === '' || i.physical == null || isNaN(parseFloat(i.physical))) return null; return Math.round((parseFloat(i.physical) - i.system) * 1000) / 1000; }
-function countSummary(c) { let m = 0, ex = 0, sh = 0, left = 0; c.items.forEach(i => { const d = diffOf(i); if (d === null) left++; else if (d === 0) m++; else if (d > 0) ex++; else sh++; }); return { m, ex, sh, left }; }
+function pendAdj(i, c) { // pending in system = already gone from shelf (minus); pending physically = still on shelf (plus)
+  if (c && countLocked(c)) return i.adjV ? { s: Number(i.pendSys) || 0, p: Number(i.pendPhys) || 0 } : { s: 0, p: 0 };
+  return { s: (i.pend && i.pend.sys === false) ? 0 : countPend(i.code).qty, p: i.pend && i.pend.phys ? Number(i.pend.physQty) || 0 : 0 }; }
+function expOf(i, c) { const a = pendAdj(i, c); return Math.round(((Number(i.system) || 0) - a.s + a.p) * 1000) / 1000; }
+function diffOf(i, c) { if (i.physical === '' || i.physical == null || isNaN(parseFloat(i.physical))) return null; return Math.round((parseFloat(i.physical) - expOf(i, c)) * 1000) / 1000; }
+function adjLine(i, c) { const a = pendAdj(i, c); if (!a.s && !a.p) return ''; const u = esc(i.uom || '');
+  return '<div class="note" style="margin-top:6px;background:#F4F1FD;border-radius:12px;padding:8px 12px;color:#4B3F8F">System ' + num(i.system) + (a.s ? ' − ' + num(a.s) + ' pending in system' : '') + (a.p ? ' + ' + num(a.p) + ' pending physically' : '') + ' = <b>Expected ' + num(expOf(i, c)) + ' ' + u + '</b></div>'; }
+function countSummary(c) { let m = 0, ex = 0, sh = 0, left = 0; c.items.forEach(i => { const d = diffOf(i, c); if (d === null) left++; else if (d === 0) m++; else if (d > 0) ex++; else sh++; }); return { m, ex, sh, left }; }
 function vCount() {
   const c = (S.counts || []).find(x => String(x.id) === String(ui.countId)) || countDraft();
   if (!c) { ui.view = 'countStart'; return vCountStart(); }
@@ -1513,12 +1520,12 @@ function vCount() {
   if (open) { const PO = countPendOpen(c); if (PO.length) h += '<div class="banner t-no" style="display:block"><b>' + PO.length + ' article' + (PO.length === 1 ? ' is' : 's are') + ' still pending for issue.</b> Keep or remove ' + (PO.length === 1 ? 'it' : 'each one') + ' so your count is not affected: ' + PO.slice(0, 4).map(x => esc(x.i.name)).join(', ') + (PO.length > 4 ? '…' : '') + '<div class="grid2" style="margin-top:8px"><button class="btn sm" data-a="cpKeepAll">Keep all</button><button class="btn sm danger-t" data-a="cpRemoveAll">Remove all</button></div></div>'; }
   h += '<div class="card" style="overflow:hidden">';
   c.items.forEach((i, idx) => {
-    const d = diffOf(i);
+    const d = diffOf(i, c);
     const tag = d === null ? '' : d === 0 ? pill('Match', 'c-ok') : d > 0 ? pill('Excess +' + num(d), 'c-in') : pill('Short ' + num(d), 'c-no');
     const V = i.variants || [];
     const eq = c.mode === 'emp' ? ((EMP().sessions.find(k => String(k.id) === String(c.emp)) || { people: [] }).people[i.by || 0] || {}) : null;
     h += '<div class="line"><div class="row"><b>' + (idx + 1) + '. ' + esc(i.name) + '</b>' + tag + '</div>' + (eq ? '<div class="note">Counted by ' + esc(eq.name || '') + '</div>' : '') + '<div class="row" style="align-items:center">' + meta([esc(i.code), 'System ' + num(i.system) + ' ' + esc(i.uom)]) +
-      (open && !V.length ? '<input type="number" inputmode="decimal" data-cnt="' + idx + '" value="' + esc(i.physical) + '" placeholder="Physical" style="width:120px;text-align:right">' : '<b class="qty">' + (i.physical === '' ? '–' : num(i.physical)) + ' ' + esc(i.uom) + '</b>') + '</div>' + countPendBox(i, idx, open) + countRemBox(i, idx, open) +
+      (open && !V.length ? '<input type="number" inputmode="decimal" data-cnt="' + idx + '" value="' + esc(i.physical) + '" placeholder="Physical" style="width:120px;text-align:right">' : '<b class="qty">' + (i.physical === '' ? '–' : num(i.physical)) + ' ' + esc(i.uom) + '</b>') + '</div>' + adjLine(i, c) + countPendBox(i, idx, open) + countRemBox(i, idx, open) +
       (V.length && !open ? '<div class="vbox">' + V.map((v, k) => '<div class="vrow"><div class="vhead"><b>Batch ' + (k + 1) + ' · ' + num(v.qty) + ' ' + esc(i.uom) + '</b><span class="note">' + (v.mfd ? 'MFD ' + fmtShort(v.mfd) : '') + (v.exp ? ' · EXP ' + fmtShort(v.exp) : '') + '</span></div></div>').join('') + '</div>' : '') +
       (V.length && open ? '<div class="vbox">' + V.map((v, k) => { const dl = v.exp ? days(v.exp) * -1 : null;
         return '<div class="vrow"><div class="vhead"><b>Batch ' + (k + 1) + '</b>' + (v.exp ? pill(dl < 0 ? 'Expired' : dl + ' days left', dl < 0 ? 'c-no' : dl <= 15 ? 'c-no' : dl <= expDays() ? 'c-gd' : 'c-ok') : '') + '<button class="xbtn" data-a="varDel" data-v="' + idx + '|' + k + '" aria-label="Remove batch">' + ico('x', 16) + '</button></div>' +
@@ -1728,9 +1735,9 @@ function empSheetDef() {
 }
 function empResultDef() {
   const p = rptPref('empResult'), c = (S.counts || []).find(k => String(k.id) === String(ui.countExportId)), x = c ? EMP().sessions.find(k => String(k.id) === String(c.emp)) : null, off = (ui.sheet && ui.sheet.rowOff) || {}, all = [];
-  if (c) c.items.forEach(i => { const d = diffOf(i), res = d === null ? 'Not counted' : d === 0 ? 'Match' : d > 0 ? 'Excess' : 'Short', v = (i.variants || [])[0] || {};
-    all.push({ _k: (i.by || 0) + '|' + i.code, _p: i.by || 0, _res: res, _lab: i.name, _sub: i.code + ' · ' + res, 'Item code': i.code, Item: i.name, UOM: i.uom, 'System stock': Number(i.system) || 0, Counted: i.physical === '' || i.physical == null ? '–' : Number(i.physical), Difference: d === null ? '' : (d > 0 ? '+' : '') + num(d), Result: res, Remarks: (c.status === 'done' && i.remark != null ? i.remark : countRemark(i, true)) || '–', 'Mfg. Date': v.mfd ? mdy(v.mfd) : '–', 'Expiry Date': v.exp ? mdy(v.exp) : '–' }); });
-  const K = ['Item code', 'Item', 'UOM', 'System stock', 'Counted', 'Difference', 'Result', 'Remarks', 'Mfg. Date', 'Expiry Date'];
+  if (c) c.items.forEach(i => { const d = diffOf(i, c), res = d === null ? 'Not counted' : d === 0 ? 'Match' : d > 0 ? 'Excess' : 'Short', v = (i.variants || [])[0] || {};
+    all.push({ _k: (i.by || 0) + '|' + i.code, _p: i.by || 0, _res: res, _lab: i.name, _sub: i.code + ' · ' + res, 'Item code': i.code, Item: i.name, UOM: i.uom, 'System stock': Number(i.system) || 0, Expected: expOf(i, c), Counted: i.physical === '' || i.physical == null ? '–' : Number(i.physical), Difference: d === null ? '' : (d > 0 ? '+' : '') + num(d), Result: res, Remarks: (c.status === 'done' && i.remark != null ? i.remark : countRemark(i, true)) || '–', 'Mfg. Date': v.mfd ? mdy(v.mfd) : '–', 'Expiry Date': v.exp ? mdy(v.exp) : '–' }); });
+  const K = ['Item code', 'Item', 'UOM', 'System stock', 'Expected', 'Counted', 'Difference', 'Result', 'Remarks', 'Mfg. Date', 'Expiry Date'];
   return { cols: K.map(k => [k, k]), all, rows: all.filter(r => !off[r._k]), c, x, when: c ? (c.doneAt || new Date().toISOString()) : new Date().toISOString(), draft: !!(c && c.status !== 'done'), file: 'Employee-Count-Result-' + (c ? isoOf(new Date(c.doneAt || Date.now())) : '') };
 }
 function empSheetPdf(p, D) {
@@ -1766,7 +1773,7 @@ async function empResultPdf(p, D) {
   const c = D.c, x = D.x; if (!c) return; const doc = pdfDoc(p.orient === 'l'); if (!doc) return;
   const W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight(), fs = p.font === 's' ? 7.8 : p.font === 'b' ? 10 : 8.6;
   const C = { Match: [26, 128, 69], Excess: [41, 84, 191], Short: [191, 38, 59], 'Not counted': [107, 111, 118] };
-  const cols = orderedCols(p, D).filter(k => colOn(p, k[0])), AL = { UOM: 'center', 'System stock': 'right', Counted: 'right', Difference: 'right', Result: 'center', 'Mfg. Date': 'center', 'Expiry Date': 'center' };
+  const cols = orderedCols(p, D).filter(k => colOn(p, k[0])), AL = { UOM: 'center', 'System stock': 'right', Expected: 'right', Counted: 'right', Difference: 'right', Result: 'center', 'Mfg. Date': 'center', 'Expiry Date': 'center' };
   const TOP = 30, HEAD = 8, BOT = H - 12, SIGN = meSig(p) ? 38.5 : 30, A = BOT - TOP - HEAD, people = x ? x.people : [{ name: '', code: '', desig: '', photos: [] }];
   let first = true; loader(true, 'Making the PDF');
   try {
@@ -1778,7 +1785,7 @@ async function empResultPdf(p, D) {
           headStyles: { fillColor: [44, 46, 51], textColor: 255, fontStyle: 'bold', fontSize: fs - 0.4, minCellHeight: HEAD, valign: 'middle' },
           styles: { fontSize: fs, textColor: INK, lineColor: [214, 214, 219], lineWidth: { bottom: 0.2 }, minCellHeight: PL.rh, valign: 'middle', overflow: 'ellipsize', cellPadding: { left: 1.8, right: 1.8, top: 0.5, bottom: 0.5 } }, alternateRowStyles: { fillColor: [249, 249, 250] },
           didParseCell: d => { const kk = cols[d.column.index][0]; d.cell.styles.halign = AL[kk] || 'left'; if (d.section !== 'body') return; const res = chunk[d.row.index]._res;
-            if (kk === 'Counted') d.cell.styles.fontStyle = 'bold'; if (kk === 'Difference' || kk === 'Result') { d.cell.styles.fontStyle = 'bold'; d.cell.styles.textColor = C[res] || INK; } } });
+            if (kk === 'Counted' || kk === 'Expected') d.cell.styles.fontStyle = 'bold'; if (kk === 'Difference' || kk === 'Result') { d.cell.styles.fontStyle = 'bold'; d.cell.styles.textColor = C[res] || INK; } } });
         if (pg === PL.rows.length - 1) { const sub = q.subDate ? 'Submitted ' + mdy(q.subDate) + (q.subTime ? ' · ' + String(q.subTime).padStart(4, '0') + ' Hrs' : '') : '';
           const B = [['Counted by', q.name, [q.code, q.desig].filter(Boolean).join(' · '), sub]]; if (p.sign) B.push(meBox('Received & Reported by', D.draft ? '' : 'Locked ' + hrsDT(c.doneAt), meSig(p))); if (p.mgr) B.push(mgrBox());
           signBoxes(doc, BOT - 2 - signH(B, false), B, false); } }); });
@@ -1958,8 +1965,8 @@ function vCountLog() {
   return h + '</main>';
 }
 function countRows(list) {
-  const rows = []; list.forEach(c => c.items.forEach((i, n) => { const d = diffOf(i), res = d === null ? 'Not counted' : d === 0 ? 'Match' : d > 0 ? 'Excess' : 'Short';
-    rows.push({ _k: c.id + '|' + i.code, _res: res, Count: c.status === 'done' ? hrsDT(c.doneAt || c.startedAt) : fmtLong(c.date) + ' (draft)', '#': n + 1, 'Item code': i.code, Item: i.name, UOM: i.uom, 'System stock': Number(i.system) || 0, Counted: i.physical === '' || i.physical == null ? '–' : Number(i.physical), Difference: d === null ? '' : (d > 0 ? '+' : '') + num(d), Result: res, Remarks: (c.status === 'done' && i.remark != null ? i.remark : countRemark(i, true)) || '–',
+  const rows = []; list.forEach(c => c.items.forEach((i, n) => { const d = diffOf(i, c), res = d === null ? 'Not counted' : d === 0 ? 'Match' : d > 0 ? 'Excess' : 'Short';
+    rows.push({ _k: c.id + '|' + i.code, _res: res, Count: c.status === 'done' ? hrsDT(c.doneAt || c.startedAt) : fmtLong(c.date) + ' (draft)', '#': n + 1, 'Item code': i.code, Item: i.name, UOM: i.uom, 'System stock': Number(i.system) || 0, Expected: expOf(i, c), Counted: i.physical === '' || i.physical == null ? '–' : Number(i.physical), Difference: d === null ? '' : (d > 0 ? '+' : '') + num(d), Result: res, Remarks: (c.status === 'done' && i.remark != null ? i.remark : countRemark(i, true)) || '–',
       'Batches (Qty · MFD · Expiry)': (i.variants || []).map(v => num(v.qty) + (v.mfd ? ' · MFD ' + mdy(v.mfd) : '') + (v.exp ? ' · EXP ' + mdy(v.exp) : '')), 'Counted by': (c.by || {}).name || '' }); }));
   return rows;
 }
@@ -1973,7 +1980,7 @@ function countDef() {
   const all = countRows(list), off = (ui.sheet && ui.sheet.rowOff) || {};
   const rows = all.filter(r => countFOk(p.rowF || 'all', r._res) && !off[r._k]);
   const one = list.length === 1 ? list[0] : null, when = one ? (one.status === 'done' ? one.doneAt || one.startedAt : new Date().toISOString()) : new Date().toISOString();
-  const K = ['#', 'Item code', 'Item', 'UOM', 'System stock', 'Counted', 'Difference', 'Result', 'Remarks', 'Batches (Qty · MFD · Expiry)', 'Counted by'];
+  const K = ['#', 'Item code', 'Item', 'UOM', 'System stock', 'Expected', 'Counted', 'Difference', 'Result', 'Remarks', 'Batches (Qty · MFD · Expiry)', 'Counted by'];
   const cols = (one ? K : ['Count'].concat(K)).map(k => [k, k]);
   const cnt = k => rows.filter(r => r._res === k).length;
   return { cols, rows, all, list, one, when, draft: !!(one && one.status !== 'done'), chips: [['Articles', rows.length], ['Match', cnt('Match')], ['Excess', cnt('Excess')], ['Short', cnt('Short')], ['Not counted', cnt('Not counted')]],
@@ -2065,7 +2072,7 @@ function countPdf2(p, D) {
     y = ty + 19; } else y += 6;
   const cols = orderedCols(p, D).filter(c => colOn(p, c[0]));
   const body = D.rows.map(r => cols.map(c => cellText(r[c[0]], '\n')));
-  const AL = { '#': 'center', UOM: 'center', 'System stock': 'right', Counted: 'right', Difference: 'right', Result: 'center' };
+  const AL = { '#': 'center', UOM: 'center', 'System stock': 'right', Expected: 'right', Counted: 'right', Difference: 'right', Result: 'center' };
   const colStyles = {}; cols.forEach((c, i) => { colStyles[i] = { halign: AL[c[0]] || 'left' }; if (c[0] === '#') colStyles[i].cellWidth = 9; if (c[0] === 'Batches (Qty · MFD · Expiry)') colStyles[i].fontSize = fs - 0.7; });
   doc.autoTable({ startY: y, margin: { left: 12, right: 12, bottom: 16 }, tableWidth: W - 24, head: [cols.map(c => c[1])], body, columnStyles: colStyles, rowPageBreak: 'avoid',
     headStyles: { fillColor: [44, 46, 51], textColor: 255, fontStyle: 'bold', fontSize: fs, cellPadding: { top: 2.4, bottom: 2.4, left: 1.8, right: 1.8 }, valign: 'middle' },
@@ -2073,7 +2080,7 @@ function countPdf2(p, D) {
     alternateRowStyles: { fillColor: [249, 249, 250] },
     didParseCell: d => { if (d.section === 'head') d.cell.styles.halign = AL[cols[d.column.index][0]] || 'left';
       if (d.section !== 'body') return; const k = cols[d.column.index][0], res = D.rows[d.row.index]._res;
-      if (k === 'Counted') d.cell.styles.fontStyle = 'bold';
+      if (k === 'Counted' || k === 'Expected') d.cell.styles.fontStyle = 'bold';
       if (k === 'Difference' || k === 'Result') { d.cell.styles.fontStyle = 'bold'; d.cell.styles.textColor = C[res] || INK; } } });
   if (p.sign || p.mgr) pdfSign(doc, p.sign, p.mgr, meSig(p));
   const n = doc.getNumberOfPages();
@@ -2176,7 +2183,7 @@ function reqDateOf(req) {
 }
 function searchRows() { const rows = []; searchRecords().forEach(x => x.items.forEach(i => rows.push({ Type: x.type, Date: x.date ? fmtLong(x.date) : '', Time: x.time || '', 'Slip / Return No': x.no, 'Serial No': x.serial, Store: x.store, 'Issued to / Returned by': x.who, 'Request / Against': x.reqs, 'Item code': i.code, Item: i.name || itemName(i.code), Qty: Number(i.qty), UOM: i.uom || '', 'Item remark': i.remark || '', 'Entered by': x.by.name || '', 'Emp code': x.by.emp || '' }))); return rows; }
 function colOn(p, k) { return p.cols[k] !== false; }
-function orderedCols(p, D) { const o = p.order || []; return D.cols.slice().sort((a, b) => { const i = o.indexOf(a[0]), j = o.indexOf(b[0]); return (i < 0 ? 999 + D.cols.indexOf(a) : i) - (j < 0 ? 999 + D.cols.indexOf(b) : j); }); }
+function orderedCols(p, D) { let o = p.order || []; if (o.length && o.includes('System stock') && !o.includes('Expected') && D.cols.some(c => c[0] === 'Expected')) { o = o.slice(); o.splice(o.indexOf('System stock') + 1, 0, 'Expected'); } return D.cols.slice().sort((a, b) => { const i = o.indexOf(a[0]), j = o.indexOf(b[0]); return (i < 0 ? 999 + D.cols.indexOf(a) : i) - (j < 0 ? 999 + D.cols.indexOf(b) : j); }); }
 function cellText(v, sep) { return Array.isArray(v) ? v.join(sep) : v == null ? '' : String(v); }
 function openExport(type) { rptPref(type); ui.sheet = { kind: 'export', type }; renderSheet(); }
 function shExport() {
@@ -2476,6 +2483,23 @@ function shCorr() {
   h += '<button class="btn main full" data-a="corrSave">Save correction</button>';
   return h;
 }
+const retRoot = r => r.corrOf || r.id;
+function retParts(id) { const r = S.returns.find(x => String(x.id) === String(id)); if (!r) return []; const root = retRoot(r); return S.returns.filter(x => retRoot(x) === root); }
+function rcorrRows(id) { const by = {};
+  retParts(id).forEach(x => x.items.forEach(i => { const o = by[i.code] = by[i.code] || { code: i.code, done: 0, wait: 0, ser: [] }; if (x.serial) { o.done += Number(i.qty) || 0; if (!o.ser.includes(x.serial)) o.ser.push(x.serial); } else o.wait += Number(i.qty) || 0; }));
+  return Object.values(by).map(o => Object.assign(o, { done: Math.round(o.done * 1000) / 1000, wait: Math.round(o.wait * 1000) / 1000 })); }
+function shRcorr() {
+  const f = ui.form;
+  let h = '<div class="row"><h2>Correction · ' + esc(f.no) + '</h2><button class="btn sm ghost" data-a="closeSheet">Close</button></div>';
+  h += '<div class="note">Type the <b>final</b> quantity from the return paper. The app keeps what is already returned on CUIMS and makes the rest a new return under the same Return No (it gets a new Serial when you fill it).</div>';
+  h += '<div class="card" style="overflow:hidden">' + f.rows.map((o, i) => { const F = parseFloat(o.final), u = esc(itemUom(o.code)); const rem = isNaN(F) ? null : Math.round((F - o.done) * 1000) / 1000;
+    return '<div class="line"><div class="row"><b>' + esc(itemName(o.code)) + '</b><span class="mono note">' + esc(o.code) + '</span></div>' +
+      '<div class="row" style="align-items:center">' + meta(['returned ' + num(o.done), 'pending ' + num(o.wait), o.ser.length ? 'Serial ' + esc(o.ser.join(', ')) : '']) + '<input type="number" inputmode="decimal" data-rcorr="' + i + '" value="' + esc(o.final) + '" style="width:110px;text-align:right"></div>' +
+      (rem === null || rem === o.wait ? '' : rem > 0 ? '<div class="scrow"><span class="sc gd">' + num(rem) + ' ' + u + ' will be pending to return</span></div>' : rem === 0 ? '<div class="scrow"><span class="sc ok">Fully returned, nothing pending</span></div>' : '<div class="scrow"><span class="sc no">Returned ' + num(-rem) + ' ' + u + ' more than final. Make an Issue entry for it.</span></div>') + '</div>'; }).join('') + '</div>';
+  h += '<div class="card pad col" style="gap:8px"><b>Add an article to this return</b><div class="grid2"><input type="text" data-rcadd="code" value="' + esc(f.addCode || '') + '" placeholder="Item code e.g. GR-198" class="mono" autocapitalize="characters"><input type="number" inputmode="decimal" data-rcadd="qty" value="' + esc(f.addQty || '') + '" placeholder="Qty"></div><button class="btn" data-a="rcorrAdd">+ Add article</button></div>';
+  h += '<button class="btn main full" data-a="rcorrSave">Save correction</button>';
+  return h;
+}
 function shPaperDay() {
   const d = ui.sheet.day, RQ = sortBy(requests().filter(r => r.date === d), 'req_asc', r => ({ req: r.req, store: r.store, date: r.date }));
   const withP = RQ.filter(r => paperList(r.req).length), photos = RQ.reduce((n, r) => n + paperList(r.req).length, 0), can = paperOpen(d);
@@ -2647,7 +2671,7 @@ function renderSheet() {
   const el = document.getElementById('sheet');
   if (!ui.sheet) { el.innerHTML = ''; return; }
   const k = ui.sheet.kind;
-  const body = k === 'empZoom' ? '<div class="row"><h2>Signed sheet</h2><button class="btn sm ghost" data-a="closeSheet">Close</button></div><img src="' + esc(ui.sheet.src) + '" style="width:100%;border-radius:14px">' : k === 'zwAdd' ? shZwAdd() : k === 'link' ? shLink() : k === 'retBatch' ? shRetBatch() : k === 'paperDay' ? shPaperDay() : k === 'manReq' ? shManReq() : k === 'mslips' ? shMslips() : k === 'reqStatus' ? shReqStatus() : k === 'corr' ? shCorr() : k === 'batch' ? shBatch() : k === 'newReq' ? shNewReq() : k === 'export' ? shExport() : k === 'signPad' ? shSignPad() : k === 'signPrev' ? shSignPrev() : k === 'crop' ? shCrop() : k === 'backups' ? shBackups() : k === 'start' ? shStart() : k === 'upload' ? shUpload() : k === 'entry' ? shEntry() : k === 'return' ? shReturn() : k === 'editReq' ? shEditReq() : k === 'bulk' ? shBulk() : k === 'mark' ? shMark() : '';
+  const body = k === 'empZoom' ? '<div class="row"><h2>Signed sheet</h2><button class="btn sm ghost" data-a="closeSheet">Close</button></div><img src="' + esc(ui.sheet.src) + '" style="width:100%;border-radius:14px">' : k === 'zwAdd' ? shZwAdd() : k === 'link' ? shLink() : k === 'retBatch' ? shRetBatch() : k === 'paperDay' ? shPaperDay() : k === 'manReq' ? shManReq() : k === 'mslips' ? shMslips() : k === 'reqStatus' ? shReqStatus() : k === 'corr' ? shCorr() : k === 'batch' ? shBatch() : k === 'newReq' ? shNewReq() : k === 'export' ? shExport() : k === 'rcorr' ? shRcorr() : k === 'signPad' ? shSignPad() : k === 'signPrev' ? shSignPrev() : k === 'crop' ? shCrop() : k === 'backups' ? shBackups() : k === 'start' ? shStart() : k === 'upload' ? shUpload() : k === 'entry' ? shEntry() : k === 'return' ? shReturn() : k === 'editReq' ? shEditReq() : k === 'bulk' ? shBulk() : k === 'mark' ? shMark() : '';
   const sc = el.querySelector('.sheet') ? el.querySelector('.sheet').scrollTop : 0;
   el.innerHTML = '<div class="sheetbg" data-a="bgClose"><div class="sheet" role="dialog" aria-modal="true">' + body + '</div></div>';
   el.querySelector('.sheet').scrollTop = sc;
@@ -2731,7 +2755,7 @@ function dataIssues() {
   if (bad.length) out.push({ kind: 'bad', ids: bad.map(l => l.id), n: bad.length });
   const slips = {}; S.entries.forEach(e => (slips[String(e.slip).toUpperCase()] = slips[String(e.slip).toUpperCase()] || []).push(e));
   Object.entries(slips).filter(([k, v]) => v.length > 1).forEach(([k, v]) => out.push({ kind: 'slip', slip: k, n: v.length, stores: v.map(e => e.store) }));
-  const rn = {}; S.returns.forEach(r => (rn[String(r.no).toUpperCase()] = rn[String(r.no).toUpperCase()] || []).push(r));
+  const rn = {}; S.returns.filter(r => !r.corrOf).forEach(r => (rn[String(r.no).toUpperCase()] = rn[String(r.no).toUpperCase()] || []).push(r));
   Object.entries(rn).filter(([k, v]) => v.length > 1).forEach(([k, v]) => out.push({ kind: 'retdup', no: k, ids: v.map(r => r.id), stores: v.map(r => r.store) }));
   const oldF = S.returns.filter(r => !RET_RE.test(String(r.no))); if (oldF.length) out.push({ kind: 'retfmt', n: oldF.length, nos: oldF.map(r => r.no) });
   const miss = S.lines.filter(l => l.status === 'waiting' && stockCount() && !stockFull()[l.code]);
@@ -3795,6 +3819,23 @@ document.addEventListener('click', async ev => {
       N.setCred(v, u, f.p ? f.p : '__keep__', f.auto != null ? f.auto : c.auto !== false); ui.cred[v] = {}; render(); toast('Login saved on this phone.'); break; }
     case 'credDel': if (N && N.setCred && await uiConfirm('Remove the saved login?', 'Delete', true)) { N.setCred(v, '', '', false); ui.cred = ui.cred || {}; ui.cred[v] = {}; render(); toast('Login removed.'); } break;
     case 'homeDate': ui.homeDate = v === today() ? null : v; ui.tab = 'home'; ui.view = null; render(); window.scrollTo(0, 0); break;
+    case 'rcorrOpen': { const r = S.returns.find(x => String(x.id) === String(v)); if (!r) break; const root = S.returns.find(x => x.id === retRoot(r)) || r;
+      ui.form = { id: root.id, no: root.no, rows: rcorrRows(root.id).map(o => Object.assign(o, { final: String(Math.round((o.done + o.wait) * 1000) / 1000) })), addCode: '', addQty: '' }; ui.sheet = { kind: 'rcorr' }; renderSheet(); break; }
+    case 'rcorrAdd': { const f = ui.form; const c = String(f.addCode || '').trim().toUpperCase(), q = parseFloat(f.addQty); if (!c || !(q > 0)) { toast('Enter item code and qty.'); break; }
+      const ex = f.rows.find(o => o.code === c); if (ex) ex.final = String(q); else f.rows.push({ code: c, done: 0, wait: 0, ser: [], final: String(q) }); f.addCode = ''; f.addQty = ''; renderSheet(); break; }
+    case 'rcorrSave': { const f = ui.form, root = S.returns.find(x => x.id === f.id); if (!root) break; let changed = 0; const over = [];
+      S.corrections = S.corrections || [];
+      let part = S.returns.find(x => retRoot(x) === root.id && !x.serial);
+      f.rows.forEach(o => { const F = parseFloat(o.final); if (isNaN(F) || Math.abs(F - (o.done + o.wait)) < 1e-9) return; const rem = Math.round((F - o.done) * 1000) / 1000;
+        if (part) part.items = part.items.filter(i => i.code !== o.code);
+        if (rem > 0) { if (!part) { part = { id: nid(), no: root.no, corrOf: root.id, against: root.against, store: root.store, by: root.by, byName: root.byName, date: today(), recvDate: root.recvDate || root.date, time: timeNow(), serial: '', remarks: root.remarks || '', enteredBy: root.enteredBy || {}, items: [] }; S.returns.push(part); }
+          const it = { code: o.code, qty: rem, remark: '' }; fillItemMeta(it); part.items.push({ code: it.code, name: it.name || '', uom: it.uom || '', qty: rem, remark: '' }); }
+        else if (rem < 0) over.push(itemName(o.code) + ' ' + num(-rem));
+        S.corrections.push({ type: 'return', no: root.no, code: o.code, from: o.done + o.wait, to: F, returned: o.done, at: new Date().toISOString(), by: S.me.name || '' }); changed++; });
+      if (part && !part.items.length && part.corrOf) S.returns = S.returns.filter(x => x !== part);
+      if (!changed) { toast('Nothing changed.'); break; }
+      save(); ui.sheet = null; renderSheet(); render();
+      toast(over.length ? 'Saved. Returned more than final: ' + over.join(', ') + '. Make an Issue entry for it.' : part && part.items.length ? 'Saved. ' + part.items.length + ' article(s) pending to return under ' + root.no + '.' : 'Correction saved.'); break; }
     case 'corrOpen': ui.form = { req: v, rows: corrRows(v).map(o => Object.assign(o, { final: String(Math.round((o.issued + o.waiting) * 1000) / 1000) })), addCode: '', addQty: '' }; ui.sheet = { kind: 'corr' }; renderSheet(); break;
     case 'corrAdd': { const f = ui.form; const c = String(f.addCode || '').trim().toUpperCase(), q = parseFloat(f.addQty); if (!c || !(q > 0)) { toast('Enter item code and qty.'); break; } const ex = f.rows.find(o => o.code === c); if (ex) ex.final = String(q); else f.rows.push({ code: c, issued: 0, waiting: 0, slips: [], final: String(q) }); f.addCode = ''; f.addQty = ''; renderSheet(); break; }
     case 'corrSave': { const f = ui.form; const base = S.lines.find(l => l.req === f.req); if (!base) break; let changed = 0, over = [];
@@ -3874,7 +3915,7 @@ document.addEventListener('click', async ev => {
     case 'taskDel': if (await uiConfirm('Delete this task? Its history stays.', 'Delete', true)) { S.customTasks = (S.customTasks || []).filter(x => x.id !== v); save(); render(); } break;
     case 'countDone': { const c = curCount(); if (!c || countLocked(c)) break; countLive(c); const sm = countSummary(c);
       if (!(await uiConfirm((sm.left ? sm.left + ' article' + (sm.left === 1 ? ' is' : 's are') + ' not counted yet. ' : '') + 'Save this count? System stock (' + (c.stockAt ? fmtDT(c.stockAt) : '–') + ') and counted values will be locked and cannot be changed.', 'Save & lock'))) break;
-      c.items.forEach(i => { i.system = Number(i.system) || 0; i.physical = i.physical === '' || i.physical == null ? '' : String(i.physical); i.pendSys = (i.pend && i.pend.sys === false) ? 0 : countPend(i.code).qty; i.remark = countRemark(i, false); });
+      c.items.forEach(i => { i.system = Number(i.system) || 0; i.physical = i.physical === '' || i.physical == null ? '' : String(i.physical); i.pendSys = (i.pend && i.pend.sys === false) ? 0 : countPend(i.code).qty; i.pendPhys = i.pend && i.pend.phys ? Number(i.pend.physQty) || 0 : 0; i.adjV = 1; i.remark = countRemark(i, false); });
       c.status = 'done'; c.doneAt = new Date().toISOString(); c.savedBy = meTag(); S.taskLog = S.taskLog || {}; S.taskLog[c.date] = S.taskLog[c.date] || {}; S.taskLog[c.date].count = { status: 'done', at: c.doneAt, by: S.me.name || '' };
       if (c.mode === 'emp') { empLock(c); save(); render(); toast('Employee count saved and locked.'); ui.countExportId = c.id; openExport('empResult'); break; }
       save(); render(); toast('Count saved and locked.'); ui.countExportId = c.id; openExport('counts'); break; }
@@ -4012,8 +4053,8 @@ document.addEventListener('click', async ev => {
     case 'saveReturn': case 'saveReturnCuims': { const f = ui.form; const items = cleanItems(f.items);
       if (!f.store.trim() || !validRcv(f.by)) { toast('Store and a 6-digit "Returned by" are needed.'); break; }
       if (!items.length) { toast('Add at least one item with code and qty.'); break; }
-      if (S.returns.some(x => String(x.no).toUpperCase() === String(f.no || '').trim().toUpperCase() && x.id !== f.id)) { toast('Return No ' + f.no + ' is already used. Next free: ' + nextReturnNo(f.recvDate || today()) + '.'); break; }
-      const rec = { id: f.id || nid(), no: f.no.trim().toUpperCase(), against: (f.against || '1111').trim(), store: f.store.trim().toUpperCase(), by: f.by, byName: (f.byName || '').trim() || rcvName(f.by), date: f.date, recvDate: f.recvDate || f.date, time: f.time, serial: (f.serial || '').trim(), remarks: (f.remarks || '').trim(), enteredBy: { name: f.ebName.trim(), emp: f.ebEmp.trim() }, items };
+      if (S.returns.some(x => String(x.no).toUpperCase() === String(f.no || '').trim().toUpperCase() && x.id !== f.id && !(f.id && retRoot(x) === retRoot(f)))) { toast('Return No ' + f.no + ' is already used. Next free: ' + nextReturnNo(f.recvDate || today()) + '.'); break; }
+      const rec = { id: f.id || nid(), no: f.no.trim().toUpperCase(), against: (f.against || '1111').trim(), store: f.store.trim().toUpperCase(), by: f.by, byName: (f.byName || '').trim() || rcvName(f.by), date: f.date, recvDate: f.recvDate || f.date, time: f.time, serial: (f.serial || '').trim(), remarks: (f.remarks || '').trim(), enteredBy: { name: f.ebName.trim(), emp: f.ebEmp.trim() }, items }; if (f.corrOf) rec.corrOf = f.corrOf;
       if (rec.byName) { S.rnames = S.rnames || {}; S.rnames[rec.by] = rec.byName; }
       const i = S.returns.findIndex(x => x.id === rec.id); if (i >= 0) S.returns[i] = rec; else S.returns.push(rec);
       save(); ui.sheet = null; renderSheet(); render(); if (a === 'saveReturnCuims') startReturnJob(rec); else toast('Return saved.'); break; }
@@ -4064,6 +4105,8 @@ document.addEventListener('input', ev => {
   if (el.dataset.bk) { ui.sheet[el.dataset.bk] = el.value; return; }
   if (el.dataset.cr) { const [w, k] = el.dataset.cr.split('|'); ui.cred = ui.cred || {}; ui.cred[w] = ui.cred[w] || {}; ui.cred[w][k] = el.value; return; }
   if (el.dataset.corr != null) { ui.form.rows[+el.dataset.corr].final = el.value; return; }
+  if (el.dataset.rcorr != null) { ui.form.rows[+el.dataset.rcorr].final = el.value; return; }
+  if (el.dataset.rcadd) { ui.form[el.dataset.rcadd === 'code' ? 'addCode' : 'addQty'] = el.value; return; }
   if (el.dataset.cadd) { ui.form[el.dataset.cadd === 'code' ? 'addCode' : 'addQty'] = el.value; return; }
   if (el.dataset.cons) { ui.cons[el.dataset.cons] = el.value; render(); return; }
   if (el.dataset.pdfall) { S.pdfStore = el.value; S.me.storeName = el.value; Object.keys(REPORTS).filter(t => REPORTS[t].pdf).forEach(t => { rptPref(t).sub = el.value; }); EMP().store = el.value; save(true); return; }
@@ -4174,8 +4217,8 @@ document.addEventListener('change', async ev => {
   if (el.dataset.sort) { ui.sort[el.dataset.sort] = el.value; render(); return; }
   if (el.dataset.rp) { later(() => renderSheet()); return; }
   if (el.dataset.ms && el.dataset.ms.endsWith('|count')) { later(() => { const k = focusKey(document.activeElement); renderSheet(); refocus(k); }); return; }
-  if (el.dataset.bq || el.dataset.bg || el.dataset.corr != null) { later(() => { const k = focusKey(document.activeElement); renderSheet(); refocus(k); }); return; }
-  if (el.dataset.cnt != null || el.dataset.var || el.dataset.expdays) { later(() => { const k = focusKey(document.activeElement), y = window.scrollY; render(); window.scrollTo(0, y); refocus(k); }); return; }
+  if (el.dataset.bq || el.dataset.bg || el.dataset.corr != null || el.dataset.rcorr != null) { later(() => { const k = focusKey(document.activeElement); renderSheet(); refocus(k); }); return; }
+  if (el.dataset.cnt != null || el.dataset.crp != null || el.dataset.var || el.dataset.expdays) { later(() => { const k = focusKey(document.activeElement), y = window.scrollY; render(); window.scrollTo(0, y); refocus(k); }); return; }
   if (el.dataset.flt) { const [k, key] = el.dataset.flt.split('|'); const f = fltGet(k); f[key] = el.value; if ((k === 'done' || k === 'reg') && !f.rd && !f.id) f.id = today(); if (k === 'reg' && key === 'id' && el.value) ui.reg.date = el.value; render(); return; }
   if (el.dataset.in === 'sRd') { ui.search.rd = el.value; render(); return; }
   if (el.dataset.in === 'doneDate') { ui.doneDate = el.value || today(); render(); return; }
