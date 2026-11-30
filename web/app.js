@@ -1453,27 +1453,33 @@ function countRemark(i, live) {
   const sysQ = live ? ((i.pend && i.pend.sys === false) ? 0 : countPend(i.code).qty) : (Number(i.pendSys) || 0), u = i.uom || '', out = [];
   if (sysQ > 0) out.push(num(sysQ) + ' ' + u + ' pending in system');
   const pq = i.pend && i.pend.phys ? Number(i.pend.physQty) || 0 : 0; if (pq > 0) out.push(num(pq) + ' ' + u + ' pending physically');
+  const gq = i.pend && i.pend.grn ? Number(i.pend.grnQty) || 0 : 0; if (gq > 0) out.push(num(gq) + ' ' + u + ' GRN pending');
   if (String(i.rem || '').trim()) out.push(String(i.rem).trim());
   return out.join(' · ');
 }
 function countRemBox(i, idx, open) {
-  if (!open) { const r = i.remark != null ? i.remark : countRemark(i, true); return r ? '<div class="note" style="margin-top:6px"><b>Remark:</b> ' + esc(r) + '</div>' : ''; }
-  const P = countPend(i.code), pd = i.pend || {}, sysOn = P.qty > 0 && pd.sys !== false, physOn = !!pd.phys, r = countRemark(i, true);
-  if (!P.qty && !physOn && !String(i.rem || '').trim() && !(ui.remOpen || {})[idx]) return '<button class="btn sm ghost" data-a="crOpen" data-v="' + idx + '" style="margin-top:6px;min-height:32px;align-self:flex-start">+ Remark / pending</button>';
-  return '<div class="col" style="gap:8px;margin-top:8px;padding:10px 12px;border:1px solid #EEECF3;border-radius:14px;background:#FCFBFE"><div class="row" style="justify-content:flex-start;gap:8px;flex-wrap:wrap">' +
-    (P.qty > 0 ? '<button class="chip ' + (sysOn ? 'c-gd' : 'c-gy') + '" data-a="crSys" data-v="' + idx + '" style="border:0">' + (sysOn ? '✓ ' : '') + 'Pending in system · ' + num(P.qty) + ' ' + esc(i.uom) + '</button>' : '') +
-    '<button class="chip ' + (physOn ? 'c-gd' : 'c-gy') + '" data-a="crPhys" data-v="' + idx + '" style="border:0">' + (physOn ? '✓ ' : '') + 'Pending physically</button></div>' +
-    (physOn ? '<label class="f">Physically pending (' + esc(i.uom) + ')<input type="number" inputmode="decimal" data-crp="' + idx + '" value="' + esc(pd.physQty || '') + '" placeholder="Qty"></label>' : '') +
-    '<label class="f">Your remark<input type="text" data-crn="' + idx + '" value="' + esc(i.rem || '') + '" placeholder="Optional, e.g. damaged packing"></label>' +
-    '<div class="note" id="crprev' + idx + '"><b>Remark:</b> ' + (r ? esc(r) : '–') + '</div></div>';
+  if (!open) { const r = i.remark != null ? i.remark : countRemark(i, true); return r ? '<div class="note" style="margin-top:4px">' + esc(r) + '</div>' : ''; }
+  const c = curCount(), ex = !!(ui.adjOpen || {})[i.code], chips = adjChips(i, c), rem = String(i.rem || '').trim();
+  let h = '<div class="adjbar">' + chips + (rem && !ex ? '<span class="ach">✎ ' + esc(rem.length > 22 ? rem.slice(0, 22) + '…' : rem) + '</span>' : '') +
+    '<span class="adjbtns"><button class="lnk" data-a="adjTog" data-v="' + esc(i.code) + '">' + (ex ? 'Done' : 'Adjust') + '</button>' + (c && c.mode === 'emp' && false ? '' : '<button class="lnk" data-a="varAdd" data-v="' + idx + '">+ Batch</button>') + '</span></div>';
+  if (!ex) return h;
+  const P = countPend(i.code), pd = i.pend || {}, u = esc(i.uom || ''), sysOn = P.qty > 0 && pd.sys !== false;
+  const q = (k, val) => '<input class="adjin" type="number" inputmode="decimal" data-' + k + '="' + idx + '" value="' + esc(val || '') + '" placeholder="Qty">';
+  const row = (on, sign, label, mid, act, dis) => '<div class="adjrow' + (on ? ' on' : '') + (dis ? ' dis' : '') + '"><span class="adjic ' + (sign === '−' ? 'm' : 'p') + '">' + sign + '</span><span class="adjt">' + label + '</span>' + (mid || '') +
+    (dis ? '' : '<button class="sw' + (on ? ' on' : '') + '" data-a="' + act + '" data-v="' + idx + '" aria-label="' + label + '"></button>') + '</div>';
+  h += '<div class="adj">' +
+    row(sysOn, '−', 'Pending in system', P.qty > 0 ? '<span class="adjv">' + num(P.qty) + ' ' + u + '</span>' : '<span class="adjv off">none</span>', 'crSys', !(P.qty > 0)) +
+    row(!!pd.phys, '+', 'Pending physically', pd.phys ? q('crp', pd.physQty) : '', 'crPhys') +
+    row(!!pd.grn, '+', 'GRN pending', pd.grn ? q('crg', pd.grnQty) : '', 'crGrn') +
+    (P.L.length && i.pendKeep ? '<div class="adjnote">Kept in count · requests ' + P.L.slice(0, 3).map(l => esc(l.req)).join(', ') + '<button class="lnk" data-a="cpUndo" data-v="' + idx + '">Change</button></div>' : '') +
+    '<input class="adjrem" type="text" data-crn="' + idx + '" value="' + esc(i.rem || '') + '" placeholder="Remark (optional)">' + '</div>';
+  return h;
 }
 function countPendBox(i, idx, open) {
   if (!open) return '';
-  const P = countPend(i.code); if (!P.L.length) return '';
-  const reqs = P.L.slice(0, 3).map(l => esc(l.req) + ' ' + esc(l.store) + ' (' + num(l.qty) + ')').join(', ') + (P.L.length > 3 ? ' +' + (P.L.length - 3) + ' more' : '');
-  if (i.pendKeep) return '<div class="note" style="margin-top:6px">Kept in count · ' + num(P.qty) + ' ' + esc(i.uom) + ' still pending for issue (' + reqs + ') <button class="btn sm ghost" data-a="cpUndo" data-v="' + idx + '" style="min-height:30px;padding:0 10px">Change</button></div>';
-  return '<div class="banner t-no" style="display:block;margin-top:8px"><b>Still pending for issue: ' + num(P.qty) + ' ' + esc(i.uom) + '</b> · ' + P.L.length + ' request' + (P.L.length === 1 ? '' : 's') + ': ' + reqs + '. If it is already given out but not entered on CUIMS, system stock will not match.' +
-    '<div class="grid2" style="margin-top:8px"><button class="btn sm" data-a="cpKeep" data-v="' + idx + '">Keep</button><button class="btn sm danger-t" data-a="cpRemove" data-v="' + idx + '">Remove</button></div></div>';
+  const P = countPend(i.code); if (!P.L.length || i.pendKeep) return '';
+  const reqs = P.L.slice(0, 2).map(l => esc(l.req)).join(', ') + (P.L.length > 2 ? ' +' + (P.L.length - 2) : '');
+  return '<div class="pendq"><span><b>' + num(P.qty) + ' ' + esc(i.uom) + ' pending for issue</b> · ' + reqs + '</span><span class="adjbtns"><button class="lnk" data-a="cpKeep" data-v="' + idx + '">Keep</button><button class="lnk red" data-a="cpRemove" data-v="' + idx + '">Remove</button></span></div>';
 }
 function vCountStart() {
   const pick = countPick(), last = countSaved()[0], todayN = countSaved().filter(c => c.date === today());
@@ -1498,12 +1504,14 @@ function countKey(k) {
 function countOpenFail() { openCountCycle(); }
 function countListSig() { return (S.countList || []).join('|') + '#' + (S.countPerDay || 0); }
 function pendAdj(i, c) { // pending in system = already gone from shelf (minus); pending physically = still on shelf (plus)
-  if (c && countLocked(c)) return i.adjV ? { s: Number(i.pendSys) || 0, p: Number(i.pendPhys) || 0 } : { s: 0, p: 0 };
-  return { s: (i.pend && i.pend.sys === false) ? 0 : countPend(i.code).qty, p: i.pend && i.pend.phys ? Number(i.pend.physQty) || 0 : 0 }; }
-function expOf(i, c) { const a = pendAdj(i, c); return Math.round(((Number(i.system) || 0) - a.s + a.p) * 1000) / 1000; }
+  if (c && countLocked(c)) return i.adjV ? { s: Number(i.pendSys) || 0, p: Number(i.pendPhys) || 0, g: Number(i.pendGrn) || 0 } : { s: 0, p: 0, g: 0 };
+  return { s: (i.pend && i.pend.sys === false) ? 0 : countPend(i.code).qty, p: i.pend && i.pend.phys ? Number(i.pend.physQty) || 0 : 0, g: i.pend && i.pend.grn ? Number(i.pend.grnQty) || 0 : 0 }; }
+function expOf(i, c) { const a = pendAdj(i, c); return Math.round(((Number(i.system) || 0) - a.s + a.p + a.g) * 1000) / 1000; }
 function diffOf(i, c) { if (i.physical === '' || i.physical == null || isNaN(parseFloat(i.physical))) return null; return Math.round((parseFloat(i.physical) - expOf(i, c)) * 1000) / 1000; }
-function adjLine(i, c) { const a = pendAdj(i, c); if (!a.s && !a.p) return ''; const u = esc(i.uom || '');
-  return '<div class="note" style="margin-top:6px;background:#F4F1FD;border-radius:12px;padding:8px 12px;color:#4B3F8F">System ' + num(i.system) + (a.s ? ' − ' + num(a.s) + ' pending in system' : '') + (a.p ? ' + ' + num(a.p) + ' pending physically' : '') + ' = <b>Expected ' + num(expOf(i, c)) + ' ' + u + '</b></div>'; }
+function adjChips(i, c) { const a = pendAdj(i, c), u = esc(i.uom || ''), ch = [];
+  if (a.s) ch.push('<span class="ach m">−' + num(a.s) + ' system</span>'); if (a.p) ch.push('<span class="ach p">+' + num(a.p) + ' physical</span>'); if (a.g) ch.push('<span class="ach p">+' + num(a.g) + ' GRN</span>');
+  return ch.length ? ch.join('') + '<span class="adjx">= <b>' + num(expOf(i, c)) + ' ' + u + '</b> expected</span>' : ''; }
+function adjLine(i, c) { if (!countLocked(c)) return ''; const h = adjChips(i, c); return h ? '<div class="adjbar">' + h + '</div>' : ''; }
 function countSummary(c) { let m = 0, ex = 0, sh = 0, left = 0; c.items.forEach(i => { const d = diffOf(i, c); if (d === null) left++; else if (d === 0) m++; else if (d > 0) ex++; else sh++; }); return { m, ex, sh, left }; }
 function vCount() {
   const c = (S.counts || []).find(x => String(x.id) === String(ui.countId)) || countDraft();
@@ -1531,7 +1539,7 @@ function vCount() {
       (V.length && open ? '<div class="vbox">' + V.map((v, k) => { const dl = v.exp ? days(v.exp) * -1 : null;
         return '<div class="vrow"><div class="vhead"><b>Batch ' + (k + 1) + '</b>' + (v.exp ? pill(dl < 0 ? 'Expired' : dl + ' days left', dl < 0 ? 'c-no' : dl <= 15 ? 'c-no' : dl <= expDays() ? 'c-gd' : 'c-ok') : '') + '<button class="xbtn" data-a="varDel" data-v="' + idx + '|' + k + '" aria-label="Remove batch">' + ico('x', 16) + '</button></div>' +
           '<div class="grid3"><label class="f">Qty<input type="number" inputmode="decimal" data-var="' + idx + '|' + k + '|qty" value="' + esc(v.qty) + '"></label><label class="f">MFD<input type="date" data-var="' + idx + '|' + k + '|mfd" value="' + esc(v.mfd || '') + '"></label><label class="f">Expiry<input type="date" data-var="' + idx + '|' + k + '|exp" value="' + esc(v.exp || '') + '"></label></div></div>'; }).join('') + '<div class="note">Physical count = total of all batches.</div></div>' : '') +
-      (open ? '<button class="btn sm ghost" data-a="varAdd" data-v="' + idx + '" style="align-self:flex-start">+ Add batch (MFD / expiry)</button>' : '') + '</div>';
+'</div>';
   });
   h += '</div>';
   if (open) h += '<button class="btn main full" data-a="countDone">Save &amp; generate report</button><div class="note" style="text-align:center">After saving, the system and counted values are locked and cannot be changed.</div>';
@@ -1782,10 +1790,16 @@ async function empResultPdf(p, D) {
       PL.rows.forEach((rc, pg) => { if (!first) doc.addPage(); first = false;
         cleanHead(doc, (p.title || EMP().title) + (D.draft ? ' (Draft)' : ''), p.sub || EMP().store, D.when);
         const chunk = R.slice(k, k + rc); k += rc;
-        doc.autoTable({ startY: TOP, margin: { left: 12, right: 12, bottom: 4 }, head: [cols.map(k2 => k2[1])], body: chunk.map(r => cols.map(k2 => cellText(r[k2[0]], '\n'))), pageBreak: 'avoid', rowPageBreak: 'avoid',
+        const RW = { 'Item code': 18, Item: 34, UOM: 11, 'System stock': 19, Expected: 17, Counted: 16, Difference: 18, Result: 18 }, ri = cols.findIndex(k2 => k2[0] === 'Remarks'), CS = {};
+        if (ri >= 0) { let used = 0; cols.forEach((k2, ci) => { if (ci !== ri) { const w = RW[k2[0]] || 20; CS[ci] = { cellWidth: w }; used += w; } }); CS[ri] = { cellWidth: Math.max(34, (doc.internal.pageSize.getWidth() - 24) - used) }; }
+        const rfs = fs - 0.6, rlh = rfs * 0.3528 * 1.15, rmax = Math.max(1, Math.floor((PL.rh - 1) / rlh));
+        const remLines = t => { if (ri < 0 || !t || t === '–' || typeof doc.splitTextToSize !== 'function') return t; doc.setFont('helvetica', 'normal'); doc.setFontSize(rfs); let L = doc.splitTextToSize(String(t), CS[ri].cellWidth - 3.8);
+          if (L.length > rmax) { L = L.slice(0, rmax); let last = L[rmax - 1]; while (last.length > 1 && doc.getTextWidth(last + '…') > CS[ri].cellWidth - 3.8) last = last.slice(0, -1); L[rmax - 1] = last.replace(/\s+$/, '') + '…'; } return L; };
+        doc.autoTable({ startY: TOP, margin: { left: 12, right: 12, bottom: 4 }, head: [cols.map(k2 => k2[1])], body: chunk.map(r => cols.map((k2, ci) => ci === ri ? remLines(cellText(r[k2[0]], ' ')) : cellText(r[k2[0]], '\n'))), pageBreak: 'avoid', rowPageBreak: 'avoid', columnStyles: CS,
           headStyles: { fillColor: [44, 46, 51], textColor: 255, fontStyle: 'bold', fontSize: fs - 0.4, minCellHeight: HEAD, valign: 'middle' },
           styles: { fontSize: fs, textColor: INK, lineColor: [214, 214, 219], lineWidth: { bottom: 0.2 }, minCellHeight: PL.rh, valign: 'middle', overflow: 'ellipsize', cellPadding: { left: 1.8, right: 1.8, top: 0.5, bottom: 0.5 } }, alternateRowStyles: { fillColor: [249, 249, 250] },
           didParseCell: d => { const kk = cols[d.column.index][0]; d.cell.styles.halign = AL[kk] || 'left'; if (d.section !== 'body') return; const res = chunk[d.row.index]._res;
+            if (kk === 'Remarks') { d.cell.styles.overflow = 'linebreak'; d.cell.styles.fontSize = rfs; d.cell.styles.textColor = [70, 72, 80]; }
             if (kk === 'Counted' || kk === 'Expected') d.cell.styles.fontStyle = 'bold'; if (kk === 'Difference' || kk === 'Result') { d.cell.styles.fontStyle = 'bold'; d.cell.styles.textColor = C[res] || INK; } } });
         if (pg === PL.rows.length - 1) { const sub = q.subDate ? 'Submitted ' + mdy(q.subDate) + (q.subTime ? ' · ' + String(q.subTime).padStart(4, '0') + ' Hrs' : '') : '';
           const B = [['Counted by', q.name, [q.code, q.desig].filter(Boolean).join(' · '), sub]]; if (p.sign) B.push(meBox('Received & Reported by', D.draft ? '' : 'Locked ' + hrsDT(c.doneAt), meSig(p))); if (p.mgr) B.push(mgrBox());
@@ -3942,7 +3956,7 @@ document.addEventListener('click', async ev => {
     case 'taskDel': if (await uiConfirm('Delete this task? Its history stays.', 'Delete', true)) { S.customTasks = (S.customTasks || []).filter(x => x.id !== v); save(); render(); } break;
     case 'countDone': { const c = curCount(); if (!c || countLocked(c)) break; countLive(c); const sm = countSummary(c);
       if (!(await uiConfirm((sm.left ? sm.left + ' article' + (sm.left === 1 ? ' is' : 's are') + ' not counted yet. ' : '') + 'Save this count? System stock (' + (c.stockAt ? fmtDT(c.stockAt) : '–') + ') and counted values will be locked and cannot be changed.', 'Save & lock'))) break;
-      c.items.forEach(i => { i.system = Number(i.system) || 0; i.physical = i.physical === '' || i.physical == null ? '' : String(i.physical); i.pendSys = (i.pend && i.pend.sys === false) ? 0 : countPend(i.code).qty; i.pendPhys = i.pend && i.pend.phys ? Number(i.pend.physQty) || 0 : 0; i.adjV = 1; i.remark = countRemark(i, false); });
+      c.items.forEach(i => { i.system = Number(i.system) || 0; i.physical = i.physical === '' || i.physical == null ? '' : String(i.physical); i.pendSys = (i.pend && i.pend.sys === false) ? 0 : countPend(i.code).qty; i.pendPhys = i.pend && i.pend.phys ? Number(i.pend.physQty) || 0 : 0; i.pendGrn = i.pend && i.pend.grn ? Number(i.pend.grnQty) || 0 : 0; i.adjV = 1; i.remark = countRemark(i, false); });
       c.status = 'done'; c.doneAt = new Date().toISOString(); c.savedBy = meTag(); S.taskLog = S.taskLog || {}; S.taskLog[c.date] = S.taskLog[c.date] || {}; S.taskLog[c.date].count = { status: 'done', at: c.doneAt, by: S.me.name || '' };
       if (c.mode === 'emp') { empLock(c); save(); render(); toast('Employee count saved and locked.'); ui.countExportId = c.id; openExport('empResult'); break; }
       save(); render(); toast('Count saved and locked.'); ui.countExportId = c.id; openExport('counts'); break; }
@@ -3954,8 +3968,9 @@ document.addEventListener('click', async ev => {
     case 'cpKeepAll': { const c = curCount(); if (!c || countLocked(c)) break; countPendOpen(c).forEach(x => x.i.pendKeep = true); save(); render(); break; }
     case 'cpRemoveAll': { const c = curCount(); if (!c || countLocked(c)) break; const PO = countPendOpen(c); if (!PO.length) break; if (!(await uiConfirm('Remove ' + PO.length + ' pending article' + (PO.length === 1 ? '' : 's') + ' from this count?', 'Remove', true))) { ui.pendUndo = null; break; } const del = new Set(PO.map(x => x.i)); c.items = c.items.filter(i => !del.has(i)); save(); render(); break; }
     case 'crOpen': ui.remOpen = ui.remOpen || {}; ui.remOpen[v] = 1; render(); break;
-    case 'crSys': case 'crPhys': { const c = curCount(); if (!c || countLocked(c)) break; const i = c.items[+v]; if (!i) break; i.pend = i.pend || {};
-      if (a === 'crSys') i.pend.sys = i.pend.sys === false ? true : false; else i.pend.phys = !i.pend.phys; save(true); { const y = window.scrollY; render(); window.scrollTo(0, y); } break; }
+    case 'adjTog': ui.adjOpen = ui.adjOpen || {}; ui.adjOpen[v] = !ui.adjOpen[v]; { const y = window.scrollY; render(); window.scrollTo(0, y); } break;
+    case 'crSys': case 'crPhys': case 'crGrn': { const c = curCount(); if (!c || countLocked(c)) break; const i = c.items[+v]; if (!i) break; i.pend = i.pend || {};
+      if (a === 'crSys') i.pend.sys = i.pend.sys === false ? true : false; else if (a === 'crPhys') i.pend.phys = !i.pend.phys; else i.pend.grn = !i.pend.grn; save(true); { const y = window.scrollY; render(); window.scrollTo(0, y); } break; }
     case 'countDraftSave': { const c = curCount(); if (!c || countLocked(c)) break; countLive(c); c.draftAt = new Date().toISOString(); save(); render(); toast('Draft saved.'); break; }
     case 'countClear': { const c = curCount(); if (!c || countLocked(c)) break;
       if (c.mode === 'emp') { if (!(await uiConfirm('Go back to entering results? This draft is removed, but the values typed from the sheets are kept so you can fix them and make the draft again.', 'Back to entry'))) { ui.pendUndo = null; break; } const x = EMP().sessions.find(k => String(k.id) === String(c.emp)); S.counts = S.counts.filter(k => k !== c); if (x) { x.status = 'entry'; delete x.countId; ui.empId = x.id; } save(); ui.view = 'empSess'; render(); window.scrollTo(0, 0); break; }
@@ -4139,9 +4154,9 @@ document.addEventListener('input', ev => {
   if (el.dataset.cons) { ui.cons[el.dataset.cons] = el.value; render(); return; }
   if (el.dataset.pdfall) { S.pdfStore = el.value; S.me.storeName = el.value; Object.keys(REPORTS).filter(t => REPORTS[t].pdf).forEach(t => { rptPref(t).sub = el.value; }); EMP().store = el.value; save(true); return; }
   if (el.dataset.pdfhead) { const t = el.dataset.pdfhead; rptPref(t).title = el.value; if (t === 'empSheet' || t === 'empResult') { EMP().title = el.value; } save(true); return; }
-  if (el.dataset.crp != null || el.dataset.crn != null) { const c = curCount(); if (!c || countLocked(c)) return; const idx = +(el.dataset.crp != null ? el.dataset.crp : el.dataset.crn), i = c.items[idx]; if (!i) return;
-    if (el.dataset.crp != null) { i.pend = i.pend || {}; i.pend.physQty = el.value; } else i.rem = el.value; save(true);
-    const pv = document.getElementById('crprev' + idx); if (pv) { const r = countRemark(i, true); pv.innerHTML = '<b>Remark:</b> ' + (r ? esc(r) : '–'); } return; }
+  if (el.dataset.crp != null || el.dataset.crg != null || el.dataset.crn != null) { const c = curCount(); if (!c || countLocked(c)) return; const idx = +(el.dataset.crp != null ? el.dataset.crp : el.dataset.crg != null ? el.dataset.crg : el.dataset.crn), i = c.items[idx]; if (!i) return;
+    i.pend = i.pend || {}; if (el.dataset.crp != null) i.pend.physQty = el.value; else if (el.dataset.crg != null) i.pend.grnQty = el.value; else i.rem = el.value; save(true);
+    return; }
   if (el.dataset.emp) { const E = EMP(), k = el.dataset.emp; E[k] = el.value; if (k === 'title' || k === 'store') ['empSheet', 'empResult'].forEach(t => { const pp = rptPref(t); pp[k === 'title' ? 'title' : 'sub'] = el.value; }); save(true); if (k === 'per') { clearTimeout(ui.kT); ui.kT = setTimeout(() => { const y = window.scrollY, f = focusKey(el); render(); window.scrollTo(0, y); refocus(f); }, 500); } return; }
   if (el.dataset.empnew) { ui.empNew = ui.empNew || {}; ui.empNew[el.dataset.empnew] = el.value; return; }
   if (el.dataset.ign) { ui.ign.v = el.value; clearTimeout(ui.kT); ui.kT = setTimeout(() => { const b = document.getElementById('ignprev'); if (b) b.innerHTML = ignPreview(); }, 150); return; }
@@ -4246,7 +4261,7 @@ document.addEventListener('change', async ev => {
   if (el.dataset.rp) { later(() => renderSheet()); return; }
   if (el.dataset.ms && el.dataset.ms.endsWith('|count')) { later(() => { const k = focusKey(document.activeElement); renderSheet(); refocus(k); }); return; }
   if (el.dataset.bq || el.dataset.bg || el.dataset.corr != null || el.dataset.rcorr != null) { later(() => { const k = focusKey(document.activeElement); renderSheet(); refocus(k); }); return; }
-  if (el.dataset.cnt != null || el.dataset.crp != null || el.dataset.var || el.dataset.expdays) { later(() => { const k = focusKey(document.activeElement), y = window.scrollY; render(); window.scrollTo(0, y); refocus(k); }); return; }
+  if (el.dataset.cnt != null || el.dataset.crp != null || el.dataset.crg != null || el.dataset.var || el.dataset.expdays) { later(() => { const k = focusKey(document.activeElement), y = window.scrollY; render(); window.scrollTo(0, y); refocus(k); }); return; }
   if (el.dataset.flt) { const [k, key] = el.dataset.flt.split('|'); const f = fltGet(k); f[key] = el.value; if ((k === 'done' || k === 'reg') && !f.rd && !f.id) f.id = today(); if (k === 'reg' && key === 'id' && el.value) ui.reg.date = el.value; render(); return; }
   if (el.dataset.in === 'sRd') { ui.search.rd = el.value; render(); return; }
   if (el.dataset.in === 'doneDate') { ui.doneDate = el.value || today(); render(); return; }
