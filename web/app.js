@@ -96,7 +96,7 @@ function allLoad() {
 function allSave() { if (!ALL) return Promise.resolve(false); S.stockAllN = Object.keys(ALL).length; return idbPut('stockAll', ALL).then(() => { ALL_OK = true; return true; }).catch(() => { ALL_OK = false; return false; }); }
 function stockNeed() {
   const n = new Set(); S.lines.forEach(l => n.add(l.code)); (S.returns || []).forEach(r => (r.items || []).forEach(i => n.add(i.code)));
-  (S.countList || []).forEach(c => n.add(c)); (S.zeroWatch || []).forEach(w => n.add(w.code)); Object.keys(S.stockEdits || {}).forEach(c => n.add(c));
+  (S.countList || []).forEach(c => n.add(c)); (S.counts || []).forEach(c => { if (c.status === 'draft') (c.items || []).forEach(i => n.add(i.code)); }); (S.zeroWatch || []).forEach(w => n.add(w.code)); Object.keys(S.stockEdits || {}).forEach(c => n.add(c));
   const E = S.emp; if (E) { (E.sessions || []).forEach(x => { if (x.status !== 'void' && x.status !== 'done') x.people.forEach(q => q.codes.forEach(c => n.add(c))); }); (E.ignore || []).forEach(r => (r.ex || []).forEach(c => n.add(c))); }
   return n;
 }
@@ -1518,13 +1518,14 @@ function vCount() {
   h += '<div class="grid3"><div class="tile t-ok"><b>' + sm.m + '</b><span>Match</span></div><div class="tile t-in"><b>' + sm.ex + '</b><span>Excess</span></div><div class="tile t-no"><b>' + sm.sh + '</b><span>Short</span></div></div>';
   h += meta([sm.left ? sm.left + ' still to count' : 'All counted', open ? 'Draft · not saved yet' + (c.draftAt ? ' · draft saved ' + fmtDT(c.draftAt) : '') : 'Saved ' + fmtDT(c.doneAt)]);
   if (open) { const PO = countPendOpen(c); if (PO.length) h += '<div class="banner t-no" style="display:block"><b>' + PO.length + ' article' + (PO.length === 1 ? ' is' : 's are') + ' still pending for issue.</b> Keep or remove ' + (PO.length === 1 ? 'it' : 'each one') + ' so your count is not affected: ' + PO.slice(0, 4).map(x => esc(x.i.name)).join(', ') + (PO.length > 4 ? '…' : '') + '<div class="grid2" style="margin-top:8px"><button class="btn sm" data-a="cpKeepAll">Keep all</button><button class="btn sm danger-t" data-a="cpRemoveAll">Remove all</button></div></div>'; }
+  if (open && c.mode !== 'emp') h += '<button class="btn full" data-a="caOpen">+ Add articles to this count</button>';
   h += '<div class="card" style="overflow:hidden">';
   c.items.forEach((i, idx) => {
     const d = diffOf(i, c);
     const tag = d === null ? '' : d === 0 ? pill('Match', 'c-ok') : d > 0 ? pill('Excess +' + num(d), 'c-in') : pill('Short ' + num(d), 'c-no');
     const V = i.variants || [];
     const eq = c.mode === 'emp' ? ((EMP().sessions.find(k => String(k.id) === String(c.emp)) || { people: [] }).people[i.by || 0] || {}) : null;
-    h += '<div class="line"><div class="row"><b>' + (idx + 1) + '. ' + esc(i.name) + '</b>' + tag + '</div>' + (eq ? '<div class="note">Counted by ' + esc(eq.name || '') + '</div>' : '') + '<div class="row" style="align-items:center">' + meta([esc(i.code), 'System ' + num(i.system) + ' ' + esc(i.uom)]) +
+    h += '<div class="line"><div class="row"><b>' + (idx + 1) + '. ' + esc(i.name) + '</b>' + tag + '</div>' + (i.added ? '<div class="row" style="justify-content:flex-start;gap:8px"><span class="sc gd">Added to this count' + (open ? '' : '') + '</span>' + (open ? '<button class="btn sm ghost danger-t" data-a="caDel" data-v="' + idx + '" style="min-height:30px;padding:0 10px">Remove</button>' : '') + '</div>' : '') + (eq ? '<div class="note">Counted by ' + esc(eq.name || '') + '</div>' : '') + '<div class="row" style="align-items:center">' + meta([esc(i.code), 'System ' + num(i.system) + ' ' + esc(i.uom)]) +
       (open && !V.length ? '<input type="number" inputmode="decimal" data-cnt="' + idx + '" value="' + esc(i.physical) + '" placeholder="Physical" style="width:120px;text-align:right">' : '<b class="qty">' + (i.physical === '' ? '–' : num(i.physical)) + ' ' + esc(i.uom) + '</b>') + '</div>' + adjLine(i, c) + countPendBox(i, idx, open) + countRemBox(i, idx, open) +
       (V.length && !open ? '<div class="vbox">' + V.map((v, k) => '<div class="vrow"><div class="vhead"><b>Batch ' + (k + 1) + ' · ' + num(v.qty) + ' ' + esc(i.uom) + '</b><span class="note">' + (v.mfd ? 'MFD ' + fmtShort(v.mfd) : '') + (v.exp ? ' · EXP ' + fmtShort(v.exp) : '') + '</span></div></div>').join('') + '</div>' : '') +
       (V.length && open ? '<div class="vbox">' + V.map((v, k) => { const dl = v.exp ? days(v.exp) * -1 : null;
@@ -2500,6 +2501,24 @@ function shRcorr() {
   h += '<button class="btn main full" data-a="rcorrSave">Save correction</button>';
   return h;
 }
+function shCountAdd() {
+  const c = curCount(), have = new Set((c ? c.items : []).map(i => i.code)), mine = new Set(S.countList || []), q = String(ui.caq || '').trim().toUpperCase(), words = q.split(/\s+/).filter(Boolean);
+  let h = '<div class="row"><h2>Add articles</h2><button class="btn sm ghost" data-a="closeSheet">Done</button></div>';
+  h += '<div class="note">Search the full stock list by item code or name. The article is added to this count with today\'s system stock.</div>';
+  h += '<div class="sbox"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input type="search" data-caq="1" value="' + esc(ui.caq || '') + '" placeholder="Item code or name"></div>';
+  h += '<label class="chk"><input type="checkbox" data-a="caKeep"' + (S.caKeep !== false ? ' checked' : '') + '> Also add to my count list for next counts</label>';
+  h += '<div id="cares">' + caResults(have, mine, words) + '</div>';
+  const added = c ? c.items.filter(i => i.added) : [];
+  if (added.length) h += '<div class="note"><b>Added to this count:</b> ' + added.map(i => esc(i.name)).join(', ') + '</div>';
+  return h;
+}
+function caResults(have, mine, words) {
+  if (!words.length) return '<div class="card pad note">Type at least one word, e.g. PANEER or GR-150.</div>';
+  const R = Object.entries(stockFull()).filter(([k, v]) => words.every(w => k.includes(w) || String(v.name).toUpperCase().includes(w))).slice(0, 25);
+  if (!R.length) return '<div class="card pad note">No stock item matches.</div>';
+  return '<div class="card" style="overflow:hidden">' + R.map(([k, v]) => '<div class="line" style="flex-direction:row;align-items:center;gap:10px"><span style="flex:1;min-width:0"><b>' + esc(v.name) + '</b>' + meta([esc(k), 'stock ' + num(v.qty) + ' ' + esc(v.uom || ''), mine.has(k) ? 'in my list' : '']) + '</span>' +
+    (have.has(k) ? '<span class="sc ok">In this count</span>' : '<button class="btn sm" data-a="caAdd" data-v="' + esc(k) + '">+ Add</button>') + '</div>').join('') + '</div>';
+}
 function shPaperDay() {
   const d = ui.sheet.day, RQ = sortBy(requests().filter(r => r.date === d), 'req_asc', r => ({ req: r.req, store: r.store, date: r.date }));
   const withP = RQ.filter(r => paperList(r.req).length), photos = RQ.reduce((n, r) => n + paperList(r.req).length, 0), can = paperOpen(d);
@@ -2671,7 +2690,7 @@ function renderSheet() {
   const el = document.getElementById('sheet');
   if (!ui.sheet) { el.innerHTML = ''; return; }
   const k = ui.sheet.kind;
-  const body = k === 'empZoom' ? '<div class="row"><h2>Signed sheet</h2><button class="btn sm ghost" data-a="closeSheet">Close</button></div><img src="' + esc(ui.sheet.src) + '" style="width:100%;border-radius:14px">' : k === 'zwAdd' ? shZwAdd() : k === 'link' ? shLink() : k === 'retBatch' ? shRetBatch() : k === 'paperDay' ? shPaperDay() : k === 'manReq' ? shManReq() : k === 'mslips' ? shMslips() : k === 'reqStatus' ? shReqStatus() : k === 'corr' ? shCorr() : k === 'batch' ? shBatch() : k === 'newReq' ? shNewReq() : k === 'export' ? shExport() : k === 'rcorr' ? shRcorr() : k === 'signPad' ? shSignPad() : k === 'signPrev' ? shSignPrev() : k === 'crop' ? shCrop() : k === 'backups' ? shBackups() : k === 'start' ? shStart() : k === 'upload' ? shUpload() : k === 'entry' ? shEntry() : k === 'return' ? shReturn() : k === 'editReq' ? shEditReq() : k === 'bulk' ? shBulk() : k === 'mark' ? shMark() : '';
+  const body = k === 'empZoom' ? '<div class="row"><h2>Signed sheet</h2><button class="btn sm ghost" data-a="closeSheet">Close</button></div><img src="' + esc(ui.sheet.src) + '" style="width:100%;border-radius:14px">' : k === 'zwAdd' ? shZwAdd() : k === 'link' ? shLink() : k === 'retBatch' ? shRetBatch() : k === 'paperDay' ? shPaperDay() : k === 'manReq' ? shManReq() : k === 'mslips' ? shMslips() : k === 'reqStatus' ? shReqStatus() : k === 'corr' ? shCorr() : k === 'batch' ? shBatch() : k === 'newReq' ? shNewReq() : k === 'export' ? shExport() : k === 'cadd' ? shCountAdd() : k === 'rcorr' ? shRcorr() : k === 'signPad' ? shSignPad() : k === 'signPrev' ? shSignPrev() : k === 'crop' ? shCrop() : k === 'backups' ? shBackups() : k === 'start' ? shStart() : k === 'upload' ? shUpload() : k === 'entry' ? shEntry() : k === 'return' ? shReturn() : k === 'editReq' ? shEditReq() : k === 'bulk' ? shBulk() : k === 'mark' ? shMark() : '';
   const sc = el.querySelector('.sheet') ? el.querySelector('.sheet').scrollTop : 0;
   el.innerHTML = '<div class="sheetbg" data-a="bgClose"><div class="sheet" role="dialog" aria-modal="true">' + body + '</div></div>';
   el.querySelector('.sheet').scrollTop = sc;
@@ -3463,7 +3482,7 @@ document.addEventListener('click', async ev => {
   if (a === 'lockTap') { if (ui.locked) askUnlock(); else { ui.locked = true; render(); renderSheet(); } return; }
   if (ui.locked && GUARDED.has(a)) { ev.preventDefault(); if (t.type === 'checkbox') t.checked = !t.checked; const sel = '[data-a="' + a + '"]' + (v != null ? '[data-v="' + CSS.escape(v) + '"]' : ''); askUnlock(() => { const el = document.querySelector(sel); if (el) el.click(); }); return; }
   if (a === 'bgClose') { if (ev.target === t) { ui.sheet = null; renderSheet(); } return; }
-  if (t.type === 'checkbox' && !['hold', 'pdfSignAll', 'queueToggle', 'regItems', 'mgrToggle', 'syncAuto', 'lockToggle', 'markPick', 'stOn', 'rpTog', 'rpCol', 'autoSubToggle', 'queuePend', 'credAuto', 'artsSel', 'artsAll', 'artsGrp', 'autoStockTog', 'mgSel', 'mgAll', 'lkOn', 'sdAddNew', 'artsCatOn', 'artsCatSel', 'funToggle'].includes(a)) return;
+  if (t.type === 'checkbox' && !['hold', 'caKeep', 'pdfSignAll', 'queueToggle', 'regItems', 'mgrToggle', 'syncAuto', 'lockToggle', 'markPick', 'stOn', 'rpTog', 'rpCol', 'autoSubToggle', 'queuePend', 'credAuto', 'artsSel', 'artsAll', 'artsGrp', 'autoStockTog', 'mgSel', 'mgAll', 'lkOn', 'sdAddNew', 'artsCatOn', 'artsCatSel', 'funToggle'].includes(a)) return;
   const _busy = BUSY[a];
   if (_busy && !(ui.locked && GUARDED.has(a))) { loader(true, _busy); await new Promise(r => setTimeout(r, 40)); }
   try {
@@ -3819,6 +3838,14 @@ document.addEventListener('click', async ev => {
       N.setCred(v, u, f.p ? f.p : '__keep__', f.auto != null ? f.auto : c.auto !== false); ui.cred[v] = {}; render(); toast('Login saved on this phone.'); break; }
     case 'credDel': if (N && N.setCred && await uiConfirm('Remove the saved login?', 'Delete', true)) { N.setCred(v, '', '', false); ui.cred = ui.cred || {}; ui.cred[v] = {}; render(); toast('Login removed.'); } break;
     case 'homeDate': ui.homeDate = v === today() ? null : v; ui.tab = 'home'; ui.view = null; render(); window.scrollTo(0, 0); break;
+    case 'caOpen': { const c = curCount(); if (!c || countLocked(c)) break; ui.caq = ''; allLoad().then(() => { if (ui.sheet && ui.sheet.kind === 'cadd') renderSheet(); }); ui.sheet = { kind: 'cadd' }; renderSheet(); break; }
+    case 'caKeep': S.caKeep = !!t.checked; save(true); break;
+    case 'caAdd': { const c = curCount(); if (!c || countLocked(c)) break; if (c.items.some(i => i.code === v)) break; stockEnsure([v]); const st = S.stock[v] || stockFull()[v]; if (!st) break;
+      if (!S.stock[v]) S.stock[v] = st;
+      c.items.push({ code: v, name: st.name, uom: st.uom, system: st.qty, physical: '', added: true });
+      if (S.caKeep !== false) { S.countList = S.countList || []; if (!S.countList.includes(v)) S.countList.push(v); }
+      save(); { const y = document.getElementById('cares'); const fk = focusKey(document.activeElement); renderSheet(); refocus(fk); } render(); toast(st.name + ' added to this count' + (S.caKeep !== false ? ' and your list.' : '.')); break; }
+    case 'caDel': { const c = curCount(); if (!c || countLocked(c)) break; const i = c.items[+v]; if (!i || !i.added) break; c.items.splice(+v, 1); save(); render(); toast(i.name + ' removed from this count.'); break; }
     case 'rcorrOpen': { const r = S.returns.find(x => String(x.id) === String(v)); if (!r) break; const root = S.returns.find(x => x.id === retRoot(r)) || r;
       ui.form = { id: root.id, no: root.no, rows: rcorrRows(root.id).map(o => Object.assign(o, { final: String(Math.round((o.done + o.wait) * 1000) / 1000) })), addCode: '', addQty: '' }; ui.sheet = { kind: 'rcorr' }; renderSheet(); break; }
     case 'rcorrAdd': { const f = ui.form; const c = String(f.addCode || '').trim().toUpperCase(), q = parseFloat(f.addQty); if (!c || !(q > 0)) { toast('Enter item code and qty.'); break; }
@@ -4105,6 +4132,7 @@ document.addEventListener('input', ev => {
   if (el.dataset.bk) { ui.sheet[el.dataset.bk] = el.value; return; }
   if (el.dataset.cr) { const [w, k] = el.dataset.cr.split('|'); ui.cred = ui.cred || {}; ui.cred[w] = ui.cred[w] || {}; ui.cred[w][k] = el.value; return; }
   if (el.dataset.corr != null) { ui.form.rows[+el.dataset.corr].final = el.value; return; }
+  if (el.dataset.caq) { ui.caq = el.value; const c = curCount(), b = document.getElementById('cares'); if (b) b.innerHTML = caResults(new Set((c ? c.items : []).map(i => i.code)), new Set(S.countList || []), String(ui.caq || '').trim().toUpperCase().split(/\s+/).filter(Boolean)); return; }
   if (el.dataset.rcorr != null) { ui.form.rows[+el.dataset.rcorr].final = el.value; return; }
   if (el.dataset.rcadd) { ui.form[el.dataset.rcadd === 'code' ? 'addCode' : 'addQty'] = el.value; return; }
   if (el.dataset.cadd) { ui.form[el.dataset.cadd === 'code' ? 'addCode' : 'addQty'] = el.value; return; }
