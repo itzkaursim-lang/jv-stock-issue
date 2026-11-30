@@ -661,7 +661,7 @@ function vPend() {
   let h = '<header class="top"><div><h1>Pending</h1><div class="sub">Each request on its own card. Tap one to see every article and why it waits.</div></div></header><main>';
   h += '<div class="grid3"><div class="tile t-pt"><b>' + all.length + '</b><span>Articles pending</span></div><div class="tile t-ok"><b>' + can.length + '</b><span>Ready now</span></div><div class="tile t-no"><b>' + oldest + ' d</b><span>Oldest</span></div></div>';
   h += stockCard();
-  h += fltBar('pend', false);
+  h += fltBar('pend', false) + '<div class="row" style="justify-content:flex-end;margin:-4px 0"><button class="lnk" data-a="rcvOpen">Find by receiver</button></div>';
   const fut = S.lines.filter(l => l.status === 'waiting' && l.date > today());
   if (fut.length) { const fd = [...new Set(fut.map(l => l.date))].sort(); h += '<button class="banner tap" data-a="homeDate" data-v="' + fd[0] + '" style="border:0;background:var(--infoBg);color:var(--infoInk)"><b>' + fut.length + ' articles scheduled</b> for ' + fd.map(fmtShort).join(', ') + '. They are not pending yet and keep no stock until their day. Tap to view.</button>'; }
   h += '<button class="btn main full" data-a="artsOpen">Manage pending articles</button>';
@@ -1047,6 +1047,7 @@ function vSet() {
     h += '<div class="card pad col"><h3>Test mode</h3><div class="note">Try new features or practise entries without touching your real requests, slips or stock. Your real data is put aside and comes back exactly as it was. Cloud backup pauses while testing.</div><button class="btn ' + (S.testMode ? 'main' : '') + '" data-a="testToggle" type="button">' + (S.testMode ? 'Leave Test mode' : 'Turn on Test mode') + '</button>' + (S.testMode ? '<button class="btn ghost" data-a="testClear" type="button">Delete all test data</button>' : '') + '</div>';
     h += '<div class="card pad col"><h3>Data check</h3><div class="note">Finds Request No clashes, repeated items, mixed dates, incomplete rows and repeated Slip Nos, with fix buttons.</div><button class="btn" data-a="dcOpen" type="button">Run data check</button></div>';
   }
+  if (pg === 'stores') h += '<button class="btn full" data-a="rcvOpen">Find & replace a receiver in requests</button>';
   if (pg === 'stores') h += '<div class="card pad col" style="gap:8px"><h3>Receiver names from CUIMS</h3><div class="note">6 digits = GA code, 1–5 digits = E code (you can also type GA… or E…). The app can read the exact names from the CUIMS list for every code you use.</div><button class="btn" data-a="nameLookup" data-v="*" type="button">Check all receiver names on CUIMS</button></div>';
   if (pg === 'cuims') {
     h += '<div class="card pad col"><h3>Two CUIMS logins</h3><div class="note">Issue CUIMS uses your emp ID to fill entries. Manager CUIMS has its own separate login for the live stock report.' + (INFO.mgrSeparate === false ? ' <b>Your phone\'s WebView is too old for separate logins; both share one login until Android System WebView is updated.</b>' : '') + '</div>' +
@@ -2825,7 +2826,7 @@ function renderSheet() {
   const el = document.getElementById('sheet');
   if (!ui.sheet) { el.innerHTML = ''; return; }
   const k = ui.sheet.kind;
-  const body = k === 'empZoom' ? '<div class="row"><h2>Signed sheet</h2><button class="btn sm ghost" data-a="closeSheet">Close</button></div><img src="' + esc(ui.sheet.src) + '" style="width:100%;border-radius:14px">' : k === 'zwAdd' ? shZwAdd() : k === 'link' ? shLink() : k === 'retBatch' ? shRetBatch() : k === 'paperDay' ? shPaperDay() : k === 'manReq' ? shManReq() : k === 'mslips' ? shMslips() : k === 'reqStatus' ? shReqStatus() : k === 'corr' ? shCorr() : k === 'batch' ? shBatch() : k === 'newReq' ? shNewReq() : k === 'export' ? shExport() : k === 'empXl' ? shEmpXl() : k === 'pdfPrev' ? shPdfPrev() : k === 'cadd' ? shCountAdd() : k === 'rcorr' ? shRcorr() : k === 'signPad' ? shSignPad() : k === 'signPrev' ? shSignPrev() : k === 'crop' ? shCrop() : k === 'backups' ? shBackups() : k === 'start' ? shStart() : k === 'upload' ? shUpload() : k === 'entry' ? shEntry() : k === 'return' ? shReturn() : k === 'editReq' ? shEditReq() : k === 'bulk' ? shBulk() : k === 'mark' ? shMark() : '';
+  const body = k === 'empZoom' ? '<div class="row"><h2>Signed sheet</h2><button class="btn sm ghost" data-a="closeSheet">Close</button></div><img src="' + esc(ui.sheet.src) + '" style="width:100%;border-radius:14px">' : k === 'zwAdd' ? shZwAdd() : k === 'link' ? shLink() : k === 'retBatch' ? shRetBatch() : k === 'paperDay' ? shPaperDay() : k === 'manReq' ? shManReq() : k === 'mslips' ? shMslips() : k === 'reqStatus' ? shReqStatus() : k === 'corr' ? shCorr() : k === 'batch' ? shBatch() : k === 'newReq' ? shNewReq() : k === 'export' ? shExport() : k === 'rcvFind' ? shRcvFind() : k === 'empXl' ? shEmpXl() : k === 'pdfPrev' ? shPdfPrev() : k === 'cadd' ? shCountAdd() : k === 'rcorr' ? shRcorr() : k === 'signPad' ? shSignPad() : k === 'signPrev' ? shSignPrev() : k === 'crop' ? shCrop() : k === 'backups' ? shBackups() : k === 'start' ? shStart() : k === 'upload' ? shUpload() : k === 'entry' ? shEntry() : k === 'return' ? shReturn() : k === 'editReq' ? shEditReq() : k === 'bulk' ? shBulk() : k === 'mark' ? shMark() : '';
   const sc = el.querySelector('.sheet') ? el.querySelector('.sheet').scrollTop : 0;
   el.innerHTML = '<div class="sheetbg" data-a="bgClose"><div class="sheet" role="dialog" aria-modal="true">' + body + '</div></div>';
   el.querySelector('.sheet').scrollTop = sc;
@@ -3414,8 +3415,8 @@ function renumberReq(from, to) {
   if (ui.lastReq === from) ui.lastReq = to;
   return true;
 }
-const UNDO_KEYS = ['emp', 'counts', 'zeroWatch', 'lines', 'entries', 'returns', 'hold', 'corrections', 'audit', 'manReqs', 'paper', 'verifyReports'];
-const UNDOABLE = { empDiscard: 'Cycle discarded', empFresh: 'Reset done', empDelP: 'Employee removed', eigDel: 'Rule removed', eigItemDel: 'Removed from rule', empPhotoDel: 'Photo removed', countDelOld: 'Old count deleted', cpRemove: 'Removed from count', cpRemoveAll: 'Removed from count', countClear: 'Count cycle cleared', zwDel: 'Removed from watch', zwBDel: 'Removed from watch', zwAddSave: 'Added to watch', artQty: 'Quantity changed', artHold: 'Hold changed', artDel: 'Article removed', artsBHold: 'Articles put on hold', artsBRel: 'Articles released', artsBDel: 'Articles removed', dropReq: 'Request removed', dropStore: 'Store pending removed',
+const UNDO_KEYS = ['emp', 'stores', 'counts', 'zeroWatch', 'lines', 'entries', 'returns', 'hold', 'corrections', 'audit', 'manReqs', 'paper', 'verifyReports'];
+const UNDOABLE = { rcvRepl: 'Receiver replaced', empDiscard: 'Cycle discarded', empFresh: 'Reset done', empDelP: 'Employee removed', eigDel: 'Rule removed', eigItemDel: 'Removed from rule', empPhotoDel: 'Photo removed', countDelOld: 'Old count deleted', cpRemove: 'Removed from count', cpRemoveAll: 'Removed from count', countClear: 'Count cycle cleared', zwDel: 'Removed from watch', zwBDel: 'Removed from watch', zwAddSave: 'Added to watch', artQty: 'Quantity changed', artHold: 'Hold changed', artDel: 'Article removed', artsBHold: 'Articles put on hold', artsBRel: 'Articles released', artsBDel: 'Articles removed', dropReq: 'Request removed', dropStore: 'Store pending removed',
   renumReq: 'Request renumbered', dcRenum: 'Request renumbered', impRenum: 'Request renumbered', impDrop: "App's request removed", corrSave: 'Correction saved', markSave: 'Slip added', dcMerge: 'Items merged', dcKeepFirst: 'Duplicate removed', dcDate: 'Date changed', dcBad: 'Incomplete removed',
   bulkSave: 'Requests edited', lkSave: 'CUIMS serials saved', vfFix: 'Fixed in app', dcRetFmt: 'Returns renumbered', dcRetFix: 'Return renumbered', clAdd: 'Count list changed', clDel: 'Count list changed', retBatchSave: 'Returns saved', stkEdit: 'Stock changed', stkRen: 'Item renamed', stkDel: 'Item deleted', stkAdd: 'Item added', mgDone: 'Requests completed', mgPend: 'Pending cleared', mgDel: 'Deleted', mgDelSlipPend: 'Slips deleted, articles pending again', delEntry: 'Entry deleted', delReturn: 'Return deleted', rsClose: 'Article closed', rsOpen: 'Article made pending', rsAll: 'Request completed', rsAdd: 'Article added', saveReq: 'Request edited', saveEntry: 'Entry saved', uploadOk: 'Import done', btSave: 'Batch saved', nrSave: 'Request added', hold: 'Hold changed' };
 const UNDO_STOCK = new Set(['lkSave', 'vfFix', 'stkEdit', 'markSave', 'delEntry', 'saveEntry', 'uploadOk', 'mgDelSlipPend']);
@@ -3480,6 +3481,37 @@ function rcvBook() {
   Object.entries(S.rnames || {}).forEach(([c, n]) => put(c, n));
   return m;
 }
+function rcvFind(code) { const k = normRcv(code), out = { k, pend: [], issued: [], stores: [] }; if (!k) return out;
+  const by = {}; S.lines.forEach(l => { (by[l.req] = by[l.req] || []).push(l); });
+  Object.entries(by).forEach(([req, L]) => { const W = L.filter(l => l.status === 'waiting'); if (!W.length) return; const own = L.find(l => l.rcv), eff = own ? own.rcv : (S.stores[W[0].store] || {}).rcv || '';
+    if (normRcv(eff) === k) out.pend.push({ req, store: W[0].store, date: W[0].date || '', n: W.length, src: own ? 'set on this request' : 'store default' }); });
+  Object.values(S.manReqs || {}).forEach(m => { if (m.status !== 'done' && normRcv(m.rcv) === k) out.pend.push({ req: m.req, store: m.store, date: m.date || '', n: m.total || 0, src: 'manual request', man: 1 }); });
+  out.pend.sort((a, b) => String(a.date).localeCompare(String(b.date)) || String(a.req).localeCompare(String(b.req)));
+  (S.entries || []).forEach(e => { if (normRcv(e.rcv) === k) out.issued.push(e); }); out.issued.sort((a, b) => String(b.at || '').localeCompare(String(a.at || '')));
+  Object.keys(S.stores || {}).forEach(st => { if (normRcv(S.stores[st].rcv) === k) out.stores.push(st); }); return out; }
+function shRcvFind() { const sh = ui.sheet, F = rcvFind(sh.q), nm = F.k ? rcvName(F.k) : '', sel = sh.sel = sh.sel || {};
+  if (sh.step === 2) { const L = F.pend.filter(r => sel[r.req] !== false), to = normRcv(sh.to), tn = to ? rcvName(to) : '';
+    let h = '<div class="row"><h2>Replace receiver</h2><button class="btn sm ghost" data-a="rcvBack">Back</button></div>';
+    h += '<div class="card pad col" style="gap:6px"><div class="note">From</div><b>' + esc(rcvLabel(F.k)) + (nm ? ' · ' + esc(nm) : '') + '</b><div class="note">' + L.length + ' pending request' + (L.length === 1 ? '' : 's') + ': ' + L.slice(0, 8).map(r => esc(r.req)).join(', ') + (L.length > 8 ? ' +' + (L.length - 8) : '') + '</div></div>';
+    h += '<label class="f">New receiver (GA or E code)<input type="text" class="mono" inputmode="numeric" maxlength="8" data-rcvto="1" value="' + esc(sh.to || '') + '" placeholder="e.g. 604120"></label>';
+    h += '<div class="note" id="rcvToN" style="margin-top:-4px">' + (sh.to ? (to ? (to === F.k ? '<span style="color:#B4233F">Same as the current receiver.</span>' : esc(rcvLabel(to)) + (tn ? ' · <b>' + esc(tn) + '</b>' : ' · name not known yet')) : '<span style="color:#B4233F">GA = 6 digits, E code = up to 5 digits.</span>') : '') + '</div>';
+    if (F.stores.length) h += '<div class="card pad col" style="gap:8px"><b>Store default</b><div class="note">' + F.stores.map(esc).join(', ') + (F.stores.length === 1 ? ' uses ' : ' use ') + esc(rcvLabel(F.k)) + ' as default receiver.</div>' +
+      '<label class="chk"><input type="checkbox" data-a="rcvDef"' + (sh.def ? ' checked' : '') + '> Also make the new receiver the default for ' + (F.stores.length === 1 ? esc(F.stores[0]) : 'these stores') + ' (future requests)</label></div>';
+    h += '<button class="btn main full" data-a="rcvGo"' + (L.length && to && to !== F.k ? '' : ' disabled') + '>Replace ' + esc(rcvLabel(F.k)) + ' → ' + esc(to ? rcvLabel(to) : '…') + '</button><div class="note" style="text-align:center">You can undo for 5 seconds after replacing.</div>';
+    return h; }
+  let h = '<div class="row"><h2>Find by receiver</h2><button class="btn sm ghost" data-a="closeSheet">Close</button></div>';
+  h += '<label class="f">Receiver code (GA or E)<input type="text" class="mono" inputmode="numeric" maxlength="8" data-rcvq="1" value="' + esc(sh.q || '') + '" placeholder="e.g. 604117"></label>';
+  h += '<div id="rcvRes">' + rcvResHtml(F, nm, sel, sh) + '</div>';
+  return h; }
+function rcvResHtml(F, nm, sel, sh) { if (!sh.q) return '<div class="note">Type a receiver code to see every request that goes to that person.</div>';
+  if (!F.k) return '<div class="note" style="color:#B4233F">GA = 6 digits, E code = up to 5 digits.</div>';
+  const nS = F.pend.filter(r => sel[r.req] !== false).length;
+  let h = (sh.done ? '<div class="banner t-ok" style="display:block"><b>Done.</b> ' + esc(sh.done) + '</div>' : '') + '<div class="note" style="margin-top:-4px">' + esc(rcvLabel(F.k)) + (nm ? ' · <b>' + esc(nm) + '</b>' : '') + ' · found in ' + (F.pend.length + F.issued.length) + ' request' + (F.pend.length + F.issued.length === 1 ? '' : 's') + '</div>';
+  h += '<div class="row"><b>Pending · can change (' + F.pend.length + ')</b>' + (F.pend.length ? '<button class="lnk" data-a="rcvAll">' + (nS === F.pend.length ? 'Clear all' : 'Select all') + '</button>' : '') + '</div>';
+  h += F.pend.length ? '<div class="card" style="overflow:hidden">' + F.pend.map(r => '<button class="stkrow" data-a="rcvSel" data-v="' + esc(r.req) + '" style="align-items:center"><span class="zwck' + (sel[r.req] !== false ? ' on' : '') + '">' + (sel[r.req] !== false ? '✓' : '') + '</span><span class="sn" style="flex:1"><b>' + esc(r.req) + ' · ' + esc(r.store) + '</b><span class="note">' + (r.date ? esc(fmtShort(r.date)) + ' · ' : '') + r.n + ' article' + (r.n === 1 ? '' : 's') + ' · ' + esc(r.src) + '</span></span></button>').join('') + '</div>' : '<div class="card pad note">No pending requests with this receiver.</div>';
+  if (F.issued.length) h += '<div class="row"><b>Already issued · stays as is (' + F.issued.length + ')</b></div><div class="card pad note" style="opacity:.8">' + F.issued.slice(0, 12).map(e => esc(e.slip) + ' ' + esc(e.store)).join(' · ') + (F.issued.length > 12 ? ' · +' + (F.issued.length - 12) + ' more' : '') + '<br>Already entered on CUIMS with ' + esc(rcvLabel(F.k)) + ', so the app keeps them as they are.</div>';
+  if (F.pend.length) h += '<button class="btn main full" data-a="rcvNext"' + (nS ? '' : ' disabled') + '>Replace in ' + nS + ' selected</button>';
+  return h; }
 function rcvName(code) { const k = normRcv(code); return (S.cuimsNames || {})[k] || rcvBook()[k] || ''; }
 const RCV_SEL = 'input[data-rb$="|by"],input[data-in="rcv"],input[data-nr="rcv"],input[data-mr="rcv"],input[data-f="rcv"],input[data-store-rcv],input[data-bg$="|rcv"],input[data-br$="|rcv"],input[data-ef="rcv"],input[data-rf="by"]';
 function rcvHint(inp) {
@@ -3617,7 +3649,7 @@ document.addEventListener('click', async ev => {
   if (a === 'lockTap') { if (ui.locked) askUnlock(); else { ui.locked = true; render(); renderSheet(); } return; }
   if (ui.locked && GUARDED.has(a)) { ev.preventDefault(); if (t.type === 'checkbox') t.checked = !t.checked; const sel = '[data-a="' + a + '"]' + (v != null ? '[data-v="' + CSS.escape(v) + '"]' : ''); askUnlock(() => { const el = document.querySelector(sel); if (el) el.click(); }); return; }
   if (a === 'bgClose') { if (ev.target === t) { ui.sheet = null; renderSheet(); } return; }
-  if (t.type === 'checkbox' && !['hold', 'caKeep', 'empXlMv', 'pdfSignAll', 'queueToggle', 'regItems', 'mgrToggle', 'syncAuto', 'lockToggle', 'markPick', 'stOn', 'rpTog', 'rpCol', 'autoSubToggle', 'queuePend', 'credAuto', 'artsSel', 'artsAll', 'artsGrp', 'autoStockTog', 'mgSel', 'mgAll', 'lkOn', 'sdAddNew', 'artsCatOn', 'artsCatSel', 'funToggle'].includes(a)) return;
+  if (t.type === 'checkbox' && !['hold', 'caKeep', 'empXlMv', 'rcvDef', 'pdfSignAll', 'queueToggle', 'regItems', 'mgrToggle', 'syncAuto', 'lockToggle', 'markPick', 'stOn', 'rpTog', 'rpCol', 'autoSubToggle', 'queuePend', 'credAuto', 'artsSel', 'artsAll', 'artsGrp', 'autoStockTog', 'mgSel', 'mgAll', 'lkOn', 'sdAddNew', 'artsCatOn', 'artsCatSel', 'funToggle'].includes(a)) return;
   const _busy = BUSY[a];
   if (_busy && !(ui.locked && GUARDED.has(a))) { loader(true, _busy); await new Promise(r => setTimeout(r, 40)); }
   try {
@@ -4050,6 +4082,18 @@ document.addEventListener('click', async ev => {
       act.forEach(empDiscard); E.sessions = E.sessions.filter(x => x.status !== 'void'); E.round = { n: 1, start: new Date().toISOString(), counted: {}, missed: {} }; save(); render(); toast('Reset done. Round 1 started.'); break; }
     case 'empCancel': { const x = empCur(); if (!x) break; if (!(await uiConfirm('Cancel these sheets? Their articles go back into the round.', 'Cancel sheets', true))) break; x.status = 'void'; save(); ui.view = 'emp'; render(); window.scrollTo(0, 0); break; }
     case 'empTab': ui.empTab = +v; render(); window.scrollTo(0, 0); break;
+    case 'rcvOpen': ui.sheet = { kind: 'rcvFind', q: '', sel: {}, step: 1 }; renderSheet(); { const i = document.querySelector('[data-rcvq]'); if (i) i.focus(); } break;
+    case 'rcvSel': { const sel = ui.sheet.sel; sel[v] = sel[v] === false; renderSheet(); break; }
+    case 'rcvAll': { const F = rcvFind(ui.sheet.q), all = F.pend.every(r => ui.sheet.sel[r.req] !== false); F.pend.forEach(r => ui.sheet.sel[r.req] = !all); renderSheet(); break; }
+    case 'rcvNext': ui.sheet.step = 2; ui.sheet.done = ''; renderSheet(); break;
+    case 'rcvBack': ui.sheet.step = 1; renderSheet(); break;
+    case 'rcvDef': ui.sheet.def = !!t.checked; break;
+    case 'rcvGo': { const sh = ui.sheet, F = rcvFind(sh.q), to = normRcv(sh.to); if (!to || to === F.k) break; const L = F.pend.filter(r => sh.sel[r.req] !== false); if (!L.length) break;
+      undoArm('rcvRepl'); const tn = rcvName(to);
+      L.forEach(r => { if (r.man) { const m = S.manReqs[r.req]; if (m) { m.rcv = to; m.rname = tn || ''; } return; } S.lines.forEach(l => { if (l.req === r.req && l.status === 'waiting') l.rcv = to; }); });
+      if (sh.def) F.stores.forEach(st => { S.stores[st].rcv = to; S.stores[st].rname = tn || ''; });
+      L.forEach(r => audit('rcvReplace', { req: r.req, store: r.store }, { from: rcvLabel(F.k), to: rcvLabel(to) }));
+      save(); sh.step = 1; sh.sel = {}; sh.done = L.length + ' request' + (L.length === 1 ? '' : 's') + ' now go to ' + rcvLabel(to) + (tn ? ' ' + tn : '') + (sh.def && F.stores.length ? '; store default updated' : '') + '.'; renderSheet(); render(); undoFire(); break; }
     case 'empXlDown': { const x = empCur(); if (x) empXlDown(x, +v); break; }
     case 'empXlUp': empXlPick(+v); break;
     case 'empXlMv': ui.sheet.R.moveBno = !!t.checked; break;
@@ -4276,6 +4320,8 @@ document.addEventListener('input', ev => {
   if (el.dataset.bk) { ui.sheet[el.dataset.bk] = el.value; return; }
   if (el.dataset.cr) { const [w, k] = el.dataset.cr.split('|'); ui.cred = ui.cred || {}; ui.cred[w] = ui.cred[w] || {}; ui.cred[w][k] = el.value; return; }
   if (el.dataset.corr != null) { ui.form.rows[+el.dataset.corr].final = el.value; return; }
+  if (el.dataset.rcvq) { ui.sheet.q = el.value; ui.sheet.sel = {}; ui.sheet.done = ''; const F = rcvFind(el.value), b = document.getElementById('rcvRes'); if (b) b.innerHTML = rcvResHtml(F, F.k ? rcvName(F.k) : '', ui.sheet.sel, ui.sheet); return; }
+  if (el.dataset.rcvto) { ui.sheet.to = el.value; const fk = focusKey(el); renderSheet(); refocus(fk); return; }
   if (el.dataset.caq) { ui.caq = el.value; const c = curCount(), b = document.getElementById('cares'); if (b) b.innerHTML = caResults(new Set((c ? c.items : []).map(i => i.code)), new Set(S.countList || []), String(ui.caq || '').trim().toUpperCase().split(/\s+/).filter(Boolean)); return; }
   if (el.dataset.rcorr != null) { ui.form.rows[+el.dataset.rcorr].final = el.value; return; }
   if (el.dataset.rcadd) { ui.form[el.dataset.rcadd === 'code' ? 'addCode' : 'addQty'] = el.value; return; }
