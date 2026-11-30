@@ -1550,9 +1550,10 @@ function vCount() {
     const eq = c.mode === 'emp' ? ((EMP().sessions.find(k => String(k.id) === String(c.emp)) || { people: [] }).people[i.by || 0] || {}) : null;
     h += '<div class="line"><div class="row"><b>' + (idx + 1) + '. ' + esc(i.name) + '</b>' + tag + '</div>' + (i.added ? '<div class="row" style="justify-content:flex-start;gap:8px"><span class="sc gd">Added to this count' + (open ? '' : '') + '</span>' + (open ? '<button class="btn sm ghost danger-t" data-a="caDel" data-v="' + idx + '" style="min-height:30px;padding:0 10px">Remove</button>' : '') + '</div>' : '') + (eq ? '<div class="note">Counted by ' + esc(eq.name || '') + '</div>' : '') + '<div class="row" style="align-items:center">' + meta([esc(i.code), 'System ' + num(i.system) + ' ' + esc(i.uom)]) +
       (open && !V.length ? '<input type="number" inputmode="decimal" data-cnt="' + idx + '" value="' + esc(i.physical) + '" placeholder="Physical" style="width:120px;text-align:right">' : '<b class="qty">' + (i.physical === '' ? '–' : num(i.physical)) + ' ' + esc(i.uom) + '</b>') + '</div>' + adjLine(i, c) + countPendBox(i, idx, open) + countRemBox(i, idx, open) +
-      (V.length && !open ? '<div class="vbox">' + V.map((v, k) => '<div class="vrow"><div class="vhead"><b>Batch ' + (k + 1) + ' · ' + num(v.qty) + ' ' + esc(i.uom) + '</b><span class="note">' + (v.mfd ? 'MFD ' + fmtShort(v.mfd) : '') + (v.exp ? ' · EXP ' + fmtShort(v.exp) : '') + '</span></div></div>').join('') + '</div>' : '') +
+      (V.length && !open ? '<div class="vbox">' + V.map((v, k) => '<div class="vrow"><div class="vhead"><b>' + (v.bno ? 'B# ' + esc(v.bno) : 'Batch ' + (k + 1)) + ' · ' + num(v.qty) + ' ' + esc(i.uom) + '</b><span class="note">' + (v.mfd ? 'MFD ' + fmtShort(v.mfd) : '') + (v.exp ? ' · EXP ' + fmtShort(v.exp) : '') + '</span></div></div>').join('') + '</div>' : '') +
       (V.length && open ? '<div class="vbox">' + V.map((v, k) => { const dl = v.exp ? days(v.exp) * -1 : null;
         return '<div class="vrow"><div class="vhead"><b>Batch ' + (k + 1) + '</b>' + (v.exp ? pill(dl < 0 ? 'Expired' : dl + ' days left', dl < 0 ? 'c-no' : dl <= 15 ? 'c-no' : dl <= expDays() ? 'c-gd' : 'c-ok') : '') + '<button class="xbtn" data-a="varDel" data-v="' + idx + '|' + k + '" aria-label="Remove batch">' + ico('x', 16) + '</button></div>' +
+          '<label class="f">Batch No<input type="text" class="mono" autocapitalize="characters" data-var="' + idx + '|' + k + '|bno" value="' + esc(v.bno || '') + '" placeholder="Optional, e.g. AJ-2608"></label>' +
           '<div class="grid3"><label class="f">Qty<input type="number" inputmode="decimal" data-var="' + idx + '|' + k + '|qty" value="' + esc(v.qty) + '"></label><label class="f">MFD<input type="date" data-var="' + idx + '|' + k + '|mfd" value="' + esc(v.mfd || '') + '"></label><label class="f">Expiry<input type="date" data-var="' + idx + '|' + k + '|exp" value="' + esc(v.exp || '') + '"></label></div></div>'; }).join('') + '<div class="note">Physical count = total of all batches.</div></div>' : '') +
 '</div>';
   });
@@ -1573,7 +1574,7 @@ function expiryRows() {
   (S.counts || []).slice().sort((a, b) => a.date.localeCompare(b.date)).forEach(c => c.items.forEach(i => { if (i.variants && i.variants.length) latest[i.code] = { c, i }; }));
   const out = [];
   Object.values(latest).forEach(({ c, i }) => i.variants.forEach((v, k) => { if (!v.exp || v.cleared) return; const left = -days(v.exp);
-    out.push({ code: i.code, name: i.name, uom: i.uom, qty: v.qty, mfd: v.mfd, exp: v.exp, left, countDate: c.date, cid: c.id, idx: c.items.indexOf(i), k }); }));
+    out.push({ code: i.code, name: i.name, uom: i.uom, qty: v.qty, bno: v.bno || '', mfd: v.mfd, exp: v.exp, left, countDate: c.date, cid: c.id, idx: c.items.indexOf(i), k }); }));
   return out.sort((a, b) => a.left - b.left);
 }
 /* ---------------- Employee Cycle Count ---------------- */
@@ -1703,20 +1704,105 @@ function vEmpEntry(x) {
   let h = '<header class="top"><div><button class="btn sm ghost" data-a="empHome">‹ Back</button><h1 style="margin-top:10px">Enter results</h1><div class="sub">Round ' + x.round + ' · ' + (x.draftAt ? 'draft saved ' + esc(fmtDT(x.draftAt)) : 'not saved as draft yet') + '. Type the counts from each sheet. The photo stays above for checking.</div></div></header><main>';
   h += stockCard() + '<button class="btn full" data-a="empSys">Update system stock</button><div class="grid2"><button class="btn" data-a="empDraftSave">Save draft</button><button class="btn danger-t" data-a="empDiscard" data-v="' + x.id + '">Discard this cycle</button></div>';
   h += '<div class="seg">' + x.people.map((p, i) => { const f = p.codes.filter(c => p.vals[c] && p.vals[c].cnt !== '' && p.vals[c].cnt != null).length; return '<button data-a="empTab" data-v="' + i + '" class="' + (i === pi ? 'on' : '') + '">' + esc(p.name.split(' ')[0]) + (f === p.codes.length ? ' ✓' : ' ' + f + '/' + p.codes.length) + '</button>'; }).join('') + '</div>';
+  h += '<div class="card pad col" style="gap:10px"><b>Counts by Excel</b><div class="note">' + (q.xl ? '<span class="xtag">Filled from Excel</span> ' + esc(hrsDT(q.xl.at)) + ' · yellow cells came from the file' : 'Download ' + esc(q.name) + '\'s sheet, fill it, then upload it here (Excel or CSV).') + '</div>' +
+    '<div class="grid2"><button class="btn" data-a="empXlDown" data-v="' + pi + '">Download Excel</button><button class="btn main" data-a="empXlUp" data-v="' + pi + '">Upload Excel</button></div></div>';
   h += '<div class="card pad col" style="gap:8px"><div class="row"><b>Signed sheet photos · ' + q.photos.length + '</b><button class="btn sm" data-a="empPhoto" data-v="' + pi + '">+ Add photo</button></div>' +
     (q.photos.length ? '<div class="wrap" style="gap:8px">' + q.photos.map((ph, k) => '<span style="position:relative;display:inline-block"><img src="' + esc(paperSrc(ph.id)) + '" data-a="empZoom" data-v="' + esc(ph.id) + '" style="width:96px;height:128px;object-fit:cover;border-radius:12px;border:1px solid #E4E1EC"><button class="xbtn" data-a="empPhotoDel" data-v="' + pi + '|' + k + '" style="position:absolute;top:4px;right:4px;background:#fff">×</button></span>').join('') + '</div>' : '<div class="note">Add a photo of the signed sheet. It is printed at the end of the result PDF.</div>') + '</div>';
   h += '<div class="card pad col" style="gap:8px"><b>Submitted on the sheet</b><div class="grid2"><label class="f">Date<input type="date" data-empv="' + pi + '|subDate" value="' + esc(q.subDate || '') + '"></label><label class="f">Time (Hrs)<input type="text" inputmode="numeric" maxlength="4" data-empv="' + pi + '|subTime" value="' + esc(q.subTime || '') + '" placeholder="HHMM"></label></div></div>';
   h += '<div class="card" style="overflow:hidden"><div style="display:grid;grid-template-columns:1fr 78px 96px;gap:6px;padding:10px 14px;background:#2C2E33;color:#fff;font:700 12px Outfit,system-ui"><span>Item</span><span style="text-align:right">Count</span><span>Remarks</span></div>' +
-    q.codes.map(c => { const v = q.vals[c] || {}, op = ui.empDates && ui.empDates[pi + '|' + c];
+    q.codes.map(c => { const v = q.vals[c] || {}, op = ui.empDates && ui.empDates[pi + '|' + c], xl = q.xl && q.xl.codes && q.xl.codes[c], mv = v.vars && v.vars.length > 1;
       return '<div style="padding:8px 14px;border-bottom:1px solid #F0EEF4' + (v.cnt === '' || v.cnt == null ? '' : '') + '"><div style="display:grid;grid-template-columns:1fr 78px 96px;gap:6px;align-items:center"><span><b style="font-size:14px">' + esc(itemName(c)) + '</b><div class="mono note">' + esc(c) + ' · ' + esc(itemUom(c)) + '</div></span>' +
-        '<input type="number" inputmode="decimal" data-empc="' + pi + '|' + esc(c) + '|cnt" value="' + esc(v.cnt == null ? '' : v.cnt) + '" style="height:42px;text-align:right">' +
+        '<input type="number" inputmode="decimal" data-empc="' + pi + '|' + esc(c) + '|cnt" value="' + esc(v.cnt == null ? '' : v.cnt) + '" style="height:42px;text-align:right"' + (xl && v.cnt !== '' && v.cnt != null ? ' class="xin"' : '') + (mv ? ' readonly' : '') + '>' +
         '<input type="text" data-empc="' + pi + '|' + esc(c) + '|rem" value="' + esc(v.rem || '') + '" placeholder="Remarks" style="height:42px"></div>' +
-        (op ? '<div class="grid2" style="margin-top:6px"><label class="f">Mfg. date<input type="date" data-empc="' + pi + '|' + esc(c) + '|mfd" value="' + esc(v.mfd || '') + '"></label><label class="f">Expiry date<input type="date" data-empc="' + pi + '|' + esc(c) + '|exp" value="' + esc(v.exp || '') + '"></label></div>' :
-          '<button class="btn sm ghost" data-a="empDates" data-v="' + pi + '|' + esc(c) + '" style="margin-top:4px;min-height:30px">' + (v.mfd || v.exp ? 'Mfg ' + (v.mfd ? fmtShort(v.mfd) : '–') + ' · Exp ' + (v.exp ? fmtShort(v.exp) : '–') : '+ Mfg / Expiry') + '</button>') + '</div>'; }).join('') + '</div>';
+        (mv ? '<div class="adjbar">' + v.vars.map(b => '<span class="ach' + (xl ? ' xl' : '') + '">' + num(b.qty) + (b.bno ? ' · B# ' + esc(b.bno) : '') + (b.exp ? ' · Exp ' + esc(fmtShort(b.exp)) : '') + '</span>').join('') + '<span class="adjbtns"><button class="lnk" data-a="empVarsClr" data-v="' + pi + '|' + esc(c) + '">Make 1 batch</button></span></div>' :
+        op ? '<label class="f" style="margin-top:6px">Batch No<input type="text" class="mono" autocapitalize="characters" data-empc="' + pi + '|' + esc(c) + '|bno" value="' + esc(v.bno || '') + '" placeholder="Optional, e.g. AJ-2608"></label><div class="grid2" style="margin-top:6px"><label class="f">Mfg. date<input type="date" data-empc="' + pi + '|' + esc(c) + '|mfd" value="' + esc(v.mfd || '') + '"></label><label class="f">Expiry date<input type="date" data-empc="' + pi + '|' + esc(c) + '|exp" value="' + esc(v.exp || '') + '"></label></div>' :
+          '<button class="btn sm ghost' + (xl && (v.bno || v.mfd || v.exp) ? ' xlb2' : '') + '" data-a="empDates" data-v="' + pi + '|' + esc(c) + '" style="margin-top:4px;min-height:30px">' + (v.bno ? 'B# ' + esc(v.bno) + ' · ' : '') + (v.mfd || v.exp ? 'Mfg ' + (v.mfd ? fmtShort(v.mfd) : '–') + ' · Exp ' + (v.exp ? fmtShort(v.exp) : '–') : (v.bno ? '+ Mfg / Expiry' : '+ Batch / Mfg / Expiry')) + '</button>') + '</div>'; }).join('') + '</div>';
   h += '<div class="grid2"><button class="btn" data-a="empNext">' + (pi < x.people.length - 1 ? 'Save · next person' : 'Save') + '</button><button class="btn main" data-a="empMakeDraft">Done · make draft</button></div>';
   h += '<button class="btn ghost full" data-a="empBackPrint">Back to the printed sheets</button>';
   return h + '</main>';
 }
+function xlNorm(s) { return String(s == null ? '' : s).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(); }
+function xlDate(v) { if (v === '' || v == null) return ''; let d = null;
+  if (v instanceof Date) d = new Date(v.getTime() + 12 * 3600e3);
+  else if (typeof v === 'number' || /^\d{5}(\.\d+)?$/.test(String(v).trim())) { const n = Number(v); if (n > 20000 && n < 80000) { const u = new Date(Math.round((n - 25569) * 86400000)); return u.getUTCFullYear() + '-' + pad(u.getUTCMonth() + 1) + '-' + pad(u.getUTCDate()); } return null; }
+  else { const t = String(v).trim(), M = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 }; let m;
+    const yy = y => (y < 100 ? 2000 + y : y);
+    if ((m = t.match(/^(\d{4})[-\/.](\d{1,2})[-\/.](\d{1,2})/))) d = { y: +m[1], m: +m[2], d: +m[3] };
+    else if ((m = t.match(/^(\d{1,2})[-\/. ](\d{1,2})[-\/. ](\d{2,4})$/))) d = { y: yy(+m[3]), m: +m[2], d: +m[1] };
+    else if ((m = t.match(/^(\d{1,2})[-\/ ,]*([a-z]{3})[a-z]*[-\/ ,]*(\d{2,4})$/i)) && M[m[2].toLowerCase()]) d = { y: yy(+m[3]), m: M[m[2].toLowerCase()], d: +m[1] };
+    else if ((m = t.match(/^([a-z]{3})[a-z]*[-\/ ,]*(\d{1,2})[-\/ ,]+(\d{2,4})$/i)) && M[m[1].toLowerCase()]) d = { y: yy(+m[3]), m: M[m[1].toLowerCase()], d: +m[2] };
+    else if ((m = t.match(/^(\d{1,2})[-\/.](\d{2,4})$/))) d = { y: yy(+m[2]), m: +m[1], d: 1 };
+    if (!d || d.m < 1 || d.m > 12 || d.d < 1 || d.d > 31) return null; return d.y + '-' + pad(d.m) + '-' + pad(d.d); }
+  return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+function xlTime(v) { if (v === '' || v == null) return ''; if (v instanceof Date) return pad(v.getHours()) + pad(v.getMinutes());
+  if (typeof v === 'number' && v < 1) { const m = Math.round(v * 1440); return pad(Math.floor(m / 60) % 24) + pad(m % 60); }
+  const t = String(v).trim().toLowerCase(), m = t.match(/^(\d{1,2})[:.]?(\d{2})\s*(am|pm)?/); if (!m) return null; let h = +m[1]; if (m[3] === 'pm' && h < 12) h += 12; if (m[3] === 'am' && h === 12) h = 0; return h > 23 || +m[2] > 59 ? null : pad(h) + m[2]; }
+const XL_BNO = /(?:batch\s*(?:no\.?|number|#)?|b\.?\s*no\.?|lot\s*(?:no\.?)?)\s*[:#\-]?\s*([a-z0-9][a-z0-9\-\/]*\d[a-z0-9\-\/]*|\d[a-z0-9\-\/]*)/i;
+function empXlParse(rows, x, pi) { const q = x.people[pi], R = { pi, file: '', meta: {}, recs: {}, unknown: [], badCnt: [], badDate: [], dup: [], fromRem: [], blank: [], warn: '' };
+  const hi = rows.findIndex(r => r.some(c => xlNorm(c) === 'item code')); if (hi < 0) { R.err = 'No “Item Code” column found. Use the sheet from Download Excel.'; return R; }
+  rows.slice(0, hi).forEach(r => { const k = xlNorm(r[0]); if (k) R.meta[k] = r[1]; });
+  const H = rows[hi].map(xlNorm), col = (...n) => H.findIndex(h => n.includes(h));
+  const ci = { code: col('item code'), cnt: col('physical count', 'count', 'counted', 'qty', 'quantity'), bno: col('batch no', 'batch', 'batch number', 'lot no'), mfd: col('mfg date', 'mfg', 'mfd', 'manufacturing date'), exp: col('expiry date', 'expiry', 'exp', 'exp date'), rem: col('remarks', 'remark') };
+  if (ci.cnt < 0) { R.err = 'No “Physical Count” column found.'; return R; }
+  const sid = String(R.meta['sheet id'] || '').trim(), want = x.id + '-' + pi;
+  if (sid && sid !== want) { const other = x.people.findIndex((o, k) => sid === x.id + '-' + k); R.warn = other >= 0 ? 'This file is ' + x.people[other].name + '\'s sheet, not ' + q.name + '\'s.' : 'This file is from a different cycle.'; }
+  const mine = new Set(q.codes);
+  rows.slice(hi + 1).forEach((r, k) => { const rowNo = hi + 2 + k, code = String(r[ci.code] == null ? '' : r[ci.code]).trim().toUpperCase(); if (!code) return;
+    const g = j => (j >= 0 && r[j] != null ? r[j] : ''), cRaw = g(ci.cnt), rem0 = String(g(ci.rem)).trim();
+    if (!mine.has(code)) { if (String(cRaw).trim() !== '') R.unknown.push({ rowNo, code }); return; }
+    if (String(cRaw).trim() === '') { return; }
+    const n = typeof cRaw === 'number' ? cRaw : parseFloat(String(cRaw).replace(/,/g, '').trim());
+    if (isNaN(n) || !/^-?[\d.,\s]+$/.test(String(cRaw).trim())) { R.badCnt.push({ rowNo, code, v: String(cRaw) }); return; }
+    const mfd = xlDate(g(ci.mfd)), exp = xlDate(g(ci.exp)); if (mfd === null || exp === null) R.badDate.push({ rowNo, code, v: [mfd === null ? g(ci.mfd) : '', exp === null ? g(ci.exp) : ''].filter(Boolean).join(' / ') });
+    let bno = String(g(ci.bno)).trim(), rem = rem0, mv = null; if (!bno && rem0) { const m = rem0.match(XL_BNO); if (m) { mv = { code, from: rem0, bno: m[1].toUpperCase(), rest: rem0.replace(m[0], '').replace(/^[\s,;·\-]+|[\s,;·\-]+$/g, '') }; R.fromRem.push(mv); } }
+    (R.recs[code] = R.recs[code] || []).push({ qty: Math.round(n * 1000) / 1000, bno, mfd: mfd || '', exp: exp || '', rem, mv }); });
+  q.codes.forEach(c => { if (!R.recs[c]) R.blank.push(c); else if (R.recs[c].length > 1) R.dup.push(c); });
+  R.sub = { date: xlDate(R.meta['submission date']) || '', time: xlTime(R.meta['submission time']) || '' }; R.moveBno = true; return R; }
+function empXlApply(x, R) { const q = x.people[R.pi], codes = {};
+  Object.entries(R.recs).forEach(([c, L]) => { const B = L.map(b => ({ qty: b.qty, bno: b.bno || (R.moveBno && b.mv ? b.mv.bno : ''), mfd: b.mfd, exp: b.exp, rem: R.moveBno && b.mv ? b.mv.rest : b.rem }));
+    const v = q.vals[c] = q.vals[c] || {}, tot = Math.round(B.reduce((t, b) => t + b.qty, 0) * 1000) / 1000;
+    v.cnt = String(tot); v.rem = B.map(b => b.rem).filter(Boolean).join(' · ');
+    if (B.length > 1) { v.vars = B; v.bno = ''; v.mfd = ''; v.exp = ''; } else { delete v.vars; v.bno = B[0].bno; v.mfd = B[0].mfd; v.exp = B[0].exp; }
+    codes[c] = 1; });
+  if (R.sub.date) q.subDate = R.sub.date; if (R.sub.time) q.subTime = R.sub.time;
+  q.xl = { at: new Date().toISOString(), file: R.file, codes }; save(); }
+function empXlDown(x, pi) { if (!window.XLSX) { toast('Excel tools not loaded yet. Check internet and try again.'); return; } const q = x.people[pi];
+  const dmy = iso => { const d = P(iso); return pad(d.d) + '-' + pad(d.m) + '-' + d.y; };
+  const A = [[(EMP().title || 'JV Daily Cycle Count') + ' · ' + (EMP().store || S.me.storeName || 'Ration Store')], [],
+    ['Employee', q.name, '', 'Fill only Physical Count, Batch No, dates and Remarks. Do not change Item Code.'], ['Emp code', q.code || '', '', 'Same article with 2 batches? Add another row with the same Item Code.'],
+    ['Count date', dmy(isoOf(new Date(x.createdAt || Date.now()))), '', 'Dates: DD-MM-YYYY (e.g. 30-11-2026). Time: HHMM (e.g. 1745).'], ['Sheet ID', x.id + '-' + pi, '', 'Batch No: write it in the Batch No column (leave blank if none).'],
+    ['Submission date', ''], ['Submission time', ''], [],
+    ['Item Code', 'Item Name', 'UOM', 'Physical Count', 'Batch No', 'Mfg Date', 'Expiry Date', 'Remarks']];
+  q.codes.forEach(c => A.push([c, itemName(c), itemUom(c), '', '', '', '', '']));
+  const ws = XLSX.utils.aoa_to_sheet(A); ws['!cols'] = [13, 30, 8, 15, 14, 13, 13, 28].map(w => ({ wch: w }));
+  const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Count sheet');
+  saveBlobB64(XLSX.write(wb, { type: 'base64', bookType: 'xlsx' }), 'Employee-Count-Sheet-' + q.name.replace(/[^A-Za-z0-9]+/g, '-') + '-' + today() + '.xlsx', XMIME); }
+function empXlPick(pi) { let i = document.getElementById('empXlIn'); if (!i) { i = document.createElement('input'); i.type = 'file'; i.id = 'empXlIn'; i.className = 'hidden';
+    i.accept = '.xlsx,.xls,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv'; document.body.appendChild(i);
+    i.addEventListener('change', async () => { const f = i.files[0]; i.value = ''; const x = empCur(); if (!f || !x) return; if (!window.XLSX) { toast('Excel tools not loaded yet. Check internet and try again.'); return; }
+      loader(true, 'Reading the sheet'); try { const wb = await readWorkbook(f); const R = empXlParse(rowsOf(wb.Sheets[wb.SheetNames[0]]), x, ui.empXlFor); R.file = f.name; ui.sheet = { kind: 'empXl', R }; renderSheet(); }
+      catch (e) { toast('Could not read this file. Save it as .xlsx or .csv and try again.'); } finally { loader(false); } }); }
+  ui.empXlFor = pi; i.click(); }
+function shEmpXl() { const R = ui.sheet.R, x = empCur(), q = x && x.people[R.pi]; if (!q) return '';
+  let h = '<div class="row"><h2>Excel read</h2><button class="btn sm ghost" data-a="closeSheet">Cancel</button></div>';
+  if (R.err) return h + '<div class="banner t-no" style="display:block">' + esc(R.err) + '</div>';
+  const filled = Object.keys(R.recs).length, nB = Object.values(R.recs).flat().filter(b => b.bno || b.mv).length, nD = Object.values(R.recs).flat().filter(b => b.mfd || b.exp).length, nR = Object.values(R.recs).flat().filter(b => b.rem).length;
+  h += '<div class="note">' + esc(R.file) + ' · ' + esc(q.name) + (R.sub.date ? ' · submitted ' + esc(fmtLong(R.sub.date)) + (R.sub.time ? ' · ' + esc(R.sub.time) + ' Hrs' : '') : '') + '</div>';
+  if (R.warn) h += '<div class="banner t-no" style="display:block"><b>Check the file.</b> ' + esc(R.warn) + '</div>';
+  h += '<div class="card pad col" style="gap:8px"><div class="row"><b>' + filled + ' of ' + q.codes.length + ' articles filled</b>' + pill(filled ? 'Ready' : 'Nothing to fill', filled ? 'c-ok' : 'c-gy') + '</div>' +
+    '<div class="scrow"><span class="sc ok">' + filled + ' counts</span>' + (nB ? '<span class="sc ok">' + nB + ' with Batch No</span>' : '') + (nD ? '<span class="sc ok">' + nD + ' with dates</span>' : '') + (nR ? '<span class="sc ok">' + nR + ' remarks</span>' : '') + '</div></div>';
+  const L = [];
+  R.dup.forEach(c => { const B = R.recs[c]; L.push('<b>' + esc(itemName(c)) + '</b> (' + esc(c) + ') has ' + B.length + ' rows → counts added: ' + B.map(b => num(b.qty)).join(' + ') + ' = <b>' + num(B.reduce((t, b) => t + b.qty, 0)) + ' ' + esc(itemUom(c)) + '</b>, all batches kept'); });
+  if (R.blank.length) L.push(R.blank.length + ' left blank → stay “not counted”: ' + R.blank.slice(0, 6).map(c => '<b>' + esc(itemName(c)) + '</b>').join(', ') + (R.blank.length > 6 ? ' +' + (R.blank.length - 6) : ''));
+  R.badCnt.forEach(e => L.push('<span style="color:#B4233F">Row ' + e.rowNo + ': count “' + esc(e.v) + '” for ' + esc(e.code) + ' is not a number → skipped</span>'));
+  R.badDate.forEach(e => L.push('<span style="color:#B4233F">Row ' + e.rowNo + ': date “' + esc(e.v) + '” for ' + esc(e.code) + ' not understood → left empty</span>'));
+  R.unknown.forEach(e => L.push('<span style="color:#B4233F">Row ' + e.rowNo + ': <b>' + esc(e.code) + '</b> is not in ' + esc(q.name) + '\'s list → skipped</span>'));
+  if (L.length) h += '<div class="card pad col" style="gap:8px"><b>Check these ' + L.length + '</b>' + L.map(t => '<div class="note">• ' + t + '</div>').join('') + '</div>';
+  if (R.fromRem.length) h += '<div class="card pad col" style="gap:8px"><div class="row"><b>Batch No found in Remarks</b><span class="sc gd">' + R.fromRem.length + '</span></div>' +
+    R.fromRem.map(m => '<div class="note">• <b>' + esc(itemName(m.code)) + '</b>: “' + esc(m.from) + '” → Batch No <b>' + esc(m.bno) + '</b></div>').join('') +
+    '<label class="chk"><input type="checkbox" data-a="empXlMv"' + (R.moveBno ? ' checked' : '') + '> Move them to the Batch No column</label></div>';
+  h += '<button class="btn main full" data-a="empXlFill"' + (filled ? '' : ' disabled') + '>Fill ' + esc(q.name) + '\'s counts</button><div class="note" style="text-align:center">Nothing is locked. You can still edit every cell before Done.' + (Object.keys(q.vals).some(c => q.vals[c] && q.vals[c].cnt !== '' && q.vals[c].cnt != null) ? ' Counts already typed for these articles will be replaced.' : '') + '</div>';
+  return h; }
 function empDiscard(x) {
   if (!x) return; if (x.countId) S.counts = (S.counts || []).filter(c => String(c.id) !== String(x.countId));
   x.status = 'void'; x.discardedAt = new Date().toISOString(); delete x.countId;
@@ -1735,7 +1821,8 @@ function empMakeDraft(x) {
   const c = { id: nid(), date: today(), status: 'draft', mode: 'emp', emp: x.id, startedAt: new Date().toISOString(), by: meTag(), stockAt: S.stockAt, fill: 'emp', items: [] };
   x.people.forEach((q, pi) => q.codes.forEach(code => { const st = S.stock[code] || {}, v = q.vals[code] || {}, cnt = v.cnt == null ? '' : String(v.cnt);
     const it = { code, name: st.name || itemName(code), uom: st.uom || itemUom(code), system: st.qty || 0, physical: cnt, by: pi, rem: v.rem || '' };
-    if ((v.mfd || v.exp) && cnt !== '') it.variants = [{ qty: cnt, mfd: v.mfd || '', exp: v.exp || '' }];
+    if (v.vars && v.vars.length > 1) { it.variants = v.vars.map(b => ({ qty: String(b.qty), bno: b.bno || '', mfd: b.mfd || '', exp: b.exp || '' })); syncPhysical(it); }
+    else if ((v.mfd || v.exp || v.bno) && cnt !== '') it.variants = [{ qty: cnt, bno: v.bno || '', mfd: v.mfd || '', exp: v.exp || '' }];
     c.items.push(it); }));
   S.counts = S.counts || []; S.counts.push(c); x.status = 'draft'; x.countId = c.id; save(); return c;
 }
@@ -1753,15 +1840,15 @@ function empRowsPlan(n, A, SIGN, maxH) {
 }
 function empSheetDef() {
   const p = rptPref('empSheet'), x = empCur(), off = (ui.sheet && ui.sheet.rowOff) || {}, all = [];
-  if (x) x.people.forEach((q, pi) => q.codes.forEach(c => all.push({ _k: pi + '|' + c, _p: pi, _lab: itemName(c), _sub: c + ' · ' + q.name, 'Item Code': c, 'Item Name': itemName(c), UOM: itemUom(c), 'Physical Count': '', 'Mfg. Date': '', 'Expiry Date': '', Remarks: '' })));
-  const K = ['Item Code', 'Item Name', 'UOM', 'Physical Count', 'Mfg. Date', 'Expiry Date', 'Remarks'];
+  if (x) x.people.forEach((q, pi) => q.codes.forEach(c => all.push({ _k: pi + '|' + c, _p: pi, _lab: itemName(c), _sub: c + ' · ' + q.name, 'Item Code': c, 'Item Name': itemName(c), UOM: itemUom(c), 'Physical Count': '', 'Batch No': '', 'Mfg. Date': '', 'Expiry Date': '', Remarks: '' })));
+  const K = ['Item Code', 'Item Name', 'UOM', 'Physical Count', 'Batch No', 'Mfg. Date', 'Expiry Date', 'Remarks'];
   return { cols: K.map(k => [k, k]), all, rows: all.filter(r => !off[r._k]), x, file: 'Employee-Count-Sheets-' + (x ? isoOf(new Date(x.createdAt)) : '') };
 }
 function empResultDef() {
   const p = rptPref('empResult'), c = (S.counts || []).find(k => String(k.id) === String(ui.countExportId)), x = c ? EMP().sessions.find(k => String(k.id) === String(c.emp)) : null, off = (ui.sheet && ui.sheet.rowOff) || {}, all = [];
   if (c) c.items.forEach(i => { const d = diffOf(i, c), res = d === null ? 'Not counted' : d === 0 ? 'Match' : d > 0 ? 'Excess' : 'Short', v = (i.variants || [])[0] || {};
-    all.push({ _k: (i.by || 0) + '|' + i.code, _p: i.by || 0, _res: res, _lab: i.name, _sub: i.code + ' · ' + res, 'Item code': i.code, Item: i.name, UOM: i.uom, 'System stock': Number(i.system) || 0, Expected: expOf(i, c), Counted: i.physical === '' || i.physical == null ? '–' : Number(i.physical), Difference: d === null ? '' : (d > 0 ? '+' : '') + num(d), Result: res, Remarks: (c.status === 'done' && i.remark != null ? i.remark : countRemark(i, true)) || '–', 'Mfg. Date': v.mfd ? mdy(v.mfd) : '–', 'Expiry Date': v.exp ? mdy(v.exp) : '–' }); });
-  const K = ['Item code', 'Item', 'UOM', 'System stock', 'Expected', 'Counted', 'Difference', 'Result', 'Remarks', 'Mfg. Date', 'Expiry Date'];
+    all.push({ _k: (i.by || 0) + '|' + i.code, _p: i.by || 0, _res: res, _lab: i.name, _sub: i.code + ' · ' + res, 'Item code': i.code, Item: i.name, UOM: i.uom, 'System stock': Number(i.system) || 0, Expected: expOf(i, c), Counted: i.physical === '' || i.physical == null ? '–' : Number(i.physical), Difference: d === null ? '' : (d > 0 ? '+' : '') + num(d), Result: res, Remarks: (c.status === 'done' && i.remark != null ? i.remark : countRemark(i, true)) || '–', 'Batch No': (i.variants || []).map(b => b.bno).filter(Boolean).join(', ') || '–', 'Mfg. Date': v.mfd ? mdy(v.mfd) : '–', 'Expiry Date': v.exp ? mdy(v.exp) : '–' }); });
+  const K = ['Item code', 'Item', 'UOM', 'System stock', 'Expected', 'Counted', 'Difference', 'Result', 'Remarks', 'Batch No', 'Mfg. Date', 'Expiry Date'];
   return { cols: K.map(k => [k, k]), all, rows: all.filter(r => !off[r._k]), c, x, when: c ? (c.doneAt || new Date().toISOString()) : new Date().toISOString(), draft: !!(c && c.status !== 'done'), file: 'Employee-Count-Result-' + (c ? isoOf(new Date(c.doneAt || Date.now())) : '') };
 }
 function empSheetPdf(p, D) {
@@ -1997,7 +2084,7 @@ function vCountLog() {
 function countRows(list) {
   const rows = []; list.forEach(c => c.items.forEach((i, n) => { const d = diffOf(i, c), res = d === null ? 'Not counted' : d === 0 ? 'Match' : d > 0 ? 'Excess' : 'Short';
     rows.push({ _k: c.id + '|' + i.code, _res: res, Count: c.status === 'done' ? hrsDT(c.doneAt || c.startedAt) : fmtLong(c.date) + ' (draft)', '#': n + 1, 'Item code': i.code, Item: i.name, UOM: i.uom, 'System stock': Number(i.system) || 0, Expected: expOf(i, c), Counted: i.physical === '' || i.physical == null ? '–' : Number(i.physical), Difference: d === null ? '' : (d > 0 ? '+' : '') + num(d), Result: res, Remarks: (c.status === 'done' && i.remark != null ? i.remark : countRemark(i, true)) || '–',
-      'Batches (Qty · MFD · Expiry)': (i.variants || []).map(v => num(v.qty) + (v.mfd ? ' · MFD ' + mdy(v.mfd) : '') + (v.exp ? ' · EXP ' + mdy(v.exp) : '')), 'Counted by': (c.by || {}).name || '' }); }));
+      'Batches (Qty · MFD · Expiry)': (i.variants || []).map(v => num(v.qty) + (v.bno ? ' · ' + v.bno : '') + (v.mfd ? ' · MFD ' + mdy(v.mfd) : '') + (v.exp ? ' · EXP ' + mdy(v.exp) : '')), 'Counted by': (c.by || {}).name || '' }); }));
   return rows;
 }
 function mdy(iso) { const d = new Date(String(iso).length <= 10 ? iso + 'T00:00:00' : iso); if (isNaN(d)) return String(iso || ''); return MON3[d.getMonth()] + ' ' + String(d.getDate()).padStart(2, '0') + ', ' + d.getFullYear(); }
@@ -2172,6 +2259,7 @@ function rptPref(type) {
   if (type === 'expiry' && !p.v2) { p.v2 = 1; p.title = 'Expiry Tracker'; if (!p.sub) p.sub = S.me.storeName || 'Ration Store'; }
   if (type === 'empSheet' && !p.v2) { p.v2 = 1; p.title = EMP().title; p.sub = EMP().store; p.orient = 'p'; p.order = []; p.cols = { UOM: false }; p.sign = true; }
   if (type === 'empResult' && !p.v2) { p.v2 = 1; p.title = EMP().title; p.sub = EMP().store; p.orient = 'p'; p.order = []; p.cols = { 'Mfg. Date': false, 'Expiry Date': false }; p.sign = true; p.photos = true; }
+  if ((type === 'empSheet' || type === 'empResult') && !('Batch No' in p.cols)) p.cols['Batch No'] = false;
   if (type === 'counts' && !p.v2) { p.v2 = 1; p.title = 'Daily Cycle Count'; p.sub = ''; p.orient = 'l'; p.order = []; p.cols = { 'Counted by': false }; p.rowF = 'all'; p.tiles = true; }
   return p;
 }
@@ -2200,7 +2288,7 @@ function reportDef(type) {
       detail: list.map(r => ({ head: r.no + '   ·   ' + r.store + '   ·   Returned by ' + rcvLabel(r.by) + '   ·   Serial ' + (r.serial || '____'), cols: ['S.No', 'Item code', 'Item', 'UOM', 'Qty', 'Item remarks'], rows: r.items.map((x, i) => [i + 1, x.code, x.name || itemName(x.code), x.uom || itemUom(x.code), num(x.qty), x.remark || '–']) })),
       file: 'Return-Register-' + d, sub2: 'Return · Department · Against Issue No 1111' };
   }
-  const objRows = type === 'zwatch' ? zwRows().map(r => ({ 'Item code': r.code, Item: r.name, UOM: r.uom || '', 'Stock now': r.qty == null ? 'Not in report' : r.qty, 'Pending qty': r.need, 'Pending requests': r.W.map(l => l.req + ' ' + l.store + ' (' + num(l.qty) + ')'), 'After all issued': r.after == null ? '–' : r.after, Status: r.acked ? 'Checked · ' + num(r.qty) : ZW_TAG[r.k][0], Note: r.w.note || '–' })) : type === 'pending' ? sortBy(rowsPending(), ['custom', 'az', 'time'].includes(p.sort) ? 'reqdate' : p.sort, r => ({ req: r['Request No'], store: r.Store, date: r['_date'] || '' })) : type === 'requests' ? rowsRequests() : type === 'entries' ? rowsEntries() : type === 'items' ? rowsItems() : type === 'stock' ? rowsStock() : type === 'returns' ? rowsReturns() : type === 'search' ? searchRows() : type === 'arts' ? artsList().sort((a, b) => byStore(a.l.store, b.l.store) || String(a.l.req).localeCompare(String(b.l.req), undefined, { numeric: true })).map(({ l, k }) => ({ Store: l.store, 'Request No': l.req, 'Requested on': fmtLong(l.date), Item: itemName(l.code), 'Item code': l.code, Qty: l.qty, UOM: itemUom(l.code), Status: k === 'issue' ? 'Ready' : k === 'later' ? 'Scheduled' : k === 'hold' ? 'On hold' : k === 'missing' ? 'Not in stock' : 'Short' })) : type === 'verifyItems' ? (() => { const R = (S.verifyReports || []).find(r => r.id === ui.vrep) || (S.verifyReports || [])[0] || {}; const out = []; Object.values(R.details || {}).forEach(D => { D.items.forEach(i => out.push({ Serial: D.serial, Slip: D.slip, 'Project Area': D.pa, 'Received by': D.rcv ? rcvLabel(D.rcv) : '', Code: i.code, Item: i.name, 'CUIMS qty': i.qty, 'App qty': i.app == null ? 'not in app' : i.app, Remarks: i.remark || '' })); D.missing.forEach(m => out.push({ Serial: D.serial, Slip: D.slip, 'Project Area': D.pa, 'Received by': D.rcv ? rcvLabel(D.rcv) : '', Code: m.code, Item: itemName(m.code), 'CUIMS qty': 'missing', 'App qty': m.qty, Remarks: '' })); }); return out; })() : type === 'verify' ? (((S.verifyReports || []).find(r => r.id === ui.vrep) || (S.verifyReports || [])[0] || { findings: [] }).findings.map(f => ({ Entry: f.label || (f.serial ? 'Serial ' + f.serial : ''), Result: { ok: 'All good', notFound: 'Not found on CUIMS', serial: 'Serial missing in app', multi: 'Slip used more than once', store: 'Store differs', rcv: 'Receiver differs', type: 'Not a return', missing: 'Missing on CUIMS', qty: 'Qty differs', remark: 'Remark differs', extra: 'Extra on CUIMS', notInApp: 'On CUIMS, not in app' }[f.kind] || f.kind, Item: f.code ? itemName(f.code) + ' (' + f.code + ')' : '', App: f.app != null ? String(f.app) : (f.qty != null ? String(f.qty) : ''), CUIMS: f.cuims != null ? String(f.cuims) : (f.val || f.serial || ''), Status: f.fixed ? 'Fixed in app' : (f.kind === 'ok' ? '' : 'Open') }))) : type === 'cons' ? consRows() : type === 'done' ? doneRows() : type === 'expiry' ? expiryRows().filter(r => r.left <= expDays()).map(r => ({ Item: r.name, Code: r.code, Qty: r.qty, UOM: r.uom, MFD: r.mfd ? fmtLong(r.mfd) : '', Expiry: fmtLong(r.exp), 'Days left': r.left, Status: r.left < 0 ? 'Expired' : r.left <= 15 ? 'Within 15 days' : 'Within ' + expDays() + ' days', 'Counted on': fmtLong(r.countDate) })) : type === 'counts' ? countRows((S.counts || []).filter(c => !ui.countExportId || String(c.id) === String(ui.countExportId))) : [];
+  const objRows = type === 'zwatch' ? zwRows().map(r => ({ 'Item code': r.code, Item: r.name, UOM: r.uom || '', 'Stock now': r.qty == null ? 'Not in report' : r.qty, 'Pending qty': r.need, 'Pending requests': r.W.map(l => l.req + ' ' + l.store + ' (' + num(l.qty) + ')'), 'After all issued': r.after == null ? '–' : r.after, Status: r.acked ? 'Checked · ' + num(r.qty) : ZW_TAG[r.k][0], Note: r.w.note || '–' })) : type === 'pending' ? sortBy(rowsPending(), ['custom', 'az', 'time'].includes(p.sort) ? 'reqdate' : p.sort, r => ({ req: r['Request No'], store: r.Store, date: r['_date'] || '' })) : type === 'requests' ? rowsRequests() : type === 'entries' ? rowsEntries() : type === 'items' ? rowsItems() : type === 'stock' ? rowsStock() : type === 'returns' ? rowsReturns() : type === 'search' ? searchRows() : type === 'arts' ? artsList().sort((a, b) => byStore(a.l.store, b.l.store) || String(a.l.req).localeCompare(String(b.l.req), undefined, { numeric: true })).map(({ l, k }) => ({ Store: l.store, 'Request No': l.req, 'Requested on': fmtLong(l.date), Item: itemName(l.code), 'Item code': l.code, Qty: l.qty, UOM: itemUom(l.code), Status: k === 'issue' ? 'Ready' : k === 'later' ? 'Scheduled' : k === 'hold' ? 'On hold' : k === 'missing' ? 'Not in stock' : 'Short' })) : type === 'verifyItems' ? (() => { const R = (S.verifyReports || []).find(r => r.id === ui.vrep) || (S.verifyReports || [])[0] || {}; const out = []; Object.values(R.details || {}).forEach(D => { D.items.forEach(i => out.push({ Serial: D.serial, Slip: D.slip, 'Project Area': D.pa, 'Received by': D.rcv ? rcvLabel(D.rcv) : '', Code: i.code, Item: i.name, 'CUIMS qty': i.qty, 'App qty': i.app == null ? 'not in app' : i.app, Remarks: i.remark || '' })); D.missing.forEach(m => out.push({ Serial: D.serial, Slip: D.slip, 'Project Area': D.pa, 'Received by': D.rcv ? rcvLabel(D.rcv) : '', Code: m.code, Item: itemName(m.code), 'CUIMS qty': 'missing', 'App qty': m.qty, Remarks: '' })); }); return out; })() : type === 'verify' ? (((S.verifyReports || []).find(r => r.id === ui.vrep) || (S.verifyReports || [])[0] || { findings: [] }).findings.map(f => ({ Entry: f.label || (f.serial ? 'Serial ' + f.serial : ''), Result: { ok: 'All good', notFound: 'Not found on CUIMS', serial: 'Serial missing in app', multi: 'Slip used more than once', store: 'Store differs', rcv: 'Receiver differs', type: 'Not a return', missing: 'Missing on CUIMS', qty: 'Qty differs', remark: 'Remark differs', extra: 'Extra on CUIMS', notInApp: 'On CUIMS, not in app' }[f.kind] || f.kind, Item: f.code ? itemName(f.code) + ' (' + f.code + ')' : '', App: f.app != null ? String(f.app) : (f.qty != null ? String(f.qty) : ''), CUIMS: f.cuims != null ? String(f.cuims) : (f.val || f.serial || ''), Status: f.fixed ? 'Fixed in app' : (f.kind === 'ok' ? '' : 'Open') }))) : type === 'cons' ? consRows() : type === 'done' ? doneRows() : type === 'expiry' ? expiryRows().filter(r => r.left <= expDays()).map(r => ({ Item: r.name, Code: r.code, 'Batch No': r.bno || '–', Qty: r.qty, UOM: r.uom, MFD: r.mfd ? fmtLong(r.mfd) : '', Expiry: fmtLong(r.exp), 'Days left': r.left, Status: r.left < 0 ? 'Expired' : r.left <= 15 ? 'Within 15 days' : 'Within ' + expDays() + ' days', 'Counted on': fmtLong(r.countDate) })) : type === 'counts' ? countRows((S.counts || []).filter(c => !ui.countExportId || String(c.id) === String(ui.countExportId))) : [];
   const keys = objRows.length ? Object.keys(objRows[0]) : [];
   const chips = type === 'pending' ? [['Date', fmtLong(today())], ['Stores', new Set(objRows.map(r => r.Store)).size], ['Articles', objRows.length]] : [['Date', fmtLong(today())], ['Rows', objRows.length]];
   return { cols: keys.map(k => [k, k]), rows: objRows, chips, file: REPORTS[type].name.replace(/[^A-Za-z]+/g, '-') + '-' + today(), sub2: '' };
@@ -2213,7 +2301,7 @@ function reqDateOf(req) {
 }
 function searchRows() { const rows = []; searchRecords().forEach(x => x.items.forEach(i => rows.push({ Type: x.type, Date: x.date ? fmtLong(x.date) : '', Time: x.time || '', 'Slip / Return No': x.no, 'Serial No': x.serial, Store: x.store, 'Issued to / Returned by': x.who, 'Request / Against': x.reqs, 'Item code': i.code, Item: i.name || itemName(i.code), Qty: Number(i.qty), UOM: i.uom || '', 'Item remark': i.remark || '', 'Entered by': x.by.name || '', 'Emp code': x.by.emp || '' }))); return rows; }
 function colOn(p, k) { return p.cols[k] !== false; }
-function orderedCols(p, D) { let o = p.order || []; if (o.length && o.includes('System stock') && !o.includes('Expected') && D.cols.some(c => c[0] === 'Expected')) { o = o.slice(); o.splice(o.indexOf('System stock') + 1, 0, 'Expected'); } return D.cols.slice().sort((a, b) => { const i = o.indexOf(a[0]), j = o.indexOf(b[0]); return (i < 0 ? 999 + D.cols.indexOf(a) : i) - (j < 0 ? 999 + D.cols.indexOf(b) : j); }); }
+function orderedCols(p, D) { let o = p.order || []; if (o.length && D.cols.some(c => !o.includes(c[0]))) { o = o.slice(); D.cols.forEach((c, i) => { if (o.includes(c[0])) return; const pv = i ? D.cols[i - 1][0] : null; o.splice(pv && o.includes(pv) ? o.indexOf(pv) + 1 : o.length, 0, c[0]); }); } return D.cols.slice().sort((a, b) => { const i = o.indexOf(a[0]), j = o.indexOf(b[0]); return (i < 0 ? 999 + D.cols.indexOf(a) : i) - (j < 0 ? 999 + D.cols.indexOf(b) : j); }); }
 function cellText(v, sep) { return Array.isArray(v) ? v.join(sep) : v == null ? '' : String(v); }
 function openExport(type) { rptPref(type); ui.sheet = { kind: 'export', type }; renderSheet(); }
 function shExport() {
@@ -2737,7 +2825,7 @@ function renderSheet() {
   const el = document.getElementById('sheet');
   if (!ui.sheet) { el.innerHTML = ''; return; }
   const k = ui.sheet.kind;
-  const body = k === 'empZoom' ? '<div class="row"><h2>Signed sheet</h2><button class="btn sm ghost" data-a="closeSheet">Close</button></div><img src="' + esc(ui.sheet.src) + '" style="width:100%;border-radius:14px">' : k === 'zwAdd' ? shZwAdd() : k === 'link' ? shLink() : k === 'retBatch' ? shRetBatch() : k === 'paperDay' ? shPaperDay() : k === 'manReq' ? shManReq() : k === 'mslips' ? shMslips() : k === 'reqStatus' ? shReqStatus() : k === 'corr' ? shCorr() : k === 'batch' ? shBatch() : k === 'newReq' ? shNewReq() : k === 'export' ? shExport() : k === 'pdfPrev' ? shPdfPrev() : k === 'cadd' ? shCountAdd() : k === 'rcorr' ? shRcorr() : k === 'signPad' ? shSignPad() : k === 'signPrev' ? shSignPrev() : k === 'crop' ? shCrop() : k === 'backups' ? shBackups() : k === 'start' ? shStart() : k === 'upload' ? shUpload() : k === 'entry' ? shEntry() : k === 'return' ? shReturn() : k === 'editReq' ? shEditReq() : k === 'bulk' ? shBulk() : k === 'mark' ? shMark() : '';
+  const body = k === 'empZoom' ? '<div class="row"><h2>Signed sheet</h2><button class="btn sm ghost" data-a="closeSheet">Close</button></div><img src="' + esc(ui.sheet.src) + '" style="width:100%;border-radius:14px">' : k === 'zwAdd' ? shZwAdd() : k === 'link' ? shLink() : k === 'retBatch' ? shRetBatch() : k === 'paperDay' ? shPaperDay() : k === 'manReq' ? shManReq() : k === 'mslips' ? shMslips() : k === 'reqStatus' ? shReqStatus() : k === 'corr' ? shCorr() : k === 'batch' ? shBatch() : k === 'newReq' ? shNewReq() : k === 'export' ? shExport() : k === 'empXl' ? shEmpXl() : k === 'pdfPrev' ? shPdfPrev() : k === 'cadd' ? shCountAdd() : k === 'rcorr' ? shRcorr() : k === 'signPad' ? shSignPad() : k === 'signPrev' ? shSignPrev() : k === 'crop' ? shCrop() : k === 'backups' ? shBackups() : k === 'start' ? shStart() : k === 'upload' ? shUpload() : k === 'entry' ? shEntry() : k === 'return' ? shReturn() : k === 'editReq' ? shEditReq() : k === 'bulk' ? shBulk() : k === 'mark' ? shMark() : '';
   const sc = el.querySelector('.sheet') ? el.querySelector('.sheet').scrollTop : 0;
   el.innerHTML = '<div class="sheetbg" data-a="bgClose"><div class="sheet" role="dialog" aria-modal="true">' + body + '</div></div>';
   el.querySelector('.sheet').scrollTop = sc;
@@ -3529,7 +3617,7 @@ document.addEventListener('click', async ev => {
   if (a === 'lockTap') { if (ui.locked) askUnlock(); else { ui.locked = true; render(); renderSheet(); } return; }
   if (ui.locked && GUARDED.has(a)) { ev.preventDefault(); if (t.type === 'checkbox') t.checked = !t.checked; const sel = '[data-a="' + a + '"]' + (v != null ? '[data-v="' + CSS.escape(v) + '"]' : ''); askUnlock(() => { const el = document.querySelector(sel); if (el) el.click(); }); return; }
   if (a === 'bgClose') { if (ev.target === t) { ui.sheet = null; renderSheet(); } return; }
-  if (t.type === 'checkbox' && !['hold', 'caKeep', 'pdfSignAll', 'queueToggle', 'regItems', 'mgrToggle', 'syncAuto', 'lockToggle', 'markPick', 'stOn', 'rpTog', 'rpCol', 'autoSubToggle', 'queuePend', 'credAuto', 'artsSel', 'artsAll', 'artsGrp', 'autoStockTog', 'mgSel', 'mgAll', 'lkOn', 'sdAddNew', 'artsCatOn', 'artsCatSel', 'funToggle'].includes(a)) return;
+  if (t.type === 'checkbox' && !['hold', 'caKeep', 'empXlMv', 'pdfSignAll', 'queueToggle', 'regItems', 'mgrToggle', 'syncAuto', 'lockToggle', 'markPick', 'stOn', 'rpTog', 'rpCol', 'autoSubToggle', 'queuePend', 'credAuto', 'artsSel', 'artsAll', 'artsGrp', 'autoStockTog', 'mgSel', 'mgAll', 'lkOn', 'sdAddNew', 'artsCatOn', 'artsCatSel', 'funToggle'].includes(a)) return;
   const _busy = BUSY[a];
   if (_busy && !(ui.locked && GUARDED.has(a))) { loader(true, _busy); await new Promise(r => setTimeout(r, 40)); }
   try {
@@ -3962,6 +4050,11 @@ document.addEventListener('click', async ev => {
       act.forEach(empDiscard); E.sessions = E.sessions.filter(x => x.status !== 'void'); E.round = { n: 1, start: new Date().toISOString(), counted: {}, missed: {} }; save(); render(); toast('Reset done. Round 1 started.'); break; }
     case 'empCancel': { const x = empCur(); if (!x) break; if (!(await uiConfirm('Cancel these sheets? Their articles go back into the round.', 'Cancel sheets', true))) break; x.status = 'void'; save(); ui.view = 'emp'; render(); window.scrollTo(0, 0); break; }
     case 'empTab': ui.empTab = +v; render(); window.scrollTo(0, 0); break;
+    case 'empXlDown': { const x = empCur(); if (x) empXlDown(x, +v); break; }
+    case 'empXlUp': empXlPick(+v); break;
+    case 'empXlMv': ui.sheet.R.moveBno = !!t.checked; break;
+    case 'empXlFill': { const x = empCur(), R = ui.sheet && ui.sheet.R; if (!x || !R) break; empXlApply(x, R); ui.empTab = R.pi; ui.sheet = null; renderSheet(); render(); toast(Object.keys(R.recs).length + ' articles filled from Excel. Check and tap Done when ready.'); break; }
+    case 'empVarsClr': { const x = empCur(); if (!x) break; const [a1, ...cc] = v.split('|'), c = cc.join('|'), q = x.people[+a1], vv = q && q.vals[c]; if (!vv || !vv.vars) break; const b0 = vv.vars[0]; delete vv.vars; vv.bno = b0.bno || ''; vv.mfd = b0.mfd || ''; vv.exp = b0.exp || ''; save(); render(); break; }
     case 'empDates': { ui.empDates = ui.empDates || {}; ui.empDates[v] = 1; render(); break; }
     case 'empNext': { const x = empCur(); if (!x) break; save(); if ((ui.empTab || 0) < x.people.length - 1) { ui.empTab = (ui.empTab || 0) + 1; render(); window.scrollTo(0, 0); } else toast('Saved.'); break; }
     case 'empPhoto': { ui.empPhotoFor = +v; const pi = document.getElementById('empPhotoIn'); pi.value = ''; pi.click(); break; }
