@@ -163,7 +163,7 @@ function plan2(t) {
 }
 const STATUS = { issue: ['Can issue', 'c-ok'], short: ['Not enough stock', 'c-pt'], missing: ['Not in stock sheet', 'c-gy'], hold: ['On hold', 'c-pt'], issued: ['Issued', 'c-in'] };
 const chip = k => '<span class="chip ' + STATUS[k][1] + '">' + STATUS[k][0] + '</span>';
-const ICONS = { x: '<path d="M6 6l12 12M18 6L6 18"/>', up: '<path d="M6 15l6-6 6 6"/>', down: '<path d="M6 9l6 6 6-6"/>', right: '<path d="M9 6l6 6-6 6"/>', lock: '<rect x="5" y="11" width="14" height="10" rx="2.5"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>', alert: '<circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16.5v.5"/>', ext: '<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>' };
+const ICONS = { x: '<path d="M6 6l12 12M18 6L6 18"/>', up: '<path d="M6 15l6-6 6 6"/>', eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>', down: '<path d="M6 9l6 6 6-6"/>', right: '<path d="M9 6l6 6-6 6"/>', lock: '<rect x="5" y="11" width="14" height="10" rx="2.5"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>', alert: '<circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16.5v.5"/>', ext: '<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>' };
 const ico = (n, sz) => '<svg viewBox="0 0 24 24" width="' + (sz || 20) + '" height="' + (sz || 20) + '" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + ICONS[n] + '</svg>';
 const meta = arr => '<div class="meta">' + arr.filter(Boolean).map(x => '<span>' + x + '</span>').join('<i></i>') + '</div>';
 function unavail(lines, PL) {
@@ -1173,9 +1173,24 @@ function template() {
 /* ---------------- PDFs ---------------- */
 let LOGO = null;
 (function loadLogo() { try { const im = new Image(); im.onload = () => { try { const c = document.createElement('canvas'); c.width = c.height = 128; c.getContext('2d').drawImage(im, 0, 0, 128, 128); LOGO = c.toDataURL('image/png'); } catch (e) {} }; im.src = 'icon.png'; } catch (e) {} })();
+let PDFMODE = 'share', PDFCAP = null;
+function pdfRGB(a) { // any jsPDF colour argument form -> [r,g,b] 0..1
+  if (a.length === 1 && Array.isArray(a[0])) a = a[0];
+  if (typeof a[0] === 'string') { const h = a[0].replace('#', ''); if (/^[0-9a-f]{6}$/i.test(h)) return [0, 2, 4].map(i => parseInt(h.substr(i, 2), 16) / 255); return [0, 0, 0]; }
+  const n = a.filter(x => typeof x === 'number'); if (!n.length) return [0, 0, 0]; const sc = n.some(x => x > 1) ? 255 : 1;
+  return (n.length >= 3 ? n.slice(0, 3) : [n[0], n[0], n[0]]).map(x => x / sc); }
+const pdfLum = c => 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2];
+function printify(doc) { // B&W printer: everything pure black, dark fills black, light fills white, no hairlines
+  const T = doc.setTextColor.bind(doc), F = doc.setFillColor.bind(doc), D = doc.setDrawColor.bind(doc), L = doc.setLineWidth.bind(doc);
+  doc.setTextColor = (...a) => { const c = pdfRGB(a); return pdfLum(c) > 0.8 ? T(255, 255, 255) : T(0, 0, 0); };
+  doc.setFillColor = (...a) => { const c = pdfRGB(a); return pdfLum(c) < 0.45 ? F(0, 0, 0) : F(255, 255, 255); };
+  doc.setDrawColor = () => D(0, 0, 0);
+  doc.setLineWidth = w => L(Math.max(Number(w) || 0, 0.3));
+  return doc; }
 function pdfDoc(landscape) {
   if (!window.jspdf) { toast('PDF tools not loaded yet. Check internet and try again.'); return null; }
-  return new window.jspdf.jsPDF({ orientation: landscape ? 'landscape' : 'portrait', unit: 'mm', format: 'a4' });
+  const doc = new window.jspdf.jsPDF({ orientation: landscape ? 'landscape' : 'portrait', unit: 'mm', format: 'a4' });
+  return PDFMODE === 'print' ? printify(doc) : doc;
 }
 const NAVY = [15, 23, 42], GOLD = [201, 162, 75], INK = [20, 22, 26];
 function pdfHead(doc, title, sub, chips) {
@@ -1268,7 +1283,7 @@ function pdfFoot(doc, label) {
     doc.text('Page ' + i + ' of ' + n, W - 12, H - 6.5, { align: 'right' });
   }
 }
-function pdfSave(doc, name) { saveBlobB64(doc.output('datauristring').split(',')[1], name, 'application/pdf'); }
+function pdfSave(doc, name) { if (PDFCAP) { const f = PDFCAP; PDFCAP = null; f(doc); return; } if (PDFMODE === 'print') name = String(name).replace(/\.pdf$/i, '') + '-print.pdf'; saveBlobB64(doc.output('datauristring').split(',')[1], name, 'application/pdf'); }
 const TSTYLE = { headStyles: { fillColor: NAVY, textColor: 255, fontStyle: 'bold', fontSize: 8.5, cellPadding: { top: 2.2, bottom: 2.2, left: 1.8, right: 1.8 }, valign: 'middle' }, styles: { fontSize: 8.5, cellPadding: { top: 1.6, bottom: 1.6, left: 1.8, right: 1.8 }, lineColor: [232, 229, 223], lineWidth: 0.2, textColor: INK, valign: 'middle' }, alternateRowStyles: { fillColor: [250, 249, 246] }, margin: { left: 12, right: 12 } };
 function issueGroups(list) {
   const G = new Map();
@@ -2238,28 +2253,46 @@ function shExport() {
   h += '<div class="card" style="overflow:hidden"><div class="pad row"><h3>Columns and order</h3><span class="note">' + cols.length + ' of ' + D.cols.length + ' printed</span></div>' +
     all.map(([k, l], i) => '<div class="line" style="flex-direction:row;align-items:center;gap:8px;padding:8px 14px"><label class="chk" style="min-height:40px;font-size:14.5px;flex:1"><input type="checkbox" data-a="rpCol" data-k="' + esc(k) + '"' + (colOn(p, k) ? ' checked' : '') + '> ' + esc(l) + '</label>' +
       '<button class="xbtn" data-a="rpMove" data-k="' + esc(k) + '" data-d="-1"' + (i ? '' : ' disabled') + ' aria-label="Move up">' + ico('up', 18) + '</button><button class="xbtn" data-a="rpMove" data-k="' + esc(k) + '" data-d="1"' + (i < all.length - 1 ? '' : ' disabled') + ' aria-label="Move down">' + ico('down', 18) + '</button></div>').join('') + '</div>';
-  // preview
-  const pr = D.rows.slice(0, 8);
-  if (type === 'expiry' || type === 'zwatch' || type === 'empSheet' || type === 'empResult') h += '<div class="sect">Preview</div><div class="card" style="overflow:hidden"><div style="padding:14px 14px 10px;border-bottom:2px solid #141414;display:flex;justify-content:space-between;align-items:flex-start;gap:10px"><span><b style="font-size:19px">' + esc(p.title || R.name) + '</b>' + (p.sub && type !== 'empSheet' ? '<div class="note">' + esc(p.sub) + '</div>' : '') + '</span><span style="text-align:right">' + (type === 'empSheet' ? '<b>' + esc(p.sub || '') + '</b>' : '<b>' + esc(mdy(D.when || new Date().toISOString())) + '</b><div class="note">' + esc(hrs(D.when || new Date().toISOString())) + '</div>') + '</span></div>' +
-    '<div class="tblwrap" style="padding:0 0 6px"><table style="font-size:13px"><tr>' + cols.map(c => '<th>' + esc(c[1]) + '</th>').join('') + '</tr>' + (D.rows.slice(0, 8).map(r => '<tr>' + cols.map(c => '<td>' + esc(cellText(r[c[0]], ' ')) + '</td>').join('') + '</tr>').join('') || '<tr><td colspan="' + cols.length + '" class="note">No rows selected.</td></tr>') + '</table></div>' +
-    (D.rows.length > 8 ? '<div class="note" style="padding:0 12px 10px">…and ' + (D.rows.length - 8) + ' more rows</div>' : '') +
-    '<div class="note" style="padding:0 12px 12px">Signature boxes: ' + [type === 'empSheet' ? 'employee (sign here)' : type === 'empResult' ? 'employee' : '', p.sign ? (type === 'expiry' || type === 'zwatch' ? 'prepared & checked by you' : 'received & reported by you') : '', p.mgr ? 'manager' : ''].filter(Boolean).join(', ') + '</div></div>';
-  else if (type === 'counts') h += '<div class="sect">Preview</div><div class="card" style="overflow:hidden"><div style="padding:14px 14px 10px;border-bottom:2px solid #141414;display:flex;justify-content:space-between;align-items:flex-start;gap:10px"><span><b style="font-size:19px">' + esc(p.title || 'Daily Cycle Count') + (D.draft ? ' (Draft)' : '') + '</b>' + (p.sub ? '<div class="note">' + esc(p.sub) + '</div>' : '') + '</span><span style="text-align:right"><b>' + esc(mdy(D.when)) + '</b><div class="note">' + esc(hrs(D.when)) + '</div></span></div>' +
-    (p.tiles !== false ? '<div class="wrap" style="gap:6px;padding:10px 12px">' + D.chips.map(c => pill(c[0] + ' ' + c[1], 'c-gy')).join('') + '</div>' : '') +
-    '<div class="tblwrap" style="padding:0 0 6px"><table style="font-size:13px"><tr>' + cols.map(c => '<th>' + esc(c[1]) + '</th>').join('') + '</tr>' + (D.rows.slice(0, 8).map(r => '<tr>' + cols.map(c => '<td style="white-space:pre-line' + ((c[0] === 'Difference' || c[0] === 'Result') ? ';font-weight:700;color:' + ({ Match: '#1A8045', Excess: '#2954BF', Short: '#BF263B' }[r._res] || '#6B6F76') : '') + '">' + esc(cellText(r[c[0]], '\n')) + '</td>').join('') + '</tr>').join('') || '<tr><td colspan="' + cols.length + '" class="note">No rows selected.</td></tr>') + '</table></div>' +
-    (D.rows.length > 8 ? '<div class="note" style="padding:0 12px 10px">…and ' + (D.rows.length - 8) + ' more rows</div>' : '') +
-    ((p.sign || p.mgr) ? '<div class="note" style="padding:0 12px 12px">+ ' + [p.sign ? 'your signature box' + (meSig(p) ? ' (digitally signed)' : '') : '', p.mgr ? 'manager signature box' : ''].filter(Boolean).join(' and ') + '</div>' : '') + '</div>';
-  else h += '<div class="sect">Preview</div><div class="card" style="overflow:hidden"><div style="background:linear-gradient(160deg,#1B2540,#0B1220);color:#fff;padding:12px 14px;border-bottom:2px solid var(--gold)"><b style="font-size:16px">' + esc(p.title) + '</b><div style="font-size:12px;color:#C9CED6">' + esc([p.sub, D.sub2].filter(Boolean).join(' · ')) + '</div></div>' +
-    '<div class="wrap" style="gap:6px;padding:10px 12px">' + D.chips.map(c => pill(c[0] + ' ' + c[1], 'c-gd')).join('') + '</div>' +
-    '<div class="tblwrap" style="padding:0 0 6px"><table style="font-size:' + (p.font === 's' ? 12 : p.font === 'b' ? 15 : 13.5) + 'px"><tr>' + cols.map(c => '<th>' + esc(c[1]) + '</th>').join('') + '</tr>' +
-    (pr.length ? pr.map(r => '<tr>' + cols.map(c => '<td style="white-space:pre-line">' + esc(cellText(r[c[0]], '\n')) + '</td>').join('') + '</tr>').join('') : '<tr><td colspan="' + cols.length + '" class="note">No data for this selection.</td></tr>') + '</table></div>' +
-    (D.rows.length > pr.length ? '<div class="note" style="padding:0 12px 10px">…and ' + (D.rows.length - pr.length) + ' more rows</div>' : '') +
-    (R.pdf && p.details && D.detail && D.detail.length ? '<div class="note" style="padding:0 12px 10px">+ item details for ' + D.detail.length + ' ' + (type === 'issue' ? 'requests' : 'returns') + '</div>' : '') +
-    (R.pdf && (p.sign || p.mgr) ? '<div class="note" style="padding:0 12px 12px">+ ' + [p.sign ? 'your signature box' + (meSig(p) ? ' (digitally signed)' : '') : '', p.mgr ? 'manager signature box' : ''].filter(Boolean).join(' and ') + '</div>' : '') + '</div>';
-  h += '<div class="grid2">' + (R.pdf ? '<button class="btn main" data-a="rpPdf"' + (D.rows.length && cols.length ? '' : ' disabled') + '>Download PDF</button>' : '') + '<button class="btn' + (R.pdf ? '' : ' main') + '" data-a="rpXlsx"' + (D.rows.length && cols.length ? '' : ' disabled') + '>Download Excel</button></div>';
+  const okP = D.rows.length && cols.length ? '' : ' disabled';
+  if (R.pdf) h += '<button class="btn main full" data-a="pvOpen"' + okP + '>Done & show preview</button>';
+  h += '<div class="grid2">' + '<button class="btn' + (R.pdf ? '' : ' main') + '" data-a="rpXlsx"' + (D.rows.length && cols.length ? '' : ' disabled') + '>Download Excel</button></div>';
   return h;
 }
-function rpPdf(type) { loader(true, 'Making your PDF'); setTimeout(() => { try { rpPdf2(type); } finally { loader(false); } }, 60); }
+function rpPdf(type, mode) { loader(true, mode === 'print' ? 'Making the print PDF' : 'Making your PDF');
+  setTimeout(() => { PDFMODE = mode === 'print' ? 'print' : 'share'; let r; try { r = rpPdf2(type); } catch (e) { PDFMODE = 'share'; loader(false); throw e; } Promise.resolve(r).finally(() => { PDFMODE = 'share'; loader(false); }); }, 60); }
+let PDFJS = null;
+function pdfjsLoad() { if (PDFJS) return PDFJS; const V = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';
+  PDFJS = new Promise((ok, no) => { if (window.pdfjsLib) return ok(window.pdfjsLib); const sc = document.createElement('script'); sc.src = V + 'pdf.min.js';
+    sc.onload = () => { try { window.pdfjsLib.GlobalWorkerOptions.workerSrc = V + 'pdf.worker.min.js'; ok(window.pdfjsLib); } catch (e) { PDFJS = null; sc.remove(); no(e); } }; sc.onerror = () => { PDFJS = null; sc.remove(); no(new Error('load')); }; document.head.appendChild(sc); });
+  return PDFJS; }
+function pdfMake(type, mode) { return new Promise((ok, no) => { PDFMODE = mode === 'print' ? 'print' : 'share'; PDFCAP = d => ok(d); const t = setTimeout(() => { PDFCAP = null; no(new Error('timeout')); }, 30000);
+  let r; try { r = rpPdf2(type); } catch (e) { PDFCAP = null; PDFMODE = 'share'; clearTimeout(t); return no(e); } Promise.resolve(r).then(() => { if (PDFCAP) { PDFCAP = null; no(new Error('nopdf')); } }).finally(() => { PDFMODE = 'share'; clearTimeout(t); }); }); }
+async function pvRender() { const sh = ui.sheet; if (!sh || sh.kind !== 'pdfPrev') return; const tok = sh.tok = (sh.tok || 0) + 1, box = () => document.getElementById('pvPages');
+  const put = h => { const b = box(); if (b && ui.sheet === sh && sh.tok === tok) b.innerHTML = h; };
+  put('<div class="pvmsg">Making the preview…</div>');
+  try { const doc = await pdfMake(sh.type, sh.mode); const lib = await pdfjsLoad(); const pdf = await lib.getDocument({ data: new Uint8Array(doc.output('arraybuffer')) }).promise;
+    sh.pages = pdf.numPages; const imgs = [];
+    for (let i = 1; i <= pdf.numPages; i++) { const pg = await pdf.getPage(i), vp = pg.getViewport({ scale: 2.4 }), cv = document.createElement('canvas'); cv.width = vp.width; cv.height = vp.height;
+      await pg.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise; imgs.push('<img src="' + cv.toDataURL('image/jpeg', 0.85) + '" alt="Page ' + i + '">'); if (ui.sheet !== sh || sh.tok !== tok) return; }
+    put(imgs.join('')); pvApply(); const n = document.getElementById('pvN'); if (n) n.textContent = pdf.numPages + (pdf.numPages === 1 ? ' page' : ' pages');
+  } catch (e) { put('<div class="pvmsg">Preview needs internet the first time (to load the PDF viewer). Your PDF itself works offline: tap ' + (sh.mode === 'print' ? 'Print PDF' : 'Share PDF') + ' below.</div>'); } }
+function pvApply(keep) { const sh = ui.sheet, b = document.getElementById('pvPages'); if (!sh || !b) return; const z = sh.zoom = Math.min(4, Math.max(1, sh.zoom || 1));
+  const cx = keep ? (b.scrollLeft + b.clientWidth / 2) / (b.scrollWidth || 1) : 0.5, cy = keep ? (b.scrollTop + b.clientHeight / 2) / (b.scrollHeight || 1) : 0;
+  b.classList.toggle('zoomed', z > 1); b.querySelectorAll('img').forEach(im => { im.style.width = (z * 100) + '%'; });
+  if (keep) { b.scrollLeft = cx * b.scrollWidth - b.clientWidth / 2; b.scrollTop = cy * b.scrollHeight - b.clientHeight / 2; }
+  const l = document.getElementById('pvZ'); if (l) l.textContent = Math.round(z * 100) + '%'; }
+function pvGestures() { const b = document.getElementById('pvPages'); if (!b || b._g) return; b._g = 1; let d0 = 0, z0 = 1, lastTap = 0;
+  const dist = t => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+  b.addEventListener('touchstart', e => { if (e.touches.length === 2) { d0 = dist(e.touches); z0 = ui.sheet.zoom || 1; }
+    else if (e.touches.length === 1) { const n = Date.now(); if (n - lastTap < 300) { ui.sheet.zoom = (ui.sheet.zoom || 1) > 1 ? 1 : 2.5; pvApply(true); e.preventDefault(); } lastTap = n; } }, { passive: false });
+  b.addEventListener('touchmove', e => { if (e.touches.length === 2 && d0) { e.preventDefault(); ui.sheet.zoom = z0 * dist(e.touches) / d0; pvApply(true); } }, { passive: false });
+  b.addEventListener('touchend', () => { if (d0) d0 = 0; });
+  b.addEventListener('dblclick', () => { ui.sheet.zoom = (ui.sheet.zoom || 1) > 1 ? 1 : 2.5; pvApply(true); }); }
+function shPdfPrev() { const sh = ui.sheet, R = REPORTS[sh.type] || {};
+  return '<div class="row"><h2>' + esc(rptPref(sh.type).title || R.name || 'Report') + '</h2><button class="btn sm ghost" data-a="pvBack">Edit</button></div>' +
+    '<div class="pvh"><b>Preview</b><span id="pvN">' + (sh.pages ? sh.pages + (sh.pages === 1 ? ' page' : ' pages') : '') + '</span></div>' +
+    '<div class="pvwrap"><div class="pv" id="pvPages"></div><div class="pvz"><button data-a="pvZoom" data-v="-1" aria-label="Zoom out">−</button><span id="pvZ">' + Math.round((sh.zoom || 1) * 100) + '%</span><button data-a="pvZoom" data-v="1" aria-label="Zoom in">+</button><button data-a="pvZoom" data-v="0" class="fit">Fit</button></div></div>' +
+    '<div class="grid2"><button class="btn main stk" data-a="rpPdf" data-v="share">Share digitally<small class="bsub">Colour PDF</small></button><button class="btn main stk" data-a="rpPdf" data-v="print">Print<small class="bsub">Black & white PDF</small></button></div>'; }
 function rpPdf2(type) {
   const p = rptPref(type), D = reportDef(type), R = REPORTS[type];
   if (type === 'counts') return countPdf2(p, D);
@@ -2704,7 +2737,7 @@ function renderSheet() {
   const el = document.getElementById('sheet');
   if (!ui.sheet) { el.innerHTML = ''; return; }
   const k = ui.sheet.kind;
-  const body = k === 'empZoom' ? '<div class="row"><h2>Signed sheet</h2><button class="btn sm ghost" data-a="closeSheet">Close</button></div><img src="' + esc(ui.sheet.src) + '" style="width:100%;border-radius:14px">' : k === 'zwAdd' ? shZwAdd() : k === 'link' ? shLink() : k === 'retBatch' ? shRetBatch() : k === 'paperDay' ? shPaperDay() : k === 'manReq' ? shManReq() : k === 'mslips' ? shMslips() : k === 'reqStatus' ? shReqStatus() : k === 'corr' ? shCorr() : k === 'batch' ? shBatch() : k === 'newReq' ? shNewReq() : k === 'export' ? shExport() : k === 'cadd' ? shCountAdd() : k === 'rcorr' ? shRcorr() : k === 'signPad' ? shSignPad() : k === 'signPrev' ? shSignPrev() : k === 'crop' ? shCrop() : k === 'backups' ? shBackups() : k === 'start' ? shStart() : k === 'upload' ? shUpload() : k === 'entry' ? shEntry() : k === 'return' ? shReturn() : k === 'editReq' ? shEditReq() : k === 'bulk' ? shBulk() : k === 'mark' ? shMark() : '';
+  const body = k === 'empZoom' ? '<div class="row"><h2>Signed sheet</h2><button class="btn sm ghost" data-a="closeSheet">Close</button></div><img src="' + esc(ui.sheet.src) + '" style="width:100%;border-radius:14px">' : k === 'zwAdd' ? shZwAdd() : k === 'link' ? shLink() : k === 'retBatch' ? shRetBatch() : k === 'paperDay' ? shPaperDay() : k === 'manReq' ? shManReq() : k === 'mslips' ? shMslips() : k === 'reqStatus' ? shReqStatus() : k === 'corr' ? shCorr() : k === 'batch' ? shBatch() : k === 'newReq' ? shNewReq() : k === 'export' ? shExport() : k === 'pdfPrev' ? shPdfPrev() : k === 'cadd' ? shCountAdd() : k === 'rcorr' ? shRcorr() : k === 'signPad' ? shSignPad() : k === 'signPrev' ? shSignPrev() : k === 'crop' ? shCrop() : k === 'backups' ? shBackups() : k === 'start' ? shStart() : k === 'upload' ? shUpload() : k === 'entry' ? shEntry() : k === 'return' ? shReturn() : k === 'editReq' ? shEditReq() : k === 'bulk' ? shBulk() : k === 'mark' ? shMark() : '';
   const sc = el.querySelector('.sheet') ? el.querySelector('.sheet').scrollTop : 0;
   el.innerHTML = '<div class="sheetbg" data-a="bgClose"><div class="sheet" role="dialog" aria-modal="true">' + body + '</div></div>';
   el.querySelector('.sheet').scrollTop = sc;
@@ -4020,7 +4053,10 @@ document.addEventListener('click', async ev => {
     case 'rpCol': rptPref(ui.sheet.type).cols[t.dataset.k] = t.checked; save(true); renderSheet(); break;
     case 'rpMove': { const p = rptPref(ui.sheet.type), D = reportDef(ui.sheet.type); const keys = orderedCols(p, D).map(c => c[0]); const i = keys.indexOf(t.dataset.k), j = i + (+t.dataset.d);
       if (j >= 0 && j < keys.length) { [keys[i], keys[j]] = [keys[j], keys[i]]; p.order = keys; save(true); renderSheet(); } break; }
-    case 'rpPdf': rpPdf(ui.sheet.type); break;
+    case 'rpPdf': rpPdf(ui.sheet.type, v === 'print' ? 'print' : 'share'); break;
+    case 'pvOpen': ui.sheet = { kind: 'pdfPrev', type: ui.sheet.type, mode: 'share', zoom: 1, back: ui.sheet }; renderSheet(); pvGestures(); pvRender(); break;
+    case 'pvZoom': { const n = +v; ui.sheet.zoom = n === 0 ? 1 : (ui.sheet.zoom || 1) * (n > 0 ? 1.5 : 1 / 1.5); pvApply(true); break; }
+    case 'pvBack': ui.sheet = ui.sheet.back || null; renderSheet(); break;
     case 'rpXlsx': rpXlsx(ui.sheet.type); break;
     case 'queueToggle': S.queue = t.checked; save(true); if (ui.sheet && ui.sheet.kind === 'start') renderSheet(); else render(); break;
     case 'queuePend': S.queuePend = t.checked; save(true); if (ui.sheet && ui.sheet.kind === 'start') renderSheet(); else render(); break;
