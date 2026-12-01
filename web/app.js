@@ -1926,13 +1926,16 @@ async function empResultPdf(p, D) {
 function zwList() { S.zeroWatch = S.zeroWatch || []; return S.zeroWatch; }
 function zwRuleList() { S.zwRules = S.zwRules || []; return S.zwRules; }
 function zwHit(r, c, A) { const v = String(r.v || '').trim().toUpperCase(); if (!v) return false; const k = String(c).toUpperCase(), nm = String(((A || {})[c] || {}).name || '').toUpperCase(); return r.t === 'code' ? k === v : r.t === 'pre' ? k.startsWith(v) : nm.includes(v); }
-function zwRuleAll(r, A) { A = A || stockFull(); return Object.keys(A).filter(c => zwHit(r, c, A)); }
+function zwRuleAll(r, A) { A = A || stockFull(); return Object.keys(A).filter(c => (Number(A[c].qty) || 0) >= 0 && zwHit(r, c, A)); }
+function zwRuleNeg(r, A) { A = A || stockFull(); return Object.keys(A).filter(c => (Number(A[c].qty) || 0) < 0 && zwHit(r, c, A)); }
 let ZWC = null, ZWK = '';
 function zwRuleCodes() { const A = stockFull(), key = DATAVER + '|' + (allOn() ? 'A' + S.stockAllN : 'W') + '|' + JSON.stringify(zwRuleList());
   if (ZWC && ZWK === key) return ZWC; const out = new Set(); zwRuleList().forEach(r => { const ex = new Set(r.ex || []); zwRuleAll(r, A).forEach(c => { if (!ex.has(c)) out.add(c); }); }); ZWC = out; ZWK = key; return out; }
 function zwRuleOf(c) { const i = zwRuleList().findIndex(r => zwHit(r, c, stockFull()) && !(r.ex || []).includes(c)); return i < 0 ? null : zwRuleList()[i]; }
 function zwW(c) { const m = zwList().find(w => w.code === c); if (m) return m; S.zwMeta = S.zwMeta || {}; return S.zwMeta[c] = S.zwMeta[c] || { code: c }; }
-function zwAll() { const M = zwList(), set = new Set(M.map(w => w.code)), out = M.map(w => ({ w, rule: null })); zwRuleCodes().forEach(c => { if (!set.has(c)) out.push({ w: (S.zwMeta || {})[c] || { code: c }, rule: zwRuleOf(c) }); }); return out; }
+function zwVegCodes() { const ex = new Set(S.zwVegEx || []), out = new Set(); S.lines.forEach(l => { if (l.status === 'waiting' && !S.hold[l.id] && !ex.has(l.code) && itemCat(l.code) === 'veg') out.add(l.code); }); return out; }
+function zwAll() { const M = zwList(), set = new Set(M.map(w => w.code)), out = M.map(w => ({ w, rule: null, src: 'm' })); zwRuleCodes().forEach(c => { if (!set.has(c)) { set.add(c); out.push({ w: (S.zwMeta || {})[c] || { code: c }, rule: zwRuleOf(c), src: 'm' }); } });
+  zwVegCodes().forEach(c => { if (!set.has(c)) { set.add(c); out.push({ w: (S.zwMeta || {})[c] || { code: c }, rule: null, src: 'v' }); } }); return out; }
 let ZWI = null, ZWV = -1;
 function zwWaiting(code) {
   if (!ZWI || ZWV !== DATAVER || ZWI._n !== S.lines.length || ZWI._h !== !!S.zwHold) { ZWI = { _n: S.lines.length, _h: !!S.zwHold }; S.lines.forEach(l => { if (l.status === 'waiting' && (S.zwHold || !S.hold[l.id])) (ZWI[l.code] = ZWI[l.code] || []).push(l); }); ZWV = DATAVER; }
@@ -1944,82 +1947,65 @@ function zwRow(w, rule) {
   const W = zwWaiting(w.code), need = r3(W.reduce((n, l) => n + (Number(l.qty) || 0), 0)), pd = w.pend || {};
   const s = pd.sys === false ? 0 : need, rt = pd.ret === false ? 0 : countRetPend(w.code).qty, p = pd.phys ? Number(pd.physQty) || 0 : 0, g = pd.grn ? Number(pd.grnQty) || 0 : 0;
   const after = qty == null ? null : r3(qty - s + p + g + rt);
-  let k; if (qty == null) k = 'missing'; else if (after > 0) k = 'extra'; else if (after < 0) k = s > 0 ? 'short' : 'neg'; else k = (s || rt || p || g) ? 'covered' : 'ok';
-  const acked = !!w.ack && Number(w.ack.qty) === after && (k === 'extra' || k === 'neg');
-  return { w, rule, code: w.code, name: st ? st.name : (w.name || itemName(w.code)), uom: st ? st.uom : (w.uom || itemUom(w.code)), qty, need, s, rt, p, g, after, W, k, acked, alert: (k === 'extra' || k === 'neg') && !acked, cat: itemCat(w.code) };
+  let k; if (qty == null) k = 'missing'; else if (after > 0) k = 'extra'; else if (after < 0) k = 'short'; else k = (s || rt || p || g) ? 'covered' : 'ok';
+  const acked = !!w.ack && Number(w.ack.qty) === after && k === 'extra';
+  return { w, rule, code: w.code, name: st ? st.name : (w.name || itemName(w.code)), uom: st ? st.uom : (w.uom || itemUom(w.code)), qty, need, s, rt, p, g, after, W, k, acked, alert: k === 'extra' && !acked, cat: itemCat(w.code) };
 }
-function zwRows() { return zwAll().map(x => zwRow(x.w, x.rule)); }
+function zwRows() { return zwAll().map(x => Object.assign(zwRow(x.w, x.rule), { src: x.src })).filter(r => !(r.qty < 0) && !(r.after < 0)); }
 const ZW_TAG = { ok: ['Zero · OK', 'c-ok'], extra: ['Above zero · check', 'c-no'], neg: ['Below zero · check', 'c-no'], covered: ['Zero after pending', 'c-ok'], short: ['Pending needs more', 'c-gd'], missing: ['Not in stock report', 'c-gy'] };
 function zwHomeCard() {
-  if (!zwList().length && !zwRuleList().length) return '';
   const R = zwRows(), al = R.filter(r => r.alert);
   if (!al.length) return '';
   const names = al.slice(0, 3).map(r => r.name).join(', ') + (al.length > 3 ? '…' : '');
   return '<button class="alertcard" data-a="zwOpen"><span class="ai">' + ico('alert', 22) + '</span><span style="flex:1;min-width:0"><b>Zero-stock watch</b><span>' + al.length + ' order-only article' + (al.length === 1 ? '' : 's') + ' above zero · ' + esc(names) + '</span></span>' + ico('right', 20) + '</button>';
 }
-function zwChips(r) { const u = esc(r.uom || ''), c = ['<span class="ach">' + num(r.qty == null ? 0 : r.qty) + ' system</span>'];
-  if (r.s) c.push('<span class="ach m">−' + num(r.s) + ' in system</span>'); if (r.p) c.push('<span class="ach p">+' + num(r.p) + ' physical</span>'); if (r.g) c.push('<span class="ach p">+' + num(r.g) + ' GRN</span>'); if (r.rt) c.push('<span class="ach p">+' + num(r.rt) + ' return</span>');
-  return '<div class="adjbar">' + c.join('') + '<span class="adjx">= <b>' + (r.after == null ? '–' : num(r.after) + ' ' + u) + '</b> on shelf</span></div>'; }
+function zwChips(r) { const u = esc(r.uom || ''), c = ['<span class="ach">' + num(r.qty == null ? 0 : r.qty) + ' stock</span>'];
+  if (r.s) c.push('<span class="ach m">−' + num(r.s) + ' pending</span>'); if (r.p) c.push('<span class="ach p">+' + num(r.p) + ' physical</span>'); if (r.g) c.push('<span class="ach p">+' + num(r.g) + ' GRN</span>'); if (r.rt) c.push('<span class="ach p">+' + num(r.rt) + ' return</span>');
+  return '<div class="adjbar" style="margin-top:0">' + c.join('') + '<span class="adjx">= <b>' + (r.after == null ? '–' : num(r.after) + ' ' + u) + '</b></span></div>'; }
 function zwDetail(r) { const pd = r.w.pend || {}, u = esc(r.uom || ''), c = esc(r.code), RP = countRetPend(r.code);
   const row = (on, sign, label, mid, act, dis) => '<div class="adjrow' + (on ? ' on' : '') + (dis ? ' dis' : '') + '"><span class="adjic ' + (sign === '−' ? 'm' : 'p') + '">' + sign + '</span><span class="adjt">' + label + '</span>' + (mid || '') + (dis ? '' : '<button class="sw' + (on ? ' on' : '') + '" data-a="' + act + '" data-v="' + c + '" aria-label="' + label + '"></button>') + '</div>';
   const q = (k, val) => '<input class="adjin" type="number" inputmode="decimal" data-' + k + '="' + c + '" value="' + esc(val || '') + '" placeholder="Qty">';
   let h = '<div class="zwdet">' + zwChips(r) + '<div class="adj">' +
-    row(r.need > 0 && pd.sys !== false, '−', 'Pending in system', r.need > 0 ? '<span class="adjv">' + num(r.need) + ' ' + u + '</span>' : '<span class="adjv off">none</span>', 'zwSys', !(r.need > 0)) +
+    row(r.need > 0 && pd.sys !== false, '−', 'Pending requests', r.need > 0 ? '<span class="adjv">' + num(r.need) + ' ' + u + '</span>' : '<span class="adjv off">none</span>', 'zwSys', !(r.need > 0)) +
     row(!!pd.phys, '+', 'Pending physically', pd.phys ? q('zwp', pd.physQty) : '', 'zwPhys') + row(!!pd.grn, '+', 'GRN pending', pd.grn ? q('zwg', pd.grnQty) : '', 'zwGrn') +
     row(RP.qty > 0 && pd.ret !== false, '+', 'Return pending', RP.qty > 0 ? '<span class="adjv p">' + num(RP.qty) + ' ' + u + '</span>' : '<span class="adjv off">none</span>', 'zwRet', !(RP.qty > 0)) +
     ((r.W.length || RP.L.length) ? '<div class="adjnote" style="display:block">' + r.W.map(l => esc(l.req) + ' ' + esc(l.store) + ' (' + num(l.qty) + ')' + (S.hold[l.id] ? ' · held' : '')).concat(RP.L.map(x => 'Return ' + esc(x.r.no) + ' (' + num(x.qty) + ')')).join(' · ') + '</div>' : '') + '</div>';
   h += '<div class="note">' + (r.k === 'missing' ? 'This item code is not in the stock report.' : r.alert || r.acked ? 'Should be <b>0</b> on the shelf. App says <b>' + num(r.after) + ' ' + u + '</b>' + (r.after > 0 ? ' is still there.' : '.') + ' Check the shelf.' : r.k === 'short' ? 'Pending requests need ' + num(-r.after) + ' ' + u + ' more than the stock.' : 'Zero on the shelf after pending. All good.') + ' ' + esc(stockAge()) + '</div>';
   if (r.w.ack) h += '<div class="note">Checked by ' + esc(r.w.ack.by || 'you') + ' at ' + num(r.w.ack.qty) + ' · ' + esc(fmtDT(r.w.ack.at)) + '. Alerts again if the numbers change.</div>';
-  h += '<div class="note">' + (r.rule ? 'Watched by rule: ' + esc(EMP_RULE[r.rule.t] + ' “' + r.rule.v + '”') : 'Added by you') + (r.w.note ? ' · Note: ' + esc(r.w.note) : '') + '</div>';
+  h += '<div class="note">' + (r.src === 'v' ? 'In Veg pending · leaves by itself when its requests are issued' : r.rule ? 'Watched by rule: ' + esc(EMP_RULE[r.rule.t] + ' “' + r.rule.v + '”') : 'Added by you') + (r.w.note ? ' · Note: ' + esc(r.w.note) : '') + '</div>';
   h += '<div class="rqbtns" style="grid-template-columns:1fr 1fr 1fr">' + ((r.k === 'extra' || r.k === 'neg') ? '<button class="btn sm main" data-a="zwAck" data-v="' + c + '">' + (r.acked ? 'Undo checked' : 'I checked it') + '</button>' : '<span></span>') +
     '<button class="btn sm" data-a="zwNote" data-v="' + c + '">Note</button><button class="btn sm danger-t" data-a="zwDel" data-v="' + c + '">Remove</button></div></div>';
   return h; }
-function zwLine(r) { const open = ui.zw.open === r.code, T = r.acked ? ['Checked · ' + num(r.after), 'c-gy'] : ZW_TAG[r.k];
-  return '<div class="stkitem' + (open ? ' on' : '') + '"><button class="stkrow" data-a="zwOpenRow" data-v="' + esc(r.code) + '"><span class="sn"><b>' + esc(r.name) + '</b><span class="mono">' + esc(r.code) + (r.s || r.rt || r.p || r.g ? ' · ' + num(r.qty) + ' system' : '') + '</span></span><span class="sq"><b' + (r.alert ? ' style="color:#C0264A"' : '') + '>' + (r.after == null ? '–' : num(r.after)) + '</b><small>' + esc(r.uom || '') + '</small></span></button>' +
-    '<div class="scrow" style="padding:0 18px 12px">' + pill(T[0], T[1]) + (r.W.length ? '<span class="sc gd">' + r.W.length + ' request' + (r.W.length === 1 ? '' : 's') + '</span>' : '') + (r.rt ? '<span class="sc gd">return ' + num(r.rt) + '</span>' : '') + '</div>' + (open ? '<div style="padding:0 14px 14px">' + zwDetail(r) + '</div>' : '') + '</div>'; }
+function zwItem(r, det) { const open = ui.zw.open === r.code, u = esc(r.uom || '');
+  return '<div class="zi"><button class="zt" data-a="zwOpenRow" data-v="' + esc(r.code) + '"><span><b>' + esc(r.name) + '</b>' + (r.src === 'v' ? '<span class="src v">Veg pending</span>' : '<span class="src m">My list</span>') + '<div class="note">' + esc(r.code) + (!det && !r.alert && (r.s || r.rt || r.p || r.g) ? ' · ' + num(r.qty) + ' stock' + (r.s ? ' −' + num(r.s) + ' pending' : '') + (r.rt ? ' +' + num(r.rt) + ' return' : '') : '') + (r.acked ? ' · checked' : '') + (r.k === 'missing' ? ' · not in stock report' : '') + '</div></span>' +
+    '<span class="zq ' + (r.alert ? 'r' : r.k === 'ok' || r.k === 'covered' ? 'g' : '') + '">' + (r.after == null ? '–' : num(r.after) + (r.after ? ' ' + u : '')) + '</span></button>' +
+    (open ? zwDetail(r) : det ? zwChips(r) + '<div class="adjbar" style="margin-top:0"><span class="adjbtns" style="margin-left:0"><button class="lnk" data-a="zwAck" data-v="' + esc(r.code) + '">I checked it</button><button class="lnk" data-a="zwOpenRow" data-v="' + esc(r.code) + '">Details</button></span></div>' : '') + '</div>'; }
 function vZeroWatch() {
-  ui.zw = ui.zw || { f: 'all', q: '', open: null };
-  const Z = ui.zw, R = zwRows(), n = k => R.filter(k).length;
-  const cnt = { alert: n(r => r.alert), pend: n(r => r.W.length || r.rt || r.p || r.g), zero: n(r => r.k === 'ok' || r.k === 'covered'), all: R.length };
-  let h = '<header class="top"><div><button class="btn sm ghost" data-a="back">‹ Back</button><h1 style="margin-top:10px">Zero-stock watch</h1><div class="sub">' + R.length + ' order-only article' + (R.length === 1 ? '' : 's') + ' · ' + esc(stockAge()) + '</div></div></header><main>';
-  if (!R.length) h += '<div class="card pad note">Nothing watched yet. Open <b>Manage list</b> below to add rules (for example: code starts with FZ-) or single articles.</div>';
-  const AL = R.filter(r => r.alert).sort((a, b) => Math.abs(b.after) - Math.abs(a.after));
-  if (AL.length) { h += '<div class="zhero"><div class="zh"><span class="ai">' + ico('alert', 20) + '</span><span><b style="font-size:17px">' + AL.length + ' ' + (AL.some(r => r.after > 0) ? 'above' : 'below') + ' zero · check now</b><div class="note" style="color:#8E1F36">After pending requests, returns, GRN and physical pending</div></span></div>' +
-    AL.slice(0, 8).map(r => '<div class="zc"><button class="zrow" data-a="zwHero" data-v="' + esc(r.code) + '"><span><b>' + esc(r.name) + '</b><div class="note">' + esc(r.code) + ' · ' + esc((ARTS_CATS.find(x => x[0] === r.cat) || [0, ''])[1]) + '</div></span><span class="zq">' + num(r.after) + ' ' + esc(r.uom || '') + '</span></button>' +
-      (Z.hero === r.code ? zwDetail(r) : zwChips(r) + '<div class="adjbar" style="margin-top:0"><span class="adjbtns" style="margin-left:0"><button class="lnk" data-a="zwAck" data-v="' + esc(r.code) + '">I checked it</button><button class="lnk" data-a="zwHero" data-v="' + esc(r.code) + '">Adjust / details</button></span></div>') + '</div>').join('') +
-    (AL.length > 8 ? '<button class="lnk" data-a="zwF" data-v="alert" style="align-self:center">+' + (AL.length - 8) + ' more in the Check tab</button>' : '') + '</div>'; }
-  h += '<div class="seg">' + [['alert', 'Check'], ['pend', 'Pending'], ['zero', 'Zero'], ['all', 'All']].map(([k, l]) => '<button data-a="zwF" data-v="' + k + '" class="' + (Z.f === k ? 'on' : '') + '">' + l + ' · ' + cnt[k] + '</button>').join('') + '</div>';
-  h += '<div class="sbox"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input type="search" data-zw="q" value="' + esc(Z.q) + '" placeholder="Search article"></div>';
-  h += '<label class="chk catTog"><input type="checkbox" data-a="zwCatOn"' + (S.zwCat !== false ? ' checked' : '') + '> Show in sections</label>';
+  ui.zw = ui.zw || { f: 'above', open: null }; if (ui.zw.f !== 'all') ui.zw.f = 'above';
+  const Z = ui.zw, R = zwRows(), AL = R.filter(r => r.alert).sort((a, b) => b.after - a.after), nM = R.filter(r => r.src === 'm').length, nV = R.length - nM;
+  let h = '<header class="top"><div><button class="btn sm ghost" data-a="back">‹ Back</button><h1 style="margin-top:10px">Zero-stock watch</h1><div class="sub">My list ' + nM + ' · Veg pending ' + nV + ' · ' + esc(stockAge()) + '</div></div></header><main>';
+  h += AL.length ? '<div class="zs bad"><b>' + AL.length + '</b><span><div class="t">above zero · check ' + (AL.length === 1 ? 'this' : 'these') + '</div><div class="note">After pending requests, returns and GRN</div></span></div>'
+    : '<div class="zs good"><b>✓</b><span><div class="t">All zero</div><div class="note">' + (R.length ? 'Nothing above zero after pending requests, returns and GRN' : 'Nothing watched yet. Add articles from Manage below.') + '</div></span></div>';
+  h += '<div class="seg"><button data-a="zwF" data-v="above" class="' + (Z.f === 'above' ? 'on' : '') + '">Above zero · ' + AL.length + '</button><button data-a="zwF" data-v="all" class="' + (Z.f === 'all' ? 'on' : '') + '">All · ' + R.length + '</button></div>';
   h += '<div id="zwres" class="col" style="gap:12px">' + zwResults() + '</div>';
-  const nr = zwRuleList().length, man = !!Z.man || !R.length;
-  h += '<button class="mbar" data-a="zwMan">Manage list · rules, add, download <span>' + ico(man ? 'up' : 'down', 18) + '</span></button>';
-  if (man) h += '<div class="card pad col" style="gap:10px"><button class="btn full" data-a="zwRulesOpen">Rules · ' + nr + (nr ? ' (' + zwRuleList().slice(0, 4).map(r => esc(r.v)).join(', ') + (nr > 4 ? '…' : '') + ')' : '') + '</button>' +
-    '<button class="btn full" data-a="zwAdd">+ Add one article</button><button class="btn full" data-a="zwExport"' + (R.length ? '' : ' disabled') + '>Download list (PDF or Excel)</button>' +
-    '<label class="chk"><input type="checkbox" data-a="zwHold"' + (S.zwHold ? ' checked' : '') + '> Include held requests in pending</label></div>';
+  const man = !!Z.man;
+  h += '<button class="mbar" data-a="zwMan">Manage · add articles, rules, download <span>' + ico(man ? 'up' : 'down', 18) + '</span></button>';
+  if (man) h += '<div class="card pad col" style="gap:10px"><button class="btn full" data-a="zwAdd">+ Add articles to my list</button><button class="btn full" data-a="zwRulesOpen">Rules · ' + zwRuleList().length + '</button>' +
+    '<button class="btn full" data-a="zwExport"' + (R.length ? '' : ' disabled') + '>Download (PDF)</button>' + ((S.zwVegEx || []).length ? '<button class="btn full ghost" data-a="zwVegBack">Show ' + S.zwVegEx.length + ' removed veg article' + (S.zwVegEx.length === 1 ? '' : 's') + ' again</button>' : '') + '</div>';
   return h + '</main>';
 }
-function zwResults() {
-  const Z = ui.zw, words = String(Z.q || '').trim().toUpperCase().split(/\s+/).filter(Boolean);
-  const rank = { extra: 0, neg: 1, short: 2, covered: 3, missing: 4, ok: 5 };
-  let R = zwRows();
-  if (words.length) R = R.filter(r => words.every(w => r.code.toUpperCase().includes(w) || String(r.name).toUpperCase().includes(w)));
-  if (Z.f === 'alert') R = R.filter(r => r.alert); else if (Z.f === 'zero') R = R.filter(r => r.k === 'ok' || r.k === 'covered'); else if (Z.f === 'pend') R = R.filter(r => r.W.length || r.rt || r.p || r.g);
-  R.sort((a, b) => (a.alert ? 0 : 1) - (b.alert ? 0 : 1) || rank[a.k] - rank[b.k] || String(a.name).localeCompare(String(b.name)));
-  if (!R.length) return '<div class="card pad note">Nothing here.</div>';
-  if (S.zwCat === false) return '<div class="card" style="overflow:hidden">' + R.map(zwLine).join('') + '</div>';
-  const C = {}; R.forEach(r => (C[r.cat] = C[r.cat] || []).push(r)); let h = '';
-  ARTS_CATS.forEach(([k, label, col]) => { const L = C[k]; if (!L || !L.length) return; const nA = L.filter(r => r.alert).length, nP = L.filter(r => r.W.length || r.rt).length, nZ = L.filter(r => r.k === 'ok' || r.k === 'covered').length;
-    const o = (ui.zwCatOpen || {})[k], op = o != null ? o : (nA > 0 || words.length > 0 || Z.f === 'alert' || Z.f === 'pend');
-    h += '<div class="card catcard" style="overflow:hidden;box-shadow:inset 5px 0 0 ' + col + '"><div class="cath"><button class="catm" data-a="zwCatTog" data-v="' + k + '" data-o="' + (op ? 1 : 0) + '"><span class="cdot2" style="background:' + col + '"></span><span class="catn"><b>' + esc(label) + '</b><span>' + L.length + ' article' + (L.length === 1 ? '' : 's') +
-      (nA ? ' · <b style="color:#C0264A">' + nA + ' check</b>' : nZ === L.length ? ' · all zero' : '') + (nP ? ' · ' + nP + ' with pending' : '') + '</span></span>' + ico(op ? 'up' : 'down', 20) + '</button></div>' + (op ? L.map(zwLine).join('') : '') + '</div>'; });
-  return h;
-}
+function zwResults() { const Z = ui.zw, R = zwRows(), rank = { extra: 0, short: 1, missing: 2, covered: 3, ok: 4 };
+  if (Z.f !== 'all') { const AL = R.filter(r => r.alert).sort((a, b) => b.after - a.after); return AL.length ? '<div class="zl">' + AL.map(r => zwItem(r, true)).join('') + '</div>' : '<div class="card pad note">Nothing above zero. All good.</div>'; }
+  let h = ''; [['m', 'My list'], ['v', 'Veg pending']].forEach(([k, l]) => { const L = R.filter(r => r.src === k).sort((a, b) => (a.alert ? 0 : 1) - (b.alert ? 0 : 1) || rank[a.k] - rank[b.k] || String(a.name).localeCompare(String(b.name))); if (!L.length) return;
+    const all = (Z.showAll || {})[k], V = all ? L : L.slice(0, 5);
+    h += '<div class="sh">' + l + ' · ' + L.length + '</div><div class="zl">' + V.map(r => zwItem(r, false)).join('') + (L.length > 5 ? '<div class="zi" style="align-items:center"><button class="lnk" data-a="zwShowAll" data-v="' + k + '">' + (all ? 'Show less' : 'Show all ' + L.length) + '</button></div>' : '') + '</div>'; });
+  return h || '<div class="card pad note">Nothing watched yet.</div>'; }
 function vZwRules() {
   const F = ui.zr = ui.zr || { t: 'pre', v: '' }, A = stockFull();
   let h = '<header class="top"><div><button class="btn sm ghost" data-a="zwOpen">‹ Back</button><h1 style="margin-top:10px">Zero-watch rules</h1><div class="sub">Every article in your full stock list that matches a rule is watched, even if its stock is zero today. New articles that match join by themselves.</div></div></header><main>';
   h += '<div class="grid2"><div class="tile t-pt"><b>' + zwRuleList().length + '</b><span>Rules</span></div><div class="tile t-in"><b>' + zwRuleCodes().size + '</b><span>Articles by rules</span></div></div>';
   if (!ALL && ALL_OK && ALL_P) h += '<div class="note">Loading your full stock list…</div>';
+  h += '<div class="note">Articles below zero are left out of rules. They join by themselves when their stock is back to zero or above.</div>';
   h += '<div class="card pad col" style="gap:10px"><b>Add a rule</b><div class="seg">' + Object.entries(EMP_RULE).map(([k, l]) => '<button data-a="zrT" data-v="' + k + '" class="' + (F.t === k ? 'on' : '') + '">' + l + '</button>').join('') + '</div>' +
     '<label class="f">' + EMP_RULE[F.t] + '<input type="text" data-zr="v" value="' + esc(F.v) + '" autocomplete="off" autocapitalize="characters"></label><div id="zrprev">' + zrPreview() + '</div></div>';
   const IG = (EMP().ignore || []), newIg = IG.filter(r => !zwRuleList().some(z => z.t === r.t && String(z.v).toUpperCase() === String(r.v).toUpperCase()));
@@ -2027,7 +2013,7 @@ function vZwRules() {
   h += '<div class="shead"><div><h2>Saved rules</h2><span>Tap a rule to see all its articles</span></div></div>';
   if (!zwRuleList().length) h += '<div class="card pad note">No rules yet.</div>';
   zwRuleList().forEach((r, i) => { const all = zwRuleAll(r, A), exS = new Set(r.ex || []), L = all.filter(c => !exS.has(c)), ex = all.filter(c => exS.has(c)), op = ui.zrOpen === i;
-    h += '<div class="card" style="overflow:hidden"><div class="row" style="align-items:center;gap:0"><button class="stkrow" data-a="zrOpen" data-v="' + i + '" style="flex:1"><span class="sn"><b>' + EMP_RULE[r.t] + ' "' + esc(r.v) + '"' + (r.from === 'ignore' ? ' <span class="xtag" style="background:#F1EDFD;color:#6A4FD3">from Ignore list</span>' : '') + '</b><span class="mono">' + L.length + ' article' + (L.length === 1 ? '' : 's') + (ex.length ? ' · ' + ex.length + ' removed' : '') + '</span></span>' + ico(op ? 'up' : 'down', 20) + '</button><button class="xbtn" data-a="zrDel" data-v="' + i + '" aria-label="Delete rule" style="margin-right:12px">' + ico('x', 16) + '</button></div>';
+    h += '<div class="card" style="overflow:hidden"><div class="row" style="align-items:center;gap:0"><button class="stkrow" data-a="zrOpen" data-v="' + i + '" style="flex:1"><span class="sn"><b>' + EMP_RULE[r.t] + ' "' + esc(r.v) + '"' + (r.from === 'ignore' ? ' <span class="xtag" style="background:#F1EDFD;color:#6A4FD3">from Ignore list</span>' : '') + '</b><span class="mono">' + L.length + ' article' + (L.length === 1 ? '' : 's') + (ex.length ? ' · ' + ex.length + ' removed' : '') + (zwRuleNeg(r, A).length ? ' · ' + zwRuleNeg(r, A).length + ' below zero left out' : '') + '</span></span>' + ico(op ? 'up' : 'down', 20) + '</button><button class="xbtn" data-a="zrDel" data-v="' + i + '" aria-label="Delete rule" style="margin-right:12px">' + ico('x', 16) + '</button></div>';
     if (op) { h += '<div style="max-height:52vh;overflow-y:auto">' + L.map(c => '<div class="stkrow"><span class="sn"><b>' + esc(A[c].name) + '</b><span class="mono">' + esc(c) + ' · stock ' + num(A[c].qty) + ' ' + esc(A[c].uom || '') + '</span></span><button class="btn sm danger-t" data-a="zrItemDel" data-v="' + i + '|' + esc(c) + '">Remove</button></div>').join('') + '</div>';
       if (ex.length) h += '<div class="note" style="padding:10px 16px 4px;font-weight:700">Removed from this rule · ' + ex.length + '</div>' + ex.map(c => '<div class="stkrow"><span class="sn"><b>' + esc(A[c].name) + '</b><span class="mono">' + esc(c) + '</span></span><button class="btn sm" data-a="zrItemBack" data-v="' + i + '|' + esc(c) + '">Add back</button></div>').join('');
       h += '<div class="pad"><button class="btn danger-t full" data-a="zrDel" data-v="' + i + '">Remove whole rule</button></div>'; }
@@ -2043,8 +2029,9 @@ function shZrImp() { const IG = EMP().ignore || [], sel = ui.sheet.sel, A = stoc
     '<button class="btn main full" data-a="zrImpGo"' + (nS ? '' : ' disabled') + '>Import ' + nS + ' rule' + (nS === 1 ? '' : 's') + '</button>'; }
 function zrPreview() { const F = ui.zr || {}, v = String(F.v || '').trim(); F.off = F.off || {}; if (!v) return '<div class="note">Type to see which articles match.</div>';
   const A = stockFull(), L = zwRuleAll({ t: F.t, v }, A), on = L.filter(c => !F.off[c]), ns = L.filter(c => Number(A[c].qty) !== 0).length, dup = zwRuleList().some(r => r.t === F.t && String(r.v).toUpperCase() === v.toUpperCase());
-  if (!L.length) return '<div class="note">No article matches.</div>';
-  return '<div class="row"><span class="note"><b>' + on.length + ' of ' + L.length + ' article' + (L.length === 1 ? '' : 's') + ' selected</b> · ' + ns + ' with stock now</span><span class="row" style="gap:6px"><button class="btn sm ghost" data-a="zrPrevAll" data-v="on">All</button><button class="btn sm ghost" data-a="zrPrevAll" data-v="off">None</button></span></div>' +
+  if (!L.length) return '<div class="note">No article matches' + (zwRuleNeg({ t: F.t, v }, A).length ? ' (below-zero articles are left out)' : '') + '.</div>';
+  const ng = zwRuleNeg({ t: F.t, v }, A).length;
+  return '<div class="row"><span class="note"><b>' + on.length + ' of ' + L.length + ' article' + (L.length === 1 ? '' : 's') + ' selected</b> · ' + ns + ' with stock now' + (ng ? ' · ' + ng + ' below zero left out' : '') + '</span><span class="row" style="gap:6px"><button class="btn sm ghost" data-a="zrPrevAll" data-v="on">All</button><button class="btn sm ghost" data-a="zrPrevAll" data-v="off">None</button></span></div>' +
     '<div style="max-height:46vh;overflow-y:auto;border:1px solid #EEECF3;border-radius:16px">' + L.map(c => '<button class="stkrow" data-a="zrPrev" data-v="' + esc(c) + '"><span class="zwck' + (F.off[c] ? '' : ' on') + '">' + (F.off[c] ? '' : '✓') + '</span><span class="sn"><b>' + esc(A[c].name) + '</b><span class="mono">' + esc(c) + ' · stock ' + num(A[c].qty) + ' ' + esc(A[c].uom || '') + '</span></span></button>').join('') + '</div>' +
     '<button class="btn main full" data-a="zrSave"' + (dup || !on.length ? ' disabled' : '') + '>' + (dup ? 'This rule is already saved' : 'Save rule · watch ' + on.length + ' article' + (on.length === 1 ? '' : 's')) + '</button>'; }
 function shZwAdd() {
@@ -3475,7 +3462,7 @@ function renumberReq(from, to) {
   if (ui.lastReq === from) ui.lastReq = to;
   return true;
 }
-const UNDO_KEYS = ['emp', 'stores', 'counts', 'zeroWatch', 'zwRules', 'zwMeta', 'lines', 'entries', 'returns', 'hold', 'corrections', 'audit', 'manReqs', 'paper', 'verifyReports'];
+const UNDO_KEYS = ['emp', 'stores', 'counts', 'zeroWatch', 'zwRules', 'zwMeta', 'zwVegEx', 'lines', 'entries', 'returns', 'hold', 'corrections', 'audit', 'manReqs', 'paper', 'verifyReports'];
 const UNDOABLE = { rcvRepl: 'Receiver replaced', empDiscard: 'Cycle discarded', empFresh: 'Reset done', empDelP: 'Employee removed', eigDel: 'Rule removed', eigItemDel: 'Removed from rule', empPhotoDel: 'Photo removed', countDelOld: 'Old count deleted', cpRemove: 'Removed from count', cpRemoveAll: 'Removed from count', countClear: 'Count cycle cleared', zwDel: 'Removed from watch', zwBDel: 'Removed from watch', zwAddSave: 'Added to watch', artQty: 'Quantity changed', artHold: 'Hold changed', artDel: 'Article removed', artsBHold: 'Articles put on hold', artsBRel: 'Articles released', artsBDel: 'Articles removed', dropReq: 'Request removed', dropStore: 'Store pending removed',
   renumReq: 'Request renumbered', dcRenum: 'Request renumbered', impRenum: 'Request renumbered', impDrop: "App's request removed", corrSave: 'Correction saved', markSave: 'Slip added', dcMerge: 'Items merged', dcKeepFirst: 'Duplicate removed', dcDate: 'Date changed', dcBad: 'Incomplete removed',
   bulkSave: 'Requests edited', lkSave: 'CUIMS serials saved', vfFix: 'Fixed in app', dcRetFmt: 'Returns renumbered', dcRetFix: 'Return renumbered', clAdd: 'Count list changed', clDel: 'Count list changed', retBatchSave: 'Returns saved', stkEdit: 'Stock changed', stkRen: 'Item renamed', stkDel: 'Item deleted', stkAdd: 'Item added', mgDone: 'Requests completed', mgPend: 'Pending cleared', mgDel: 'Deleted', mgDelSlipPend: 'Slips deleted, articles pending again', delEntry: 'Entry deleted', delReturn: 'Return deleted', rsClose: 'Article closed', rsOpen: 'Article made pending', rsAll: 'Request completed', rsAdd: 'Article added', saveReq: 'Request edited', saveEntry: 'Entry saved', uploadOk: 'Import done', btSave: 'Batch saved', nrSave: 'Request added', hold: 'Hold changed' };
@@ -4291,9 +4278,11 @@ document.addEventListener('click', async ev => {
     case 'countExportAll': ui.countExportId = null; openExport('counts'); break;
     case 'varAdd': { const c = curCount(); if (!c || countLocked(c)) break; const it = c.items[+v]; it.variants = it.variants || []; if (!it.variants.length && it.physical !== '' && it.physical != null) it.variants.push({ qty: it.physical, mfd: '', exp: '' }); else it.variants.push({ qty: '', mfd: '', exp: '' }); syncPhysical(it); save(); render(); break; }
     case 'varDel': { const c = curCount(); if (!c || countLocked(c)) break; const [a1, k] = v.split('|').map(Number); const it = c.items[a1]; it.variants.splice(k, 1); syncPhysical(it); if (!it.variants.length) it.physical = ''; save(); render(); break; }
-    case 'zwOpen': ui.drawer = false; ui.view = 'zwatch'; ui.zw = ui.zw || { f: 'all', q: '', open: null }; render(); window.scrollTo(0, 0); allLoad().then(() => { if (ui.view === 'zwatch') render(); }); break;
-    case 'zwF': ui.zw.f = v; ui.zwCatOpen = {}; render(); break;
-    case 'zwOpenRow': ui.zw.open = ui.zw.open === v ? null : v; { const b = document.getElementById('zwres'); if (b) b.innerHTML = zwResults(); } break;
+    case 'zwOpen': ui.drawer = false; ui.view = 'zwatch'; ui.zw = ui.zw || { f: 'above', open: null }; render(); window.scrollTo(0, 0); allLoad().then(() => { if (ui.view === 'zwatch') render(); }); break;
+    case 'zwF': ui.zw.f = v; ui.zw.open = null; render(); break;
+    case 'zwShowAll': ui.zw.showAll = ui.zw.showAll || {}; ui.zw.showAll[v] = !ui.zw.showAll[v]; { const y = window.scrollY; render(); window.scrollTo(0, y); } break;
+    case 'zwVegBack': S.zwVegEx = []; save(); render(); break;
+    case 'zwOpenRow': ui.zw.open = ui.zw.open === v ? null : v; { const y = window.scrollY; render(); window.scrollTo(0, y); } break;
     case 'zwHero': ui.zw.hero = ui.zw.hero === v ? null : v; { const y = window.scrollY; render(); window.scrollTo(0, y); } break;
     case 'zwCatOn': S.zwCat = !!t.checked; save(true); { const b = document.getElementById('zwres'); if (b) b.innerHTML = zwResults(); } break;
     case 'zwCatTog': ui.zwCatOpen = ui.zwCatOpen || {}; ui.zwCatOpen[v] = t.dataset.o !== '1'; { const b = document.getElementById('zwres'); if (b) b.innerHTML = zwResults(); } break;
@@ -4303,7 +4292,7 @@ document.addEventListener('click', async ev => {
       if (a === 'zwSys') pd.sys = pd.sys === false ? true : false; else if (a === 'zwRet') pd.ret = pd.ret === false ? true : false; else if (a === 'zwPhys') pd.phys = !pd.phys; else pd.grn = !pd.grn;
       save(); { const y = window.scrollY; render(); window.scrollTo(0, y); } break; }
     case 'zwDel': { const r = zwRows().find(x => x.code === v); if (!r) break; if (!(await uiConfirm('Remove ' + r.name + ' from Zero-stock watch?' + (r.rule ? ' It is also taken out of the rule “' + r.rule.v + '”.' : ''), 'Remove', true))) { ui.pendUndo = null; break; }
-      S.zeroWatch = zwList().filter(w => w.code !== v); zwRuleList().forEach(rr => { if (zwHit(rr, v, stockFull())) { rr.ex = rr.ex || []; if (!rr.ex.includes(v)) rr.ex.push(v); } }); if (S.zwMeta) delete S.zwMeta[v]; ui.zw.open = null; ui.zw.hero = null; save(); render(); } break;
+      if (r.src === 'v') { S.zwVegEx = S.zwVegEx || []; if (!S.zwVegEx.includes(v)) S.zwVegEx.push(v); } S.zeroWatch = zwList().filter(w => w.code !== v); zwRuleList().forEach(rr => { if (zwHit(rr, v, stockFull())) { rr.ex = rr.ex || []; if (!rr.ex.includes(v)) rr.ex.push(v); } }); if (S.zwMeta) delete S.zwMeta[v]; ui.zw.open = null; ui.zw.hero = null; save(); render(); } break;
     case 'zwAck': { const r = zwRows().find(x => x.code === v); if (!r) break; const w = zwW(v); if (r.acked) delete w.ack; else w.ack = { qty: r.after, at: new Date().toISOString(), by: S.me.name || '' }; save(); { const y = window.scrollY; render(); window.scrollTo(0, y); } } break;
     case 'zwNote': { const w = zwW(v); const tx = await uiPrompt('Note for ' + itemName(v) + ' (for example: comes only for Event orders)', w.note || '', 'Save'); if (tx === null) break; w.note = tx; save(); render(); } break;
     case 'zwRulesOpen': ui.view = 'zwRules'; ui.zrOpen = null; render(); window.scrollTo(0, 0); allLoad().then(() => { if (ui.view === 'zwRules') render(); }); break;
