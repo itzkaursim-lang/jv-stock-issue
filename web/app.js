@@ -708,7 +708,7 @@ function shStart() {
   h += '<div class="card">' + ls.map(l => '<div class="line"><div class="row" style="align-items:center"><label class="chk" style="min-height:0;gap:10px;flex:1"><input type="checkbox" data-a="stOn" data-v="' + l.id + '"' + (s.off[l.id] ? '' : ' checked') + '><span><b>' + esc(itemName(l.code)) + '</b><div class="note mono">' + esc(l.code) + ' · Req ' + esc(l.req) + '</div></span></label>' +
     '<input type="number" inputmode="decimal" data-stq="' + l.id + '" value="' + esc(s.qty[l.id] != null ? s.qty[l.id] : l.qty) + '" style="width:96px;text-align:right"><span class="note" style="width:38px">' + esc(itemUom(l.code)) + '</span></div>' +
     meta([S.stock[l.code] ? num(S.stock[l.code].qty) + ' in stock' : '', !s.adv && remarkFor(l.date) ? 'remark added' : '']) + '</div>').join('') + '</div>';
-  h += '<div class="card pad col"><b>Add an article to this entry</b><div class="grid2"><input type="text" data-stadd="code" value="' + esc(s.addCode || '') + '" placeholder="Item code e.g. GR-198" autocapitalize="characters" class="mono"><input type="number" inputmode="decimal" data-stadd="qty" value="' + esc(s.addQty || '') + '" placeholder="Qty"></div><button class="btn" data-a="stAdd">+ Add article</button></div>';
+  h += '<div class="card pad col"><b>Add an article to this entry</b>' + ipick('sheet') + '<input type="number" inputmode="decimal" data-stadd="qty" value="' + esc(s.addQty || '') + '" placeholder="Qty"><button class="btn" data-a="stAdd">+ Add article</button></div>';
   if (!s.adv) h += '<label class="chk"><input type="checkbox" data-a="queueToggle"' + (S.queue ? ' checked' : '') + '> Queue mode: after I submit, fill the next request automatically</label>';
   if (S.queue && !s.adv) h += queueBox();
   h += '<button class="btn main full" data-a="startFill"' + (sp || rp ? ' disabled' : '') + '>Start filling on CUIMS</button>';
@@ -840,7 +840,7 @@ function vReg() {
     L = L.filter(x => st === 'all' || (st === 'wait' ? !x.serial : !!x.serial));
     L = sortBy(L, getSort('ret'), x => ({ req: x.no, store: x.store, date: x.recvDate || x.date, ready: x.serial ? 0 : 1, size: x.items.length }));
     h += '<div class="shead"><div><h2>' + L.length + ' returns</h2><span>' + L.reduce((n, x) => n + x.items.length, 0) + ' articles</span></div>' + sortPick('ret') + '</div>';
-    h += '<div class="grid2"><button class="btn main" data-a="newReturn">+ New return</button><button class="btn" data-a="retBatch">+ Batch add returns</button></div>';
+    h += '<div class="grid2"><button class="btn main" data-a="newReturn">+ New return</button><button class="btn" data-a="retBatch">+ Batch add returns</button></div><button class="btn full" data-a="raiOpen">↩ Return against an issue</button>';
     const Q = retQueue(); if (Q.length) h += '<button class="btn ret full" data-a="retStartAll">Return on CUIMS · ' + Q.length + ' waiting' + (S.queue ? ' (queue on)' : '') + '</button>';
     h += '<button class="btn sm ghost" data-a="pdfReturn"' + (L.length ? '' : ' disabled') + '>Make PDF</button>';
     if (!L.length) h += '<div class="card pad note">No returns for these filters.</div>';
@@ -901,7 +901,7 @@ function areaDatalist() {
 }
 const MON3 = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 function cuimsDate(iso) { const p = String(iso || today()).split('-'); return MON3[+p[1] - 1] + ' ' + p[2] + ', ' + p[0]; }
-function retRemark(r) { return 'Returned from ' + String(r.store || '').trim() + ' on ' + cuimsDate(r.recvDate || r.date); }
+function retRemark(r) { if (r.cuimsRemark) return r.cuimsRemark; return 'Returned from ' + String(r.store || '').trim() + ' on ' + cuimsDate(r.recvDate || r.date); }
 function retQueue(skipId) { return S.returns.filter(r => !r.serial && r.id !== skipId && r.store && validRcv(r.by) && r.items.length).sort((a, b) => String(a.recvDate || a.date).localeCompare(String(b.recvDate || b.date)) || String(a.no).localeCompare(String(b.no), undefined, { numeric: true })); }
 function jobJson(o) { flushLocal(); if (o && o.fun == null) o.fun = !!S.funMode; return JSON.stringify(o); }
 function startReturnJob(r) {
@@ -2076,6 +2076,7 @@ function vCountLog() {
   countRetire();
   const L = (S.counts || []).filter(c => c.status !== 'void' && c.mode !== 'emp').slice().sort((a, b) => String(b.doneAt || b.startedAt || b.date).localeCompare(String(a.doneAt || a.startedAt || a.date)));
   let h = '<header class="top"><div><button class="btn sm ghost" data-a="back">‹ Back</button><h1 style="margin-top:10px">Count history</h1><div class="sub">Every Daily Count Cycle with its differences.</div></div></header><main>';
+  h += '<button class="btn full" data-a="ahOpenS">Article count history · search by item</button>';
   if (!L.length) h += '<div class="card pad note">No counts yet. Open Daily Count Cycle to start one.</div>';
   L.forEach(c => { const sm = countSummary(c);
     h += '<button class="card pad tap col" style="gap:6px" data-a="countOpen" data-v="' + c.id + '"><div class="row"><b class="ttl">' + (c.status === 'done' ? esc(fmtDT(c.doneAt || c.startedAt)) : fmtLong(c.date)) + '</b>' + (c.status === 'done' ? pill('Saved · locked', 'c-ok') : c.status === 'old' ? pill('Old random count', 'c-gy') : pill('Draft', 'c-gd')) + '</div>' +
@@ -2557,7 +2558,7 @@ function shReqStatus() {
     const btn = l.status === 'waiting' ? '<button class="btn sm ghost danger-t" data-a="rsClose" data-v="' + l.id + '">Close</button>' : l.status === 'dropped' ? '<button class="btn sm" data-a="rsOpen" data-v="' + l.id + '">Make pending</button>' : '';
     return '<div class="line" style="flex-direction:row;align-items:center;gap:10px"><span style="flex:1;min-width:0"><b>' + esc(itemName(l.code)) + '</b><div class="meta"><span class="mono">' + esc(l.code) + '</span><i></i><span>' + num(l.qty) + ' ' + esc(itemUom(l.code)) + '</span></div></span>' + st + btn + '</div>';
   }).join('') + '</div>';
-  h += '<div class="card pad col" style="gap:8px"><b>Add a pending article</b><div class="grid2"><input type="text" data-cadd="code" value="' + esc(f.addCode || '') + '" placeholder="Item code" class="mono" autocapitalize="characters"><input type="number" inputmode="decimal" data-cadd="qty" value="' + esc(f.addQty || '') + '" placeholder="Qty"></div><button class="btn" data-a="rsAdd">+ Add as pending</button></div>';
+  h += '<div class="card pad col" style="gap:8px"><b>Add a pending article</b>' + ipick('form') + '<input type="number" inputmode="decimal" data-cadd="qty" value="' + esc(f.addQty || '') + '" placeholder="Qty"><button class="btn" data-a="rsAdd">+ Add as pending</button></div>';
   h += '<div class="grid2"><button class="btn danger-t" data-a="rsAll"' + (left ? '' : ' disabled') + '>Mark completed</button><button class="btn" data-a="corrOpen" data-v="' + esc(f.req) + '">Correct quantities</button></div>';
   return h;
 }
@@ -2617,7 +2618,7 @@ function shCorr() {
     return '<div class="line"><div class="row"><b>' + esc(itemName(o.code)) + '</b><span class="mono note">' + esc(o.code) + '</span></div>' +
       '<div class="row" style="align-items:center">' + meta(['issued ' + num(o.issued), 'pending ' + num(o.waiting), o.slips.length ? esc(o.slips.join(', ')) : '']) + '<input type="number" inputmode="decimal" data-corr="' + i + '" value="' + esc(o.final) + '" style="width:110px;text-align:right"></div>' +
       (rem === null || (rem === o.waiting) ? '' : rem > 0 ? '<div class="scrow"><span class="sc gd">' + num(rem) + ' ' + esc(itemUom(o.code)) + ' will be pending</span></div>' : rem === 0 ? '<div class="scrow"><span class="sc ok">Fully issued, nothing pending</span></div>' : '<div class="scrow"><span class="sc no">Issued ' + num(-rem) + ' more than final. Make a Return entry.</span></div>') + '</div>'; }).join('') + '</div>';
-  h += '<div class="card pad col" style="gap:8px"><b>Add an article to this request</b><div class="grid2"><input type="text" data-cadd="code" value="' + esc(f.addCode || '') + '" placeholder="Item code e.g. GR-198" class="mono" autocapitalize="characters"><input type="number" inputmode="decimal" data-cadd="qty" value="' + esc(f.addQty || '') + '" placeholder="Qty"></div><button class="btn" data-a="corrAdd">+ Add article</button></div>';
+  h += '<div class="card pad col" style="gap:8px"><b>Add an article to this request</b>' + ipick('form') + '<input type="number" inputmode="decimal" data-cadd="qty" value="' + esc(f.addQty || '') + '" placeholder="Qty"><button class="btn" data-a="corrAdd">+ Add article</button></div>';
   h += '<button class="btn main full" data-a="corrSave">Save correction</button>';
   return h;
 }
@@ -2634,7 +2635,7 @@ function shRcorr() {
     return '<div class="line"><div class="row"><b>' + esc(itemName(o.code)) + '</b><span class="mono note">' + esc(o.code) + '</span></div>' +
       '<div class="row" style="align-items:center">' + meta(['returned ' + num(o.done), 'pending ' + num(o.wait), o.ser.length ? 'Serial ' + esc(o.ser.join(', ')) : '']) + '<input type="number" inputmode="decimal" data-rcorr="' + i + '" value="' + esc(o.final) + '" style="width:110px;text-align:right"></div>' +
       (rem === null || rem === o.wait ? '' : rem > 0 ? '<div class="scrow"><span class="sc gd">' + num(rem) + ' ' + u + ' will be pending to return</span></div>' : rem === 0 ? '<div class="scrow"><span class="sc ok">Fully returned, nothing pending</span></div>' : '<div class="scrow"><span class="sc no">Returned ' + num(-rem) + ' ' + u + ' more than final. Make an Issue entry for it.</span></div>') + '</div>'; }).join('') + '</div>';
-  h += '<div class="card pad col" style="gap:8px"><b>Add an article to this return</b><div class="grid2"><input type="text" data-rcadd="code" value="' + esc(f.addCode || '') + '" placeholder="Item code e.g. GR-198" class="mono" autocapitalize="characters"><input type="number" inputmode="decimal" data-rcadd="qty" value="' + esc(f.addQty || '') + '" placeholder="Qty"></div><button class="btn" data-a="rcorrAdd">+ Add article</button></div>';
+  h += '<div class="card pad col" style="gap:8px"><b>Add an article to this return</b>' + ipick('form') + '<input type="number" inputmode="decimal" data-rcadd="qty" value="' + esc(f.addQty || '') + '" placeholder="Qty"><button class="btn" data-a="rcorrAdd">+ Add article</button></div>';
   h += '<button class="btn main full" data-a="rcorrSave">Save correction</button>';
   return h;
 }
@@ -2676,7 +2677,7 @@ function shRetBatch() {
     h += '<div class="card pad col" style="gap:10px;box-shadow:inset 4px 0 0 #5B9BFF"><div class="row"><b>Return ' + (gi + 1) + ' · <span class="mono" style="color:#2F6FE0">' + esc(pn) + '</span></b><button class="xbtn" data-a="rbDelG" data-v="' + gi + '" aria-label="Remove">' + ico('x', 16) + '</button></div>' +
       '<label class="f">Store (returned from)<input type="text" data-rb="' + gi + '|store" value="' + esc(g.store) + '" list="rbStores" autocapitalize="characters" placeholder="e.g. LC MESS"></label>' +
       '<label class="f">By employee (GA or E code)<input type="text" data-rb="' + gi + '|by" value="' + esc(g.by) + '" class="mono" inputmode="numeric" maxlength="6"></label>' +
-      g.rows.map((r, ri) => '<div class="rbrow"><input type="text" data-rbr="' + gi + '|' + ri + '|code" value="' + esc(r.code) + '" class="mono" placeholder="Item code" autocapitalize="characters"><input type="number" inputmode="decimal" data-rbr="' + gi + '|' + ri + '|qty" value="' + esc(r.qty) + '" placeholder="Qty"><button class="xbtn" data-a="rbDelR" data-v="' + gi + '|' + ri + '" aria-label="Remove item">' + ico('x', 14) + '</button><span class="rbname">' + (r.code && S.stock[String(r.code).toUpperCase()] ? esc(itemName(String(r.code).toUpperCase())) + ' · ' + esc(itemUom(String(r.code).toUpperCase())) : r.code ? 'code not in stock list' : '') + '</span></div>').join('') +
+      g.rows.map((r, ri) => '<div class="rbrow2">' + ipick('rbr|' + gi + '|' + ri, true) + '<div class="rbq"><input type="number" inputmode="decimal" data-rbr="' + gi + '|' + ri + '|qty" value="' + esc(r.qty) + '" placeholder="Qty"><button class="xbtn" data-a="rbDelR" data-v="' + gi + '|' + ri + '" aria-label="Remove item">' + ico('x', 14) + '</button></div></div>').join('') +
       '<button class="btn sm ghost" data-a="rbAddR" data-v="' + gi + '">+ Item</button>' +
       (g.store ? '<div class="note mono">' + esc(retRemark({ store: g.store, recvDate: f.recvDate })) + '</div>' : '') + '</div>';
   });
@@ -2827,7 +2828,7 @@ function renderSheet() {
   const el = document.getElementById('sheet');
   if (!ui.sheet) { el.innerHTML = ''; return; }
   const k = ui.sheet.kind;
-  const body = k === 'empZoom' ? '<div class="row"><h2>Signed sheet</h2><button class="btn sm ghost" data-a="closeSheet">Close</button></div><img src="' + esc(ui.sheet.src) + '" style="width:100%;border-radius:14px">' : k === 'zwAdd' ? shZwAdd() : k === 'link' ? shLink() : k === 'retBatch' ? shRetBatch() : k === 'paperDay' ? shPaperDay() : k === 'manReq' ? shManReq() : k === 'mslips' ? shMslips() : k === 'reqStatus' ? shReqStatus() : k === 'corr' ? shCorr() : k === 'batch' ? shBatch() : k === 'newReq' ? shNewReq() : k === 'export' ? shExport() : k === 'rcvFind' ? shRcvFind() : k === 'empXl' ? shEmpXl() : k === 'pdfPrev' ? shPdfPrev() : k === 'cadd' ? shCountAdd() : k === 'rcorr' ? shRcorr() : k === 'signPad' ? shSignPad() : k === 'signPrev' ? shSignPrev() : k === 'crop' ? shCrop() : k === 'backups' ? shBackups() : k === 'start' ? shStart() : k === 'upload' ? shUpload() : k === 'entry' ? shEntry() : k === 'return' ? shReturn() : k === 'editReq' ? shEditReq() : k === 'bulk' ? shBulk() : k === 'mark' ? shMark() : '';
+  const body = k === 'empZoom' ? '<div class="row"><h2>Signed sheet</h2><button class="btn sm ghost" data-a="closeSheet">Close</button></div><img src="' + esc(ui.sheet.src) + '" style="width:100%;border-radius:14px">' : k === 'zwAdd' ? shZwAdd() : k === 'link' ? shLink() : k === 'retBatch' ? shRetBatch() : k === 'paperDay' ? shPaperDay() : k === 'manReq' ? shManReq() : k === 'mslips' ? shMslips() : k === 'reqStatus' ? shReqStatus() : k === 'corr' ? shCorr() : k === 'batch' ? shBatch() : k === 'newReq' ? shNewReq() : k === 'export' ? shExport() : k === 'rai' ? shRai() : k === 'artHist' ? shArtHist() : k === 'rcvFind' ? shRcvFind() : k === 'empXl' ? shEmpXl() : k === 'pdfPrev' ? shPdfPrev() : k === 'cadd' ? shCountAdd() : k === 'rcorr' ? shRcorr() : k === 'signPad' ? shSignPad() : k === 'signPrev' ? shSignPrev() : k === 'crop' ? shCrop() : k === 'backups' ? shBackups() : k === 'start' ? shStart() : k === 'upload' ? shUpload() : k === 'entry' ? shEntry() : k === 'return' ? shReturn() : k === 'editReq' ? shEditReq() : k === 'bulk' ? shBulk() : k === 'mark' ? shMark() : '';
   const sc = el.querySelector('.sheet') ? el.querySelector('.sheet').scrollTop : 0;
   el.innerHTML = '<div class="sheetbg" data-a="bgClose"><div class="sheet" role="dialog" aria-modal="true">' + body + '</div></div>';
   el.querySelector('.sheet').scrollTop = sc;
@@ -3490,6 +3491,62 @@ function rcvFind(code) { const k = normRcv(code), out = { k, pend: [], issued: [
   out.pend.sort((a, b) => String(a.date).localeCompare(String(b.date)) || String(a.req).localeCompare(String(b.req)));
   (S.entries || []).forEach(e => { if (normRcv(e.rcv) === k) out.issued.push(e); }); out.issued.sort((a, b) => String(b.at || '').localeCompare(String(a.at || '')));
   Object.keys(S.stores || {}).forEach(st => { if (normRcv(S.stores[st].rcv) === k) out.stores.push(st); }); return out; }
+function ipGet(k) { if (k === 'sheet') return (ui.sheet || {}).addCode || ''; if (k === 'form') return (ui.form || {}).addCode || ''; const m = k.match(/^rbr\|(\d+)\|(\d+)$/); if (m) { const r = ((ui.form.groups[+m[1]] || {}).rows || [])[+m[2]]; return r ? r.code || '' : ''; } return ''; }
+function ipSetV(k, c) { if (k === 'sheet') ui.sheet.addCode = c; else if (k === 'form') ui.form.addCode = c; else { const m = k.match(/^rbr\|(\d+)\|(\d+)$/); if (m) { const r = ((ui.form.groups[+m[1]] || {}).rows || [])[+m[2]]; if (r) r.code = c; } } }
+const ipId = k => 'ipl-' + k.replace(/\W/g, '_');
+function ipMatch(q, n) { const W = String(q || '').trim().toUpperCase().split(/\s+/).filter(Boolean); if (!W.length) return []; const A = stockFull(), out = [];
+  for (const k in A) { const nm = String(A[k].name || '').toUpperCase(); if (W.every(w => k.includes(w) || nm.includes(w))) out.push([k, A[k], (k === W.join('') ? 0 : nm.startsWith(W[0]) ? 1 : k.startsWith(W[0]) ? 2 : 3)]); }
+  return out.sort((a, b) => a[2] - b[2] || String(a[1].name).localeCompare(String(b[1].name))).slice(0, n || 8); }
+function ipList(k, q) { if (!String(q || '').trim()) return ''; const R = ipMatch(q); if (!R.length) return '<div class="sugg"><div class="sg"><span>No article matches “' + esc(q) + '”.</span></div></div>';
+  return '<div class="sugg">' + R.map(([c, v]) => '<button class="sg" data-a="ipSet" data-k="' + esc(k) + '" data-v="' + esc(c) + '"><b>' + esc(v.name) + '</b><span>' + esc(c) + ' · stock ' + num(v.qty) + ' ' + esc(v.uom || '') + '</span></button>').join('') + '</div>'; }
+function ipick(k, compact) { const c = String(ipGet(k) || '').toUpperCase(), A = c ? stockFull()[c] : null;
+  if (c && A) return '<div class="ipc' + (compact ? ' sm' : '') + '"><span><b>' + esc(A.name) + '</b><div class="note">' + esc(c) + ' · ' + esc(A.uom || '') + ' · stock ' + num(A.qty) + '</div></span><button class="lnk" data-a="ipClr" data-k="' + esc(k) + '">Change</button></div>';
+  const q = (ui.ipq || {})[k] != null ? ui.ipq[k] : c;
+  return '<div class="ipw"><input type="search" data-ipq="' + esc(k) + '" value="' + esc(q) + '" placeholder="Item name or code" autocomplete="off"><div id="' + ipId(k) + '">' + ipList(k, q) + '</div></div>'; }
+function raiIssues(code) { const out = []; (S.entries || []).forEach(e => (e.items || []).forEach((it, k) => { if (it.code !== code || !(Number(it.qty) > 0)) return;
+    const back = (S.returns || []).reduce((t, r) => t + (r.fromIssue && r.fromIssue.entryId === e.id ? r.items.filter(x => x.code === code).reduce((u, x) => u + (Number(x.qty) || 0), 0) : 0), 0);
+    out.push({ e, it, qty: Number(it.qty), back: Math.round(back * 1000) / 1000 }); }));
+  return out.sort((a, b) => String(b.e.at || b.e.date).localeCompare(String(a.e.at || a.e.date))); }
+function raiResults(q) { const R = ipMatch(q, 6); if (!String(q || '').trim()) return '<div class="note">Type the article name or code.</div>';
+  const withIss = R.map(([c, v]) => [c, v, raiIssues(c)]).filter(x => x[2].length); if (!withIss.length) return '<div class="card pad note">No issued entries found for “' + esc(q) + '”.</div>';
+  return withIss.map(([c, v, L]) => '<div class="note"><b>' + esc(v.name) + '</b> · ' + esc(c) + ' · issued ' + L.length + ' time' + (L.length === 1 ? '' : 's') + '</div><div class="card" style="overflow:hidden">' + L.slice(0, 25).map(x => { const left = Math.round((x.qty - x.back) * 1000) / 1000, req = x.it.req || ((S.lines.find(l => String(l.id) === String(x.it.lineId)) || {}).req || '');
+    return '<button class="stkrow" data-a="raiPick" data-v="' + x.e.id + '|' + esc(c) + '"' + (left > 0 ? '' : ' disabled') + '><span class="sn" style="flex:1"><b>' + (x.e.serial ? 'Serial ' + esc(x.e.serial) : 'Slip ' + esc(x.e.slip)) + ' · ' + num(x.qty) + ' ' + esc(v.uom || '') + '</b><span class="note">' + esc(fmtShort(x.e.date)) + (x.e.time ? ' · ' + esc(String(x.e.time).replace(':', '')) + ' Hrs' : '') + ' · ' + esc(x.e.store) + (req ? ' · Req ' + esc(req) : '') + ' · Slip ' + esc(x.e.slip) + ' · to ' + esc(rcvLabel(x.e.rcv)) + (x.e.rname ? ' ' + esc(x.e.rname) : '') + (x.back ? ' · <b>' + num(x.back) + ' already returned</b>' : '') + '</span></span>' + (left > 0 ? '<span class="sc gd">Select</span>' : '<span class="sc">Fully returned</span>') + '</button>'; }).join('') + '</div>').join(''); }
+function shRai() { const sh = ui.sheet;
+  if (!sh.pick) return '<div class="row"><h2>Return against an issue</h2><button class="btn sm ghost" data-a="closeSheet">Close</button></div><div class="note">Search the article that came back. You\'ll see every issue it went out in.</div>' +
+    '<div class="sbox"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input type="search" data-raiq="1" value="' + esc(sh.q || '') + '" placeholder="Item name or code" autocomplete="off"></div><div id="raiRes" class="col" style="gap:8px">' + raiResults(sh.q) + '</div>';
+  const e = (S.entries || []).find(x => String(x.id) === String(sh.pick.eid)), c = sh.pick.code; if (!e) return '';
+  const x = raiIssues(c).find(y => y.e.id === e.id) || { qty: 0, back: 0 }, left = Math.round((x.qty - x.back) * 1000) / 1000, u = itemUom(c), ser = e.serial || e.slip, req = (x.it && (x.it.req || ((S.lines.find(l => String(l.id) === String(x.it.lineId)) || {}).req))) || '';
+  const cler = 'Item Reversed against Serial No. ' + ser + ', as Clerical Mistake.', q = parseFloat(sh.qty), bad = !(q > 0) || q > left + 1e-9;
+  return '<div class="row"><h2>Return against an issue</h2><button class="btn sm ghost" data-a="raiBack">Back</button></div>' +
+    '<div class="card pad col" style="gap:4px"><b>' + esc(itemName(c)) + ' · ' + esc(c) + '</b><div class="note">Issued ' + num(x.qty) + ' ' + esc(u) + ' · ' + (e.serial ? 'Serial ' + esc(e.serial) : 'Slip ' + esc(e.slip)) + ' · ' + esc(fmtShort(e.date)) + ' · ' + esc(e.store) + '<br>Receiver ' + esc(rcvLabel(e.rcv)) + (e.rname ? ' ' + esc(e.rname) : '') + (req ? ' · Req ' + esc(req) : '') + (x.back ? '<br>Already returned ' + num(x.back) + ' ' + esc(u) : '') + '</div></div>' +
+    '<label class="f">Quantity to return (' + esc(u) + ')<input type="number" inputmode="decimal" data-raiqty="1" value="' + esc(sh.qty || '') + '" placeholder="Qty"></label><div class="note" id="raiQN" style="margin-top:-6px' + (sh.qty && bad ? ';color:#B4233F' : '') + '">Up to ' + num(left) + ' ' + esc(u) + ' can come back against this issue.</div>' +
+    '<b>Remark</b><button class="radio' + (sh.rem !== 'custom' ? ' on' : '') + '" data-a="raiRem" data-v="cler"><span class="rd"></span><span><b>Clerical mistake</b><div class="note">' + esc(cler) + '</div></span></button>' +
+    '<button class="radio' + (sh.rem === 'custom' ? ' on' : '') + '" data-a="raiRem" data-v="custom"><span class="rd"></span><span style="flex:1"><b>Custom remark</b>' + (sh.rem === 'custom' ? '' : '<div class="note">Type your own reason</div>') + '</span></button>' +
+    (sh.rem === 'custom' ? '<input type="text" data-raitxt="1" value="' + esc(sh.txt || '') + '" placeholder="Reason for the return">' : '') +
+    '<div class="grid2"><label class="f">Return date<input type="date" data-raidate="1" value="' + esc(sh.date || today()) + '"></label><label class="f">Return No<input type="text" class="mono" data-raino="1" value="' + esc(sh.no || nextReturnNo(sh.date || today())) + '" autocapitalize="characters"></label></div>' +
+    '<button class="btn ret full" data-a="raiSave" data-v="cuims">Save & return on CUIMS</button><button class="btn full" data-a="raiSave" data-v="save">Save return</button>'; }
+function ahRows(code) { const out = []; (S.counts || []).forEach(c => { if (!countLocked(c) || c.status === 'void') return; (c.items || []).forEach(i => { if (i.code !== code) return;
+    const d = diffOf(i, c), a = pendAdj(i, c), emp = c.mode === 'emp', who = emp ? (((EMP().sessions.find(k => String(k.id) === String(c.emp)) || { people: [] }).people[i.by || 0] || {}).name || 'Employee') : 'Own count';
+    out.push({ c, i, at: c.doneAt || c.startedAt || c.date, emp, who, d, res: d === null ? 'Not counted' : d === 0 ? 'Match' : d > 0 ? 'Excess' : 'Short', a }); }); });
+  return out.sort((x, y) => String(y.at).localeCompare(String(x.at))); }
+function shArtHist() { const sh = ui.sheet, F = sh.f = sh.f || { per: '30', type: 'all', res: 'all' }, A = sh.code ? stockFull()[sh.code] : null;
+  const chips = (k, L) => '<div class="fchips">' + L.map(([v, l]) => '<button class="fchip' + (F[k] === v ? ' on' : '') + '" data-a="ahF" data-k="' + k + '" data-v="' + v + '">' + l + '</button>').join('') + '</div>';
+  let h = '<div class="row"><h2>Article count history</h2><button class="btn sm ghost" data-a="closeSheet">Close</button></div>';
+  h += A ? '<div class="ipc"><span><b>' + esc(A.name) + '</b><div class="note">' + esc(sh.code) + ' · ' + esc(A.uom || '') + '</div></span><button class="lnk" data-a="ahClr">Change</button></div>' :
+    '<div class="ipw"><input type="search" data-ahq="1" value="' + esc(sh.q || '') + '" placeholder="Item name or code" autocomplete="off"><div id="' + ipId('ah') + '">' + ipList('ah', sh.q) + '</div></div>';
+  h += chips('per', [['7', '7 days'], ['30', '30 days'], ['month', 'This month'], ['all', 'All time'], ['custom', 'Custom']]);
+  if (F.per === 'custom') h += '<div class="grid2"><label class="f">From<input type="date" data-ahd="from" value="' + esc(F.from || '') + '"></label><label class="f">To<input type="date" data-ahd="to" value="' + esc(F.to || today()) + '"></label></div>';
+  h += chips('type', [['all', 'All'], ['own', 'Own count'], ['emp', 'Employee']]) + chips('res', [['all', 'Any result'], ['Match', 'Match'], ['Short', 'Short'], ['Excess', 'Excess']]);
+  if (!A) return h + '<div class="note">Pick an article to see every time it was counted.</div>';
+  const t = today(), from = F.per === '7' ? isoOf(new Date(Date.now() - 6 * 864e5)) : F.per === '30' ? isoOf(new Date(Date.now() - 29 * 864e5)) : F.per === 'month' ? t.slice(0, 8) + '01' : F.per === 'custom' ? (F.from || '') : '', to = F.per === 'custom' ? (F.to || t) : t;
+  const R = ahRows(sh.code).filter(r => { const d = isoOf(new Date(r.at)); return (!from || d >= from) && (!to || d <= to) && (F.type === 'all' || (F.type === 'emp') === r.emp) && (F.res === 'all' || r.res === F.res); });
+  const n = k => R.filter(r => r.res === k).length, u = esc(A.uom || '');
+  h += '<div class="card pad"><b>' + esc(A.name) + ' · ' + esc(sh.code) + '</b><div class="scrow" style="margin-top:6px">' + (n('Match') ? '<span class="sc ok">' + n('Match') + ' Match</span>' : '') + (n('Short') ? '<span class="sc no">' + n('Short') + ' Short</span>' : '') + (n('Excess') ? '<span class="sc gd">' + n('Excess') + ' Excess</span>' : '') + '<span class="sc">' + R.length + ' count' + (R.length === 1 ? '' : 's') + '</span></div></div>';
+  if (!R.length) return h + '<div class="card pad note">No counts of this article match these filters.</div>';
+  h += '<div class="card" style="overflow:hidden">' + R.slice(0, 200).map(r => { const i = r.i, bn = (i.variants || []).map(v => v.bno).filter(Boolean), cls = r.res === 'Match' ? 'ok' : r.res === 'Short' ? 'no' : r.res === 'Excess' ? 'gd' : '';
+    const det = ['System ' + num(i.system)].concat(r.a.s || r.a.p || r.a.g ? ['Expected ' + num(expOf(i, r.c))] : [], [i.physical === '' || i.physical == null ? 'Not counted' : 'Counted ' + num(i.physical)], r.a.s ? ['−' + num(r.a.s) + ' pending in system'] : [], r.a.p ? ['+' + num(r.a.p) + ' physically'] : [], r.a.g ? ['+' + num(r.a.g) + ' GRN'] : [], bn.length ? ['B# ' + bn.join(', ')] : [], i.remark && !/pending/.test(i.remark) ? ['Remark: ' + i.remark] : (i.rem ? ['Remark: ' + i.rem] : []));
+    return '<button class="hrow" data-a="ahOpen" data-v="' + r.c.id + '"><b>' + esc(fmtShort(isoOf(new Date(r.at)))) + ' · ' + esc(hrs(r.at)) + ' · ' + esc(r.who) + '</b><span class="sc ' + cls + '">' + r.res + (r.d ? ' ' + (r.d > 0 ? '+' : '') + num(r.d) : '') + '</span><span class="note">' + esc(det.join(' · ')) + '</span></button>'; }).join('') + '</div><div class="note" style="text-align:center">Tap a row to open that full count.</div>';
+  return h; }
 function shRcvFind() { const sh = ui.sheet, F = rcvFind(sh.q), nm = F.k ? rcvName(F.k) : '', sel = sh.sel = sh.sel || {};
   if (sh.step === 2) { const L = F.pend.filter(r => sel[r.req] !== false), to = normRcv(sh.to), tn = to ? rcvName(to) : '';
     let h = '<div class="row"><h2>Replace receiver</h2><button class="btn sm ghost" data-a="rcvBack">Back</button></div>';
@@ -4084,6 +4141,26 @@ document.addEventListener('click', async ev => {
       act.forEach(empDiscard); E.sessions = E.sessions.filter(x => x.status !== 'void'); E.round = { n: 1, start: new Date().toISOString(), counted: {}, missed: {} }; save(); render(); toast('Reset done. Round 1 started.'); break; }
     case 'empCancel': { const x = empCur(); if (!x) break; if (!(await uiConfirm('Cancel these sheets? Their articles go back into the round.', 'Cancel sheets', true))) break; x.status = 'void'; save(); ui.view = 'emp'; render(); window.scrollTo(0, 0); break; }
     case 'empTab': ui.empTab = +v; render(); window.scrollTo(0, 0); break;
+    case 'ipSet': { const k = t.dataset.k; if (k === 'ah') { ui.sheet.code = v; ui.sheet.q = ''; renderSheet(); break; } ipSetV(k, v); if (ui.ipq) delete ui.ipq[k]; renderSheet(); break; }
+    case 'ipClr': { const k = t.dataset.k; ipSetV(k, ''); ui.ipq = ui.ipq || {}; ui.ipq[k] = ''; renderSheet(); const i = document.querySelector('[data-ipq="' + k + '"]'); if (i) i.focus(); break; }
+    case 'raiOpen': allLoad(); ui.sheet = { kind: 'rai', q: '' }; renderSheet(); { const i = document.querySelector('[data-raiq]'); if (i) i.focus(); } break;
+    case 'raiPick': { const [eid, ...cc] = v.split('|'); ui.sheet.pick = { eid, code: cc.join('|') }; ui.sheet.qty = ''; ui.sheet.rem = 'cler'; ui.sheet.date = today(); ui.sheet.no = ''; renderSheet(); break; }
+    case 'raiBack': ui.sheet.pick = null; renderSheet(); break;
+    case 'raiRem': ui.sheet.rem = v; renderSheet(); if (v === 'custom') { const i = document.querySelector('[data-raitxt]'); if (i) i.focus(); } break;
+    case 'raiSave': { const sh = ui.sheet, e = (S.entries || []).find(x => String(x.id) === String(sh.pick.eid)), c = sh.pick.code; if (!e) break;
+      const x = raiIssues(c).find(y => y.e.id === e.id), left = x ? x.qty - x.back : 0, q = parseFloat(sh.qty);
+      if (!(q > 0)) { toast('Type the quantity to return.'); break; } if (q > left + 1e-9) { toast('Only ' + num(left) + ' ' + itemUom(c) + ' can come back against this issue.'); break; }
+      const ser = e.serial || e.slip, rem = sh.rem === 'custom' ? String(sh.txt || '').trim() : 'Item Reversed against Serial No. ' + ser + ', as Clerical Mistake.'; if (!rem) { toast('Type the custom remark.'); break; }
+      if (!validRcv(e.rcv)) { toast('This issue has no valid receiver code. Use + New return instead.'); break; }
+      const date = sh.date || today(), no = String(sh.no || nextReturnNo(date)).trim().toUpperCase();
+      if (S.returns.some(r => String(r.no).toUpperCase() === no)) { toast('Return No ' + no + ' is already used. Next free: ' + nextReturnNo(date) + '.'); break; }
+      const r = { id: nid(), no, against: '1111', store: e.store, by: e.rcv, byName: e.rname || rcvName(e.rcv), date: today(), recvDate: date, time: timeNow(), serial: '', remarks: rem, cuimsRemark: rem, enteredBy: { name: S.me.name || '', emp: S.me.emp || '' },
+        fromIssue: { entryId: e.id, serial: e.serial || '', slip: e.slip }, items: [{ code: c, name: itemName(c), uom: itemUom(c), qty: q, remark: '' }] };
+      S.returns.push(r); save(); ui.sheet = null; renderSheet(); render(); toast('Return ' + no + ' saved.'); if (v === 'cuims') startReturnJob(r); break; }
+    case 'ahOpenS': allLoad(); ui.sheet = { kind: 'artHist', q: '', code: '' }; renderSheet(); { const i = document.querySelector('[data-ahq]'); if (i) i.focus(); } break;
+    case 'ahClr': ui.sheet.code = ''; ui.sheet.q = ''; renderSheet(); { const i = document.querySelector('[data-ahq]'); if (i) i.focus(); } break;
+    case 'ahF': ui.sheet.f[t.dataset.k] = v; renderSheet(); break;
+    case 'ahOpen': ui.sheet = null; renderSheet(); ui.countId = v; ui.view = 'count'; render(); window.scrollTo(0, 0); break;
     case 'rcvOpen': ui.sheet = { kind: 'rcvFind', q: '', sel: {}, step: 1 }; renderSheet(); { const i = document.querySelector('[data-rcvq]'); if (i) i.focus(); } break;
     case 'rcvSel': { const sel = ui.sheet.sel; sel[v] = sel[v] === false; renderSheet(); break; }
     case 'rcvAll': { const F = rcvFind(ui.sheet.q), all = F.pend.every(r => ui.sheet.sel[r.req] !== false); F.pend.forEach(r => ui.sheet.sel[r.req] = !all); renderSheet(); break; }
@@ -4323,8 +4400,18 @@ document.addEventListener('input', ev => {
   if (el.dataset.bk) { ui.sheet[el.dataset.bk] = el.value; return; }
   if (el.dataset.cr) { const [w, k] = el.dataset.cr.split('|'); ui.cred = ui.cred || {}; ui.cred[w] = ui.cred[w] || {}; ui.cred[w][k] = el.value; return; }
   if (el.dataset.corr != null) { ui.form.rows[+el.dataset.corr].final = el.value; return; }
+  if (el.dataset.ipq) { const k = el.dataset.ipq; ui.ipq = ui.ipq || {}; ui.ipq[k] = el.value; const b = document.getElementById(ipId(k)); if (b) b.innerHTML = ipList(k, el.value); return; }
+  if (el.dataset.ahq) { ui.sheet.q = el.value; ui.sheet.code = ''; const b = document.getElementById(ipId('ah')); if (b) b.innerHTML = ipList('ah', el.value); return; }
+  if (el.dataset.raiq) { ui.sheet.q = el.value; const b = document.getElementById('raiRes'); if (b) b.innerHTML = raiResults(el.value); return; }
+  if (el.dataset.raiqty) { ui.sheet.qty = el.value; const n = document.getElementById('raiQN'), q = parseFloat(el.value); if (n) { const e = (S.entries || []).find(x => String(x.id) === String(ui.sheet.pick.eid)), x = raiIssues(ui.sheet.pick.code).find(y => e && y.e.id === e.id), left = x ? x.qty - x.back : 0; n.style.color = el.value && (!(q > 0) || q > left + 1e-9) ? '#B4233F' : ''; } return; }
+  if (el.dataset.raitxt) { ui.sheet.txt = el.value; return; }
+  if (el.dataset.raino) { ui.sheet.no = el.value; return; }
+  if (el.dataset.raidate) { ui.sheet.date = el.value; return; }
+  if (el.dataset.ahd) { ui.sheet.f[el.dataset.ahd] = el.value; renderSheet(); return; }
   if (el.dataset.rcvq) { ui.sheet.q = el.value; ui.sheet.sel = {}; ui.sheet.done = ''; const F = rcvFind(el.value), b = document.getElementById('rcvRes'); if (b) b.innerHTML = rcvResHtml(F, F.k ? rcvName(F.k) : '', ui.sheet.sel, ui.sheet); return; }
-  if (el.dataset.rcvto) { ui.sheet.to = el.value; const fk = focusKey(el); renderSheet(); refocus(fk); return; }
+  if (el.dataset.rcvto) { ui.sheet.to = el.value; const F = rcvFind(ui.sheet.q), to = normRcv(el.value), tn = to ? rcvName(to) : '', n = document.getElementById('rcvToN'), g = document.querySelector('[data-a="rcvGo"]');
+    if (n) n.innerHTML = el.value ? (to ? (to === F.k ? '<span style="color:#B4233F">Same as the current receiver.</span>' : esc(rcvLabel(to)) + (tn ? ' · <b>' + esc(tn) + '</b>' : ' · name not known yet')) : '<span style="color:#B4233F">GA = 6 digits, E code = up to 5 digits.</span>') : '';
+    if (g) { const L = F.pend.filter(r => ui.sheet.sel[r.req] !== false); g.disabled = !(L.length && to && to !== F.k); g.textContent = 'Replace ' + rcvLabel(F.k) + ' → ' + (to ? rcvLabel(to) : '…'); } return; }
   if (el.dataset.caq) { ui.caq = el.value; const c = curCount(), b = document.getElementById('cares'); if (b) b.innerHTML = caResults(new Set((c ? c.items : []).map(i => i.code)), new Set(S.countList || []), String(ui.caq || '').trim().toUpperCase().split(/\s+/).filter(Boolean)); return; }
   if (el.dataset.rcorr != null) { ui.form.rows[+el.dataset.rcorr].final = el.value; return; }
   if (el.dataset.rcadd) { ui.form[el.dataset.rcadd === 'code' ? 'addCode' : 'addQty'] = el.value; return; }
