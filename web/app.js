@@ -856,8 +856,8 @@ function vReg() {
   return h + '</main>';
 }
 function itemRowsHtml(items, noRemark) {
-  return items.map((it, i) => '<div class="card pad col" style="gap:6px"><div class="row"><b>Item ' + (i + 1) + (it.name ? ': ' + esc(it.name) : '') + '</b><button class="btn sm warn" data-a="rmItem" data-v="' + i + '">Remove</button></div>' +
-    '<div class="grid2"><label class="f">Item code<input type="text" data-it="' + i + '|code" value="' + esc(it.code) + '" autocapitalize="characters" class="mono"></label><label class="f">Qty' + (it.uom ? ' (' + esc(it.uom) + ')' : '') + '<input type="number" inputmode="decimal" data-it="' + i + '|qty" value="' + esc(it.qty) + '"></label></div>' +
+  return items.map((it, i) => '<div class="card pad col" style="gap:6px"><div class="row"><b>Item ' + (i + 1) + '</b><button class="btn sm warn" data-a="rmItem" data-v="' + i + '">Remove</button></div>' +
+    ipick('it|' + i, true) + '<label class="f">Qty' + (it.uom ? ' (' + esc(it.uom) + ')' : '') + '<input type="number" inputmode="decimal" data-it="' + i + '|qty" value="' + esc(it.qty) + '"></label>' +
     (noRemark ? '' : '<label class="f">Item remarks<input type="text" data-it="' + i + '|remark" value="' + esc(it.remark || '') + '" maxlength="100"></label>') + '</div>').join('');
 }
 function shEntry() {
@@ -1464,12 +1464,15 @@ function openCountCycle() {
   render(); window.scrollTo(0, 0);
 }
 function countPend(code, c) { c = c || curCount(); const inc = !!(c && c.inclHold); const L = S.lines.filter(l => l.code === code && l.status === 'waiting' && (inc || !S.hold[l.id])); return { L, qty: Math.round(L.reduce((n, l) => n + (Number(l.qty) || 0), 0) * 1000) / 1000 }; }
+function countRetPend(code) { const L = []; (S.returns || []).forEach(r => { if (r.serial) return; (r.items || []).forEach(i => { if (i.code === code && Number(i.qty) > 0) L.push({ r, qty: Number(i.qty) }); }); });
+  return { L, qty: Math.round(L.reduce((t, x) => t + x.qty, 0) * 1000) / 1000 }; }
 function countPendOpen(c) { return c.items.map((i, idx) => ({ i, idx, P: countPend(i.code, c) })).filter(x => x.P.L.length && !x.i.pendKeep); }
 function countRemark(i, live) {
   const sysQ = live ? ((i.pend && i.pend.sys === false) ? 0 : countPend(i.code).qty) : (Number(i.pendSys) || 0), u = i.uom || '', out = [];
   if (sysQ > 0) out.push(num(sysQ) + ' ' + u + ' pending in system');
   const pq = i.pend && i.pend.phys ? Number(i.pend.physQty) || 0 : 0; if (pq > 0) out.push(num(pq) + ' ' + u + ' pending physically');
   const gq = i.pend && i.pend.grn ? Number(i.pend.grnQty) || 0 : 0; if (gq > 0) out.push(num(gq) + ' ' + u + ' GRN pending');
+  const rq = live ? ((i.pend && i.pend.ret === false) ? 0 : countRetPend(i.code).qty) : (Number(i.pendRet) || 0); if (rq > 0) out.push(num(rq) + ' ' + u + ' return pending in system');
   if (String(i.rem || '').trim()) out.push(String(i.rem).trim());
   return out.join(' · ');
 }
@@ -1487,6 +1490,7 @@ function countRemBox(i, idx, open) {
     row(sysOn, '−', 'Pending in system', P.qty > 0 ? '<span class="adjv">' + num(P.qty) + ' ' + u + '</span>' : '<span class="adjv off">none</span>', 'crSys', !(P.qty > 0)) +
     row(!!pd.phys, '+', 'Pending physically', pd.phys ? q('crp', pd.physQty) : '', 'crPhys') +
     row(!!pd.grn, '+', 'GRN pending', pd.grn ? q('crg', pd.grnQty) : '', 'crGrn') +
+    (() => { const RP = countRetPend(i.code), on = RP.qty > 0 && pd.ret !== false; return row(on, '+', 'Return pending', RP.qty > 0 ? '<span class="adjv p">' + num(RP.qty) + ' ' + u + '</span>' : '<span class="adjv off">none</span>', 'crRet', !(RP.qty > 0)); })() +
     (P.L.length && i.pendKeep ? '<div class="adjnote">Kept in count · requests ' + P.L.slice(0, 3).map(l => esc(l.req)).join(', ') + '<button class="lnk" data-a="cpUndo" data-v="' + idx + '">Change</button></div>' : '') +
     '<input class="adjrem" type="text" data-crn="' + idx + '" value="' + esc(i.rem || '') + '" placeholder="Remark (optional)">' + '</div>';
   return h;
@@ -1520,12 +1524,12 @@ function countKey(k) {
 function countOpenFail() { openCountCycle(); }
 function countListSig() { return (S.countList || []).join('|') + '#' + (S.countPerDay || 0); }
 function pendAdj(i, c) { // pending in system = already gone from shelf (minus); pending physically = still on shelf (plus)
-  if (c && countLocked(c)) return i.adjV ? { s: Number(i.pendSys) || 0, p: Number(i.pendPhys) || 0, g: Number(i.pendGrn) || 0 } : { s: 0, p: 0, g: 0 };
-  return { s: (i.pend && i.pend.sys === false) ? 0 : countPend(i.code, c).qty, p: i.pend && i.pend.phys ? Number(i.pend.physQty) || 0 : 0, g: i.pend && i.pend.grn ? Number(i.pend.grnQty) || 0 : 0 }; }
-function expOf(i, c) { const a = pendAdj(i, c); return Math.round(((Number(i.system) || 0) - a.s + a.p + a.g) * 1000) / 1000; }
+  if (c && countLocked(c)) return i.adjV ? { s: Number(i.pendSys) || 0, p: Number(i.pendPhys) || 0, g: Number(i.pendGrn) || 0, r: Number(i.pendRet) || 0 } : { s: 0, p: 0, g: 0, r: 0 };
+  return { s: (i.pend && i.pend.sys === false) ? 0 : countPend(i.code, c).qty, p: i.pend && i.pend.phys ? Number(i.pend.physQty) || 0 : 0, g: i.pend && i.pend.grn ? Number(i.pend.grnQty) || 0 : 0, r: (i.pend && i.pend.ret === false) ? 0 : countRetPend(i.code).qty }; }
+function expOf(i, c) { const a = pendAdj(i, c); return Math.round(((Number(i.system) || 0) - a.s + a.p + a.g + (a.r || 0)) * 1000) / 1000; }
 function diffOf(i, c) { if (i.physical === '' || i.physical == null || isNaN(parseFloat(i.physical))) return null; return Math.round((parseFloat(i.physical) - expOf(i, c)) * 1000) / 1000; }
 function adjChips(i, c) { const a = pendAdj(i, c), u = esc(i.uom || ''), ch = [];
-  if (a.s) ch.push('<span class="ach m">−' + num(a.s) + ' system</span>'); if (a.p) ch.push('<span class="ach p">+' + num(a.p) + ' physical</span>'); if (a.g) ch.push('<span class="ach p">+' + num(a.g) + ' GRN</span>');
+  if (a.s) ch.push('<span class="ach m">−' + num(a.s) + ' system</span>'); if (a.p) ch.push('<span class="ach p">+' + num(a.p) + ' physical</span>'); if (a.g) ch.push('<span class="ach p">+' + num(a.g) + ' GRN</span>'); if (a.r) ch.push('<span class="ach p">+' + num(a.r) + ' return</span>');
   return ch.length ? ch.join('') + '<span class="adjx">= <b>' + num(expOf(i, c)) + ' ' + u + '</b> expected</span>' : ''; }
 function adjLine(i, c) { if (!countLocked(c)) return ''; const h = adjChips(i, c); return h ? '<div class="adjbar">' + h + '</div>' : ''; }
 function countSummary(c) { let m = 0, ex = 0, sh = 0, left = 0; c.items.forEach(i => { const d = diffOf(i, c); if (d === null) left++; else if (d === 0) m++; else if (d > 0) ex++; else sh++; }); return { m, ex, sh, left }; }
@@ -3491,8 +3495,8 @@ function rcvFind(code) { const k = normRcv(code), out = { k, pend: [], issued: [
   out.pend.sort((a, b) => String(a.date).localeCompare(String(b.date)) || String(a.req).localeCompare(String(b.req)));
   (S.entries || []).forEach(e => { if (normRcv(e.rcv) === k) out.issued.push(e); }); out.issued.sort((a, b) => String(b.at || '').localeCompare(String(a.at || '')));
   Object.keys(S.stores || {}).forEach(st => { if (normRcv(S.stores[st].rcv) === k) out.stores.push(st); }); return out; }
-function ipGet(k) { if (k === 'sheet') return (ui.sheet || {}).addCode || ''; if (k === 'form') return (ui.form || {}).addCode || ''; const m = k.match(/^rbr\|(\d+)\|(\d+)$/); if (m) { const r = ((ui.form.groups[+m[1]] || {}).rows || [])[+m[2]]; return r ? r.code || '' : ''; } return ''; }
-function ipSetV(k, c) { if (k === 'sheet') ui.sheet.addCode = c; else if (k === 'form') ui.form.addCode = c; else { const m = k.match(/^rbr\|(\d+)\|(\d+)$/); if (m) { const r = ((ui.form.groups[+m[1]] || {}).rows || [])[+m[2]]; if (r) r.code = c; } } }
+function ipGet(k) { if (/^it\|\d+$/.test(k)) { const it = ((ui.form || {}).items || [])[+k.slice(3)]; return it ? it.code || '' : ''; } if (k === 'sheet') return (ui.sheet || {}).addCode || ''; if (k === 'form') return (ui.form || {}).addCode || ''; const m = k.match(/^rbr\|(\d+)\|(\d+)$/); if (m) { const r = ((ui.form.groups[+m[1]] || {}).rows || [])[+m[2]]; return r ? r.code || '' : ''; } return ''; }
+function ipSetV(k, c) { if (/^it\|\d+$/.test(k)) { const it = ((ui.form || {}).items || [])[+k.slice(3)]; if (it) { it.code = c; if (c) fillItemMeta(it); else { it.name = ''; it.uom = ''; } } return; } if (k === 'sheet') ui.sheet.addCode = c; else if (k === 'form') ui.form.addCode = c; else { const m = k.match(/^rbr\|(\d+)\|(\d+)$/); if (m) { const r = ((ui.form.groups[+m[1]] || {}).rows || [])[+m[2]]; if (r) r.code = c; } } }
 const ipId = k => 'ipl-' + k.replace(/\W/g, '_');
 function ipMatch(q, n) { const W = String(q || '').trim().toUpperCase().split(/\s+/).filter(Boolean); if (!W.length) return []; const A = stockFull(), out = [];
   for (const k in A) { const nm = String(A[k].name || '').toUpperCase(); if (W.every(w => k.includes(w) || nm.includes(w))) out.push([k, A[k], (k === W.join('') ? 0 : nm.startsWith(W[0]) ? 1 : k.startsWith(W[0]) ? 2 : 3)]); }
@@ -3500,6 +3504,7 @@ function ipMatch(q, n) { const W = String(q || '').trim().toUpperCase().split(/\
 function ipList(k, q) { if (!String(q || '').trim()) return ''; const R = ipMatch(q); if (!R.length) return '<div class="sugg"><div class="sg"><span>No article matches “' + esc(q) + '”.</span></div></div>';
   return '<div class="sugg">' + R.map(([c, v]) => '<button class="sg" data-a="ipSet" data-k="' + esc(k) + '" data-v="' + esc(c) + '"><b>' + esc(v.name) + '</b><span>' + esc(c) + ' · stock ' + num(v.qty) + ' ' + esc(v.uom || '') + '</span></button>').join('') + '</div>'; }
 function ipick(k, compact) { const c = String(ipGet(k) || '').toUpperCase(), A = c ? stockFull()[c] : null;
+  if (c && !A && (ui.ipq || {})[k] == null) return '<div class="ipc' + (compact ? ' sm' : '') + '"><span><b class="mono">' + esc(c) + '</b><div class="note">Not in the stock list</div></span><button class="lnk" data-a="ipClr" data-k="' + esc(k) + '">Change</button></div>';
   if (c && A) return '<div class="ipc' + (compact ? ' sm' : '') + '"><span><b>' + esc(A.name) + '</b><div class="note">' + esc(c) + ' · ' + esc(A.uom || '') + ' · stock ' + num(A.qty) + '</div></span><button class="lnk" data-a="ipClr" data-k="' + esc(k) + '">Change</button></div>';
   const q = (ui.ipq || {})[k] != null ? ui.ipq[k] : c;
   return '<div class="ipw"><input type="search" data-ipq="' + esc(k) + '" value="' + esc(q) + '" placeholder="Item name or code" autocomplete="off"><div id="' + ipId(k) + '">' + ipList(k, q) + '</div></div>'; }
@@ -3544,7 +3549,7 @@ function shArtHist() { const sh = ui.sheet, F = sh.f = sh.f || { per: '30', type
   h += '<div class="card pad"><b>' + esc(A.name) + ' · ' + esc(sh.code) + '</b><div class="scrow" style="margin-top:6px">' + (n('Match') ? '<span class="sc ok">' + n('Match') + ' Match</span>' : '') + (n('Short') ? '<span class="sc no">' + n('Short') + ' Short</span>' : '') + (n('Excess') ? '<span class="sc gd">' + n('Excess') + ' Excess</span>' : '') + '<span class="sc">' + R.length + ' count' + (R.length === 1 ? '' : 's') + '</span></div></div>';
   if (!R.length) return h + '<div class="card pad note">No counts of this article match these filters.</div>';
   h += '<div class="card" style="overflow:hidden">' + R.slice(0, 200).map(r => { const i = r.i, bn = (i.variants || []).map(v => v.bno).filter(Boolean), cls = r.res === 'Match' ? 'ok' : r.res === 'Short' ? 'no' : r.res === 'Excess' ? 'gd' : '';
-    const det = ['System ' + num(i.system)].concat(r.a.s || r.a.p || r.a.g ? ['Expected ' + num(expOf(i, r.c))] : [], [i.physical === '' || i.physical == null ? 'Not counted' : 'Counted ' + num(i.physical)], r.a.s ? ['−' + num(r.a.s) + ' pending in system'] : [], r.a.p ? ['+' + num(r.a.p) + ' physically'] : [], r.a.g ? ['+' + num(r.a.g) + ' GRN'] : [], bn.length ? ['B# ' + bn.join(', ')] : [], i.remark && !/pending/.test(i.remark) ? ['Remark: ' + i.remark] : (i.rem ? ['Remark: ' + i.rem] : []));
+    const det = ['System ' + num(i.system)].concat(r.a.s || r.a.p || r.a.g || r.a.r ? ['Expected ' + num(expOf(i, r.c))] : [], [i.physical === '' || i.physical == null ? 'Not counted' : 'Counted ' + num(i.physical)], r.a.s ? ['−' + num(r.a.s) + ' pending in system'] : [], r.a.p ? ['+' + num(r.a.p) + ' physically'] : [], r.a.g ? ['+' + num(r.a.g) + ' GRN'] : [], r.a.r ? ['+' + num(r.a.r) + ' return'] : [], bn.length ? ['B# ' + bn.join(', ')] : [], i.remark && !/pending/.test(i.remark) ? ['Remark: ' + i.remark] : (i.rem ? ['Remark: ' + i.rem] : []));
     return '<button class="hrow" data-a="ahOpen" data-v="' + r.c.id + '"><b>' + esc(fmtShort(isoOf(new Date(r.at)))) + ' · ' + esc(hrs(r.at)) + ' · ' + esc(r.who) + '</b><span class="sc ' + cls + '">' + r.res + (r.d ? ' ' + (r.d > 0 ? '+' : '') + num(r.d) : '') + '</span><span class="note">' + esc(det.join(' · ')) + '</span></button>'; }).join('') + '</div><div class="note" style="text-align:center">Tap a row to open that full count.</div>';
   return h; }
 function shRcvFind() { const sh = ui.sheet, F = rcvFind(sh.q), nm = F.k ? rcvName(F.k) : '', sel = sh.sel = sh.sel || {};
@@ -4206,7 +4211,7 @@ document.addEventListener('click', async ev => {
     case 'taskDel': if (await uiConfirm('Delete this task? Its history stays.', 'Delete', true)) { S.customTasks = (S.customTasks || []).filter(x => x.id !== v); save(); render(); } break;
     case 'countDone': { const c = curCount(); if (!c || countLocked(c)) break; countLive(c); const sm = countSummary(c);
       if (!(await uiConfirm((sm.left ? sm.left + ' article' + (sm.left === 1 ? ' is' : 's are') + ' not counted yet. ' : '') + 'Save this count? System stock (' + (c.stockAt ? fmtDT(c.stockAt) : '–') + ') and counted values will be locked and cannot be changed.', 'Save & lock'))) break;
-      c.items.forEach(i => { i.system = Number(i.system) || 0; i.physical = i.physical === '' || i.physical == null ? '' : String(i.physical); i.pendSys = (i.pend && i.pend.sys === false) ? 0 : countPend(i.code, c).qty; i.pendPhys = i.pend && i.pend.phys ? Number(i.pend.physQty) || 0 : 0; i.pendGrn = i.pend && i.pend.grn ? Number(i.pend.grnQty) || 0 : 0; i.adjV = 1; i.remark = countRemark(i, false); });
+      c.items.forEach(i => { i.system = Number(i.system) || 0; i.physical = i.physical === '' || i.physical == null ? '' : String(i.physical); i.pendSys = (i.pend && i.pend.sys === false) ? 0 : countPend(i.code, c).qty; i.pendPhys = i.pend && i.pend.phys ? Number(i.pend.physQty) || 0 : 0; i.pendGrn = i.pend && i.pend.grn ? Number(i.pend.grnQty) || 0 : 0; i.pendRet = (i.pend && i.pend.ret === false) ? 0 : countRetPend(i.code).qty; i.adjV = 1; i.remark = countRemark(i, false); });
       c.status = 'done'; c.doneAt = new Date().toISOString(); c.savedBy = meTag(); S.taskLog = S.taskLog || {}; S.taskLog[c.date] = S.taskLog[c.date] || {}; S.taskLog[c.date].count = { status: 'done', at: c.doneAt, by: S.me.name || '' };
       if (c.mode === 'emp') { empLock(c); save(); render(); toast('Employee count saved and locked.'); ui.countExportId = c.id; openExport('empResult'); break; }
       save(); render(); toast('Count saved and locked.'); ui.countExportId = c.id; openExport('counts'); break; }
@@ -4219,8 +4224,8 @@ document.addEventListener('click', async ev => {
     case 'cpRemoveAll': { const c = curCount(); if (!c || countLocked(c)) break; const PO = countPendOpen(c); if (!PO.length) break; if (!(await uiConfirm('Remove ' + PO.length + ' pending article' + (PO.length === 1 ? '' : 's') + ' from this count?', 'Remove', true))) { ui.pendUndo = null; break; } const del = new Set(PO.map(x => x.i)); c.items = c.items.filter(i => !del.has(i)); save(); render(); break; }
     case 'crOpen': ui.remOpen = ui.remOpen || {}; ui.remOpen[v] = 1; render(); break;
     case 'adjTog': ui.adjOpen = ui.adjOpen || {}; ui.adjOpen[v] = !ui.adjOpen[v]; { const y = window.scrollY; render(); window.scrollTo(0, y); } break;
-    case 'crSys': case 'crPhys': case 'crGrn': { const c = curCount(); if (!c || countLocked(c)) break; const i = c.items[+v]; if (!i) break; i.pend = i.pend || {};
-      if (a === 'crSys') i.pend.sys = i.pend.sys === false ? true : false; else if (a === 'crPhys') i.pend.phys = !i.pend.phys; else i.pend.grn = !i.pend.grn; save(true); { const y = window.scrollY; render(); window.scrollTo(0, y); } break; }
+    case 'crSys': case 'crPhys': case 'crGrn': case 'crRet': { const c = curCount(); if (!c || countLocked(c)) break; const i = c.items[+v]; if (!i) break; i.pend = i.pend || {};
+      if (a === 'crSys') i.pend.sys = i.pend.sys === false ? true : false; else if (a === 'crPhys') i.pend.phys = !i.pend.phys; else if (a === 'crRet') i.pend.ret = i.pend.ret === false ? true : false; else i.pend.grn = !i.pend.grn; save(true); { const y = window.scrollY; render(); window.scrollTo(0, y); } break; }
     case 'countDraftSave': { const c = curCount(); if (!c || countLocked(c)) break; countLive(c); c.draftAt = new Date().toISOString(); save(); render(); toast('Draft saved.'); break; }
     case 'countClear': { const c = curCount(); if (!c || countLocked(c)) break;
       if (c.mode === 'emp') { if (!(await uiConfirm('Go back to entering results? This draft is removed, but the values typed from the sheets are kept so you can fix them and make the draft again.', 'Back to entry'))) { ui.pendUndo = null; break; } const x = EMP().sessions.find(k => String(k.id) === String(c.emp)); S.counts = S.counts.filter(k => k !== c); if (x) { x.status = 'entry'; delete x.countId; ui.empId = x.id; } save(); ui.view = 'empSess'; render(); window.scrollTo(0, 0); break; }
@@ -4354,8 +4359,8 @@ document.addEventListener('click', async ev => {
       const i = S.returns.findIndex(x => x.id === rec.id); if (i >= 0) S.returns[i] = rec; else S.returns.push(rec);
       save(); ui.sheet = null; renderSheet(); render(); if (a === 'saveReturnCuims') startReturnJob(rec); else toast('Return saved.'); break; }
     case 'delReturn': if (await uiConfirm('Delete this return?', 'Delete', true)) { S.returns = S.returns.filter(x => x.id !== ui.form.id); save(); ui.sheet = null; renderSheet(); render(); } break;
-    case 'rmItem': ui.form.items.splice(+v, 1); if (!ui.form.items.length) ui.form.items.push(blankItem()); renderSheet(); break;
-    case 'addItem': ui.form.items.push(blankItem()); renderSheet(); break;
+    case 'rmItem': ui.ipq = {}; ui.form.items.splice(+v, 1); if (!ui.form.items.length) ui.form.items.push(blankItem()); renderSheet(); break;
+    case 'addItem': ui.ipq = {}; ui.form.items.push(blankItem()); renderSheet(); break;
     case 'sType': ui.search.type = v; render(); break;
     case 'sOpen': ui.search.open = ui.search.open === v ? null : v; render(); break;
     case 'expSearch': openExport('search'); break;
