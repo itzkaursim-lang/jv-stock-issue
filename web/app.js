@@ -1924,75 +1924,119 @@ async function empResultPdf(p, D) {
 }
 /* ---------------- Zero-stock watch (order-only articles) ---------------- */
 function zwList() { S.zeroWatch = S.zeroWatch || []; return S.zeroWatch; }
+function zwRuleList() { S.zwRules = S.zwRules || []; return S.zwRules; }
+function zwHit(r, c, A) { const v = String(r.v || '').trim().toUpperCase(); if (!v) return false; const k = String(c).toUpperCase(), nm = String(((A || {})[c] || {}).name || '').toUpperCase(); return r.t === 'code' ? k === v : r.t === 'pre' ? k.startsWith(v) : nm.includes(v); }
+function zwRuleAll(r, A) { A = A || stockFull(); return Object.keys(A).filter(c => zwHit(r, c, A)); }
+let ZWC = null, ZWK = '';
+function zwRuleCodes() { const A = stockFull(), key = DATAVER + '|' + (allOn() ? 'A' + S.stockAllN : 'W') + '|' + JSON.stringify(zwRuleList());
+  if (ZWC && ZWK === key) return ZWC; const out = new Set(); zwRuleList().forEach(r => { const ex = new Set(r.ex || []); zwRuleAll(r, A).forEach(c => { if (!ex.has(c)) out.add(c); }); }); ZWC = out; ZWK = key; return out; }
+function zwRuleOf(c) { const i = zwRuleList().findIndex(r => zwHit(r, c, stockFull()) && !(r.ex || []).includes(c)); return i < 0 ? null : zwRuleList()[i]; }
+function zwW(c) { const m = zwList().find(w => w.code === c); if (m) return m; S.zwMeta = S.zwMeta || {}; return S.zwMeta[c] = S.zwMeta[c] || { code: c }; }
+function zwAll() { const M = zwList(), set = new Set(M.map(w => w.code)), out = M.map(w => ({ w, rule: null })); zwRuleCodes().forEach(c => { if (!set.has(c)) out.push({ w: (S.zwMeta || {})[c] || { code: c }, rule: zwRuleOf(c) }); }); return out; }
 let ZWI = null, ZWV = -1;
 function zwWaiting(code) {
-  if (!ZWI || ZWV !== DATAVER || ZWI._n !== S.lines.length) { ZWI = { _n: S.lines.length }; S.lines.forEach(l => { if (l.status === 'waiting' && !S.hold[l.id]) (ZWI[l.code] = ZWI[l.code] || []).push(l); }); ZWV = DATAVER; Object.keys(ZWI).forEach(k => { if (k !== '_n') ZWI[k].sort((a, b) => a.date.localeCompare(b.date)); }); }
-  return (ZWI[code] || []).slice();
+  if (!ZWI || ZWV !== DATAVER || ZWI._n !== S.lines.length || ZWI._h !== !!S.zwHold) { ZWI = { _n: S.lines.length, _h: !!S.zwHold }; S.lines.forEach(l => { if (l.status === 'waiting' && (S.zwHold || !S.hold[l.id])) (ZWI[l.code] = ZWI[l.code] || []).push(l); }); ZWV = DATAVER; }
+  return (ZWI[code] || []).filter(l => Array.isArray(l) || l.req).slice();
 }
-function zwRow(w) {
-  const st = S.stock[w.code], inRep = !!st, qty = inRep ? Math.round((Number(st.qty) || 0) * 1000) / 1000 : null;
-  const W = zwWaiting(w.code), need = Math.round(W.reduce((n, l) => n + (Number(l.qty) || 0), 0) * 1000) / 1000;
-  const after = qty == null ? null : Math.round((qty - need) * 1000) / 1000;
-  let k;
-  if (qty == null) k = 'missing';
-  else if (qty <= 0) k = qty < 0 ? 'neg' : 'ok';
-  else if (need > 0) k = after > 0 ? 'extra' : after < 0 ? 'short' : 'covered';
-  else k = 'extra';
-  const acked = w.ack && Number(w.ack.qty) === qty && (k === 'extra' || k === 'neg');
-  return { w, code: w.code, name: inRep ? st.name : (w.name || itemName(w.code)), uom: inRep ? st.uom : (w.uom || itemUom(w.code)), qty, need, after, W, k, acked, alert: (k === 'extra' || k === 'neg') && !acked };
+const r3 = x => Math.round(x * 1000) / 1000;
+function zwRow(w, rule) {
+  const st = S.stock[w.code] || (allOn() ? ALL[w.code] : null), qty = st ? r3(Number(st.qty) || 0) : (allOn() ? null : 0);
+  const W = zwWaiting(w.code), need = r3(W.reduce((n, l) => n + (Number(l.qty) || 0), 0)), pd = w.pend || {};
+  const s = pd.sys === false ? 0 : need, rt = pd.ret === false ? 0 : countRetPend(w.code).qty, p = pd.phys ? Number(pd.physQty) || 0 : 0, g = pd.grn ? Number(pd.grnQty) || 0 : 0;
+  const after = qty == null ? null : r3(qty - s + p + g + rt);
+  let k; if (qty == null) k = 'missing'; else if (after > 0) k = 'extra'; else if (after < 0) k = s > 0 ? 'short' : 'neg'; else k = (s || rt || p || g) ? 'covered' : 'ok';
+  const acked = !!w.ack && Number(w.ack.qty) === after && (k === 'extra' || k === 'neg');
+  return { w, rule, code: w.code, name: st ? st.name : (w.name || itemName(w.code)), uom: st ? st.uom : (w.uom || itemUom(w.code)), qty, need, s, rt, p, g, after, W, k, acked, alert: (k === 'extra' || k === 'neg') && !acked, cat: itemCat(w.code) };
 }
-function zwRows() { return zwList().map(zwRow); }
-const ZW_TAG = { ok: ['Zero · OK', 'c-ok'], extra: ['Above zero · check', 'c-no'], neg: ['Below zero · check', 'c-no'], covered: ['Covered by pending', 'c-gd'], short: ['Pending needs more', 'c-gd'], missing: ['Not in stock report', 'c-gy'] };
+function zwRows() { return zwAll().map(x => zwRow(x.w, x.rule)); }
+const ZW_TAG = { ok: ['Zero · OK', 'c-ok'], extra: ['Above zero · check', 'c-no'], neg: ['Below zero · check', 'c-no'], covered: ['Zero after pending', 'c-ok'], short: ['Pending needs more', 'c-gd'], missing: ['Not in stock report', 'c-gy'] };
 function zwHomeCard() {
-  if (!zwList().length) return '';
-  const R = zwRows(), al = R.filter(r => r.alert), cov = R.filter(r => r.k === 'covered' || r.k === 'short');
-  if (!al.length && !cov.length) return '';
-  const names = (al.length ? al : cov).slice(0, 3).map(r => r.name).join(', ') + ((al.length ? al : cov).length > 3 ? '…' : '');
-  return '<button class="alertcard' + (al.length ? '' : ' soft') + '" data-a="zwOpen"><span class="ai">' + ico('alert', 22) + '</span><span style="flex:1;min-width:0"><b>Zero-stock watch</b><span>' +
-    (al.length ? al.length + ' order-only article' + (al.length === 1 ? '' : 's') + ' not zero' : 'All clear after pending requests') + (al.length && cov.length ? ' · ' + cov.length + ' covered by pending' : !al.length ? ' · ' + cov.length + ' in stock for pending' : '') + '</span><span style="font-weight:600;opacity:.75;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block">' + esc(names) + '</span></span>' + ico('right', 18) + '</button>';
+  if (!zwList().length && !zwRuleList().length) return '';
+  const R = zwRows(), al = R.filter(r => r.alert);
+  if (!al.length) return '';
+  const names = al.slice(0, 3).map(r => r.name).join(', ') + (al.length > 3 ? '…' : '');
+  return '<button class="alertcard" data-a="zwOpen"><span class="ai">' + ico('alert', 22) + '</span><span style="flex:1;min-width:0"><b>Zero-stock watch</b><span>' + al.length + ' order-only article' + (al.length === 1 ? '' : 's') + ' above zero · ' + esc(names) + '</span></span>' + ico('right', 20) + '</button>';
 }
+function zwChips(r) { const u = esc(r.uom || ''), c = ['<span class="ach">' + num(r.qty == null ? 0 : r.qty) + ' system</span>'];
+  if (r.s) c.push('<span class="ach m">−' + num(r.s) + ' in system</span>'); if (r.p) c.push('<span class="ach p">+' + num(r.p) + ' physical</span>'); if (r.g) c.push('<span class="ach p">+' + num(r.g) + ' GRN</span>'); if (r.rt) c.push('<span class="ach p">+' + num(r.rt) + ' return</span>');
+  return '<div class="adjbar">' + c.join('') + '<span class="adjx">= <b>' + (r.after == null ? '–' : num(r.after) + ' ' + u) + '</b> on shelf</span></div>'; }
+function zwDetail(r) { const pd = r.w.pend || {}, u = esc(r.uom || ''), c = esc(r.code), RP = countRetPend(r.code);
+  const row = (on, sign, label, mid, act, dis) => '<div class="adjrow' + (on ? ' on' : '') + (dis ? ' dis' : '') + '"><span class="adjic ' + (sign === '−' ? 'm' : 'p') + '">' + sign + '</span><span class="adjt">' + label + '</span>' + (mid || '') + (dis ? '' : '<button class="sw' + (on ? ' on' : '') + '" data-a="' + act + '" data-v="' + c + '" aria-label="' + label + '"></button>') + '</div>';
+  const q = (k, val) => '<input class="adjin" type="number" inputmode="decimal" data-' + k + '="' + c + '" value="' + esc(val || '') + '" placeholder="Qty">';
+  let h = '<div class="zwdet">' + zwChips(r) + '<div class="adj">' +
+    row(r.need > 0 && pd.sys !== false, '−', 'Pending in system', r.need > 0 ? '<span class="adjv">' + num(r.need) + ' ' + u + '</span>' : '<span class="adjv off">none</span>', 'zwSys', !(r.need > 0)) +
+    row(!!pd.phys, '+', 'Pending physically', pd.phys ? q('zwp', pd.physQty) : '', 'zwPhys') + row(!!pd.grn, '+', 'GRN pending', pd.grn ? q('zwg', pd.grnQty) : '', 'zwGrn') +
+    row(RP.qty > 0 && pd.ret !== false, '+', 'Return pending', RP.qty > 0 ? '<span class="adjv p">' + num(RP.qty) + ' ' + u + '</span>' : '<span class="adjv off">none</span>', 'zwRet', !(RP.qty > 0)) +
+    ((r.W.length || RP.L.length) ? '<div class="adjnote" style="display:block">' + r.W.map(l => esc(l.req) + ' ' + esc(l.store) + ' (' + num(l.qty) + ')' + (S.hold[l.id] ? ' · held' : '')).concat(RP.L.map(x => 'Return ' + esc(x.r.no) + ' (' + num(x.qty) + ')')).join(' · ') + '</div>' : '') + '</div>';
+  h += '<div class="note">' + (r.k === 'missing' ? 'This item code is not in the stock report.' : r.alert || r.acked ? 'Should be <b>0</b> on the shelf. App says <b>' + num(r.after) + ' ' + u + '</b>' + (r.after > 0 ? ' is still there.' : '.') + ' Check the shelf.' : r.k === 'short' ? 'Pending requests need ' + num(-r.after) + ' ' + u + ' more than the stock.' : 'Zero on the shelf after pending. All good.') + ' ' + esc(stockAge()) + '</div>';
+  if (r.w.ack) h += '<div class="note">Checked by ' + esc(r.w.ack.by || 'you') + ' at ' + num(r.w.ack.qty) + ' · ' + esc(fmtDT(r.w.ack.at)) + '. Alerts again if the numbers change.</div>';
+  h += '<div class="note">' + (r.rule ? 'Watched by rule: ' + esc(EMP_RULE[r.rule.t] + ' “' + r.rule.v + '”') : 'Added by you') + (r.w.note ? ' · Note: ' + esc(r.w.note) : '') + '</div>';
+  h += '<div class="rqbtns" style="grid-template-columns:1fr 1fr 1fr">' + ((r.k === 'extra' || r.k === 'neg') ? '<button class="btn sm main" data-a="zwAck" data-v="' + c + '">' + (r.acked ? 'Undo checked' : 'I checked it') + '</button>' : '<span></span>') +
+    '<button class="btn sm" data-a="zwNote" data-v="' + c + '">Note</button><button class="btn sm danger-t" data-a="zwDel" data-v="' + c + '">Remove</button></div></div>';
+  return h; }
+function zwLine(r) { const open = ui.zw.open === r.code, T = r.acked ? ['Checked · ' + num(r.after), 'c-gy'] : ZW_TAG[r.k];
+  return '<div class="stkitem' + (open ? ' on' : '') + '"><button class="stkrow" data-a="zwOpenRow" data-v="' + esc(r.code) + '"><span class="sn"><b>' + esc(r.name) + '</b><span class="mono">' + esc(r.code) + (r.s || r.rt || r.p || r.g ? ' · ' + num(r.qty) + ' system' : '') + '</span></span><span class="sq"><b' + (r.alert ? ' style="color:#C0264A"' : '') + '>' + (r.after == null ? '–' : num(r.after)) + '</b><small>' + esc(r.uom || '') + '</small></span></button>' +
+    '<div class="scrow" style="padding:0 18px 12px">' + pill(T[0], T[1]) + (r.W.length ? '<span class="sc gd">' + r.W.length + ' request' + (r.W.length === 1 ? '' : 's') + '</span>' : '') + (r.rt ? '<span class="sc gd">return ' + num(r.rt) + '</span>' : '') + '</div>' + (open ? '<div style="padding:0 14px 14px">' + zwDetail(r) + '</div>' : '') + '</div>'; }
 function vZeroWatch() {
-  ui.zw = ui.zw || { f: 'all', q: '', open: null, sel: null };
-  const Z = ui.zw, R = zwRows();
-  const n = k => R.filter(r => k(r)).length;
-  let h = '<header class="top"><div><button class="btn sm ghost" data-a="back">‹ Back</button><h1 style="margin-top:10px">Zero-stock watch</h1><div class="sub">Order-only articles. They are not kept in the store, so their stock should be zero. Anything above zero needs a check.</div></div></header><main>';
-  h += stockCard();
-  h += '<div class="grid3"><div class="tile t-in"><b>' + R.length + '</b><span>Watching</span></div><div class="tile t-no"><b>' + n(r => r.alert) + '</b><span>Need a check</span></div><div class="tile t-ok"><b>' + n(r => r.k === 'ok') + '</b><span>Zero · OK</span></div></div>';
-  h += '<div class="grid3"><div class="tile t-pt"><b>' + n(r => r.W.length) + '</b><span>With pending</span></div><div class="tile t-pt"><b>' + n(r => r.k === 'covered') + '</b><span>Zero after issue</span></div><div class="tile"><b>' + n(r => r.acked || r.k === 'missing') + '</b><span>Checked / not found</span></div></div>';
-  h += '<div class="grid2"><button class="btn main" data-a="zwAdd">+ Add articles</button><button class="btn" data-a="zwExport"' + (R.length ? '' : ' disabled') + '>Download</button></div>';
-  if (!R.length) return h + '<div class="card pad note">No articles yet. Tap <b>Add articles</b> and pick them from your stock report by name or item code.</div></main>';
-  h += '<div class="seg">' + [['all', 'All'], ['alert', 'Check'], ['ok', 'Zero'], ['pend', 'Pending']].map(([k, l]) => '<button data-a="zwF" data-v="' + k + '" class="' + (Z.f === k ? 'on' : '') + '">' + l + '</button>').join('') + '</div>';
-  h += '<div class="sbox"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input type="search" data-zw="q" value="' + esc(Z.q) + '" placeholder="Search watched articles" autocomplete="off"></div>';
-  h += '<div class="row" style="justify-content:space-between"><span class="note">' + (Z.sel ? Z.sel.length + ' selected' : 'Tap an article for details') + '</span>' + (Z.sel ? '<span class="row" style="gap:8px"><button class="btn sm danger-t" data-a="zwBDel"' + (Z.sel.length ? '' : ' disabled') + '>Remove</button><button class="btn sm ghost" data-a="zwSel">Done</button></span>' : '<button class="btn sm ghost" data-a="zwSel">Select</button>') + '</div>';
-  h += '<div id="zwres">' + zwResults() + '</div>';
+  ui.zw = ui.zw || { f: 'all', q: '', open: null };
+  const Z = ui.zw, R = zwRows(), n = k => R.filter(k).length;
+  const cnt = { alert: n(r => r.alert), pend: n(r => r.W.length || r.rt || r.p || r.g), zero: n(r => r.k === 'ok' || r.k === 'covered'), all: R.length };
+  let h = '<header class="top"><div><button class="btn sm ghost" data-a="back">‹ Back</button><h1 style="margin-top:10px">Zero-stock watch</h1><div class="sub">' + R.length + ' order-only article' + (R.length === 1 ? '' : 's') + ' · ' + esc(stockAge()) + '</div></div></header><main>';
+  if (!R.length) h += '<div class="card pad note">Nothing watched yet. Open <b>Manage list</b> below to add rules (for example: code starts with FZ-) or single articles.</div>';
+  const AL = R.filter(r => r.alert).sort((a, b) => Math.abs(b.after) - Math.abs(a.after));
+  if (AL.length) { h += '<div class="zhero"><div class="zh"><span class="ai">' + ico('alert', 20) + '</span><span><b style="font-size:17px">' + AL.length + ' ' + (AL.some(r => r.after > 0) ? 'above' : 'below') + ' zero · check now</b><div class="note" style="color:#8E1F36">After pending requests, returns, GRN and physical pending</div></span></div>' +
+    AL.slice(0, 8).map(r => '<div class="zc"><button class="zrow" data-a="zwHero" data-v="' + esc(r.code) + '"><span><b>' + esc(r.name) + '</b><div class="note">' + esc(r.code) + ' · ' + esc((ARTS_CATS.find(x => x[0] === r.cat) || [0, ''])[1]) + '</div></span><span class="zq">' + num(r.after) + ' ' + esc(r.uom || '') + '</span></button>' +
+      (Z.hero === r.code ? zwDetail(r) : zwChips(r) + '<div class="adjbar" style="margin-top:0"><span class="adjbtns" style="margin-left:0"><button class="lnk" data-a="zwAck" data-v="' + esc(r.code) + '">I checked it</button><button class="lnk" data-a="zwHero" data-v="' + esc(r.code) + '">Adjust / details</button></span></div>') + '</div>').join('') +
+    (AL.length > 8 ? '<button class="lnk" data-a="zwF" data-v="alert" style="align-self:center">+' + (AL.length - 8) + ' more in the Check tab</button>' : '') + '</div>'; }
+  h += '<div class="seg">' + [['alert', 'Check'], ['pend', 'Pending'], ['zero', 'Zero'], ['all', 'All']].map(([k, l]) => '<button data-a="zwF" data-v="' + k + '" class="' + (Z.f === k ? 'on' : '') + '">' + l + ' · ' + cnt[k] + '</button>').join('') + '</div>';
+  h += '<div class="sbox"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input type="search" data-zw="q" value="' + esc(Z.q) + '" placeholder="Search article"></div>';
+  h += '<label class="chk catTog"><input type="checkbox" data-a="zwCatOn"' + (S.zwCat !== false ? ' checked' : '') + '> Show in sections</label>';
+  h += '<div id="zwres" class="col" style="gap:12px">' + zwResults() + '</div>';
+  const nr = zwRuleList().length, man = !!Z.man || !R.length;
+  h += '<button class="mbar" data-a="zwMan">Manage list · rules, add, download <span>' + ico(man ? 'up' : 'down', 18) + '</span></button>';
+  if (man) h += '<div class="card pad col" style="gap:10px"><button class="btn full" data-a="zwRulesOpen">Rules · ' + nr + (nr ? ' (' + zwRuleList().slice(0, 4).map(r => esc(r.v)).join(', ') + (nr > 4 ? '…' : '') + ')' : '') + '</button>' +
+    '<button class="btn full" data-a="zwAdd">+ Add one article</button><button class="btn full" data-a="zwExport"' + (R.length ? '' : ' disabled') + '>Download list (PDF or Excel)</button>' +
+    '<label class="chk"><input type="checkbox" data-a="zwHold"' + (S.zwHold ? ' checked' : '') + '> Include held requests in pending</label></div>';
   return h + '</main>';
 }
 function zwResults() {
-  const Z = ui.zw, q = String(Z.q || '').trim().toUpperCase(), words = q.split(/\s+/).filter(Boolean);
+  const Z = ui.zw, words = String(Z.q || '').trim().toUpperCase().split(/\s+/).filter(Boolean);
   const rank = { extra: 0, neg: 1, short: 2, covered: 3, missing: 4, ok: 5 };
   let R = zwRows();
   if (words.length) R = R.filter(r => words.every(w => r.code.toUpperCase().includes(w) || String(r.name).toUpperCase().includes(w)));
-  if (Z.f === 'alert') R = R.filter(r => r.alert); else if (Z.f === 'ok') R = R.filter(r => r.k === 'ok'); else if (Z.f === 'pend') R = R.filter(r => r.W.length);
+  if (Z.f === 'alert') R = R.filter(r => r.alert); else if (Z.f === 'zero') R = R.filter(r => r.k === 'ok' || r.k === 'covered'); else if (Z.f === 'pend') R = R.filter(r => r.W.length || r.rt || r.p || r.g);
   R.sort((a, b) => (a.alert ? 0 : 1) - (b.alert ? 0 : 1) || rank[a.k] - rank[b.k] || String(a.name).localeCompare(String(b.name)));
   if (!R.length) return '<div class="card pad note">Nothing here.</div>';
-  return '<div class="card" style="overflow:hidden">' + R.map(r => {
-    const open = Z.open === r.code, sel = Z.sel && Z.sel.includes(r.code), T = ZW_TAG[r.k];
-    let x = '<div class="stkitem' + (open ? ' on' : '') + '"><button class="stkrow" data-a="' + (Z.sel ? 'zwPick' : 'zwOpenRow') + '" data-v="' + esc(r.code) + '">' + (Z.sel ? '<span class="zwck' + (sel ? ' on' : '') + '">' + (sel ? '✓' : '') + '</span>' : '') +
-      '<span class="sn"><b>' + esc(r.name) + '</b><span class="mono">' + esc(r.code) + '</span></span><span class="sq"><b' + (r.alert ? ' style="color:#C0264A"' : '') + '>' + (r.qty == null ? '–' : num(r.qty)) + '</b><small>' + esc(r.uom || '') + '</small></span></button>';
-    x += '<div class="scrow" style="padding:0 18px 12px">' + pill(r.acked ? 'Checked · ' + num(r.qty) : T[0], r.acked ? 'c-gy' : T[1]) +
-      (r.W.length ? '<span class="sc gd">pending ' + num(r.need) + ' · ' + r.W.length + ' request' + (r.W.length === 1 ? '' : 's') + '</span><span class="sc ' + (r.after === 0 ? 'ok' : 'no') + '">after issue ' + (r.after == null ? '–' : num(r.after)) + '</span>' : '') +
-      (r.w.note ? '<span class="sc">' + esc(r.w.note) + '</span>' : '') + '</div>';
-    if (open && !Z.sel) {
-      x += '<div class="leftbox"><div class="zwnums"><div><span>Real stock now</span><b>' + (r.qty == null ? '–' : num(r.qty)) + ' <small>' + esc(r.uom || '') + '</small></b></div><div><span>Pending requests</span><b>' + num(r.need) + '</b></div><div><span>After all issued</span><b' + (r.after != null && r.after !== 0 ? ' style="color:#C0264A"' : '') + '>' + (r.after == null ? '–' : num(r.after)) + '</b></div></div>' +
-        '<div class="note" style="margin:6px 0 8px">' + esc(stockAge()) + (r.k === 'missing' ? '. This item code is not in the stock report.' : r.k === 'covered' ? '. Stock is there only for pending requests. It will be zero once they are issued.' : r.k === 'short' ? '. Pending requests need ' + num(-r.after) + ' more than the stock.' : r.k === 'extra' ? '. ' + num(r.W.length ? r.after : r.qty) + ' extra that no request needs.' : '') + '</div>' +
-        '<div class="lefthead">Pending for it · ' + r.W.length + '</div>' + (r.W.length ? r.W.map(l => '<div class="leftrow"><span><b><span class="reqno sm" data-req="' + esc(l.req) + '">' + esc(l.req) + '</span> ' + esc(l.store) + '</b><span>' + fmtShort(l.date) + (l.date > today() ? ' · scheduled' : '') + '</span></span><b class="qty">' + num(l.qty) + '</b></div>').join('') : '<div class="note">No pending request.</div>') +
-        (r.w.ack ? '<div class="note" style="margin-top:8px">Checked by ' + esc(r.w.ack.by || 'you') + ' at ' + num(r.w.ack.qty) + ' · ' + esc(fmtDT(r.w.ack.at)) + '. Alerts again if the stock changes.</div>' : '') +
-        '<div class="rqbtns" style="margin-top:10px;grid-template-columns:1fr 1fr 1fr">' + ((r.k === 'extra' || r.k === 'neg') ? '<button class="btn sm main" data-a="zwAck" data-v="' + esc(r.code) + '">' + (r.acked ? 'Undo checked' : 'I checked it') + '</button>' : '<button class="btn sm" data-a="stockOpenCode" data-v="' + esc(r.code) + '">Live stock</button>') +
-        '<button class="btn sm" data-a="zwNote" data-v="' + esc(r.code) + '">Note</button><button class="btn sm danger-t" data-a="zwDel" data-v="' + esc(r.code) + '">Remove</button></div></div>';
-    }
-    return x + '</div>';
-  }).join('') + '</div>';
+  if (S.zwCat === false) return '<div class="card" style="overflow:hidden">' + R.map(zwLine).join('') + '</div>';
+  const C = {}; R.forEach(r => (C[r.cat] = C[r.cat] || []).push(r)); let h = '';
+  ARTS_CATS.forEach(([k, label, col]) => { const L = C[k]; if (!L || !L.length) return; const nA = L.filter(r => r.alert).length, nP = L.filter(r => r.W.length || r.rt).length, nZ = L.filter(r => r.k === 'ok' || r.k === 'covered').length;
+    const o = (ui.zwCatOpen || {})[k], op = o != null ? o : (nA > 0 || words.length > 0 || Z.f === 'alert' || Z.f === 'pend');
+    h += '<div class="card catcard" style="overflow:hidden;box-shadow:inset 5px 0 0 ' + col + '"><div class="cath"><button class="catm" data-a="zwCatTog" data-v="' + k + '" data-o="' + (op ? 1 : 0) + '"><span class="cdot2" style="background:' + col + '"></span><span class="catn"><b>' + esc(label) + '</b><span>' + L.length + ' article' + (L.length === 1 ? '' : 's') +
+      (nA ? ' · <b style="color:#C0264A">' + nA + ' check</b>' : nZ === L.length ? ' · all zero' : '') + (nP ? ' · ' + nP + ' with pending' : '') + '</span></span>' + ico(op ? 'up' : 'down', 20) + '</button></div>' + (op ? L.map(zwLine).join('') : '') + '</div>'; });
+  return h;
 }
+function vZwRules() {
+  const F = ui.zr = ui.zr || { t: 'pre', v: '' }, A = stockFull();
+  let h = '<header class="top"><div><button class="btn sm ghost" data-a="zwOpen">‹ Back</button><h1 style="margin-top:10px">Zero-watch rules</h1><div class="sub">Every article in your full stock list that matches a rule is watched, even if its stock is zero today. New articles that match join by themselves.</div></div></header><main>';
+  h += '<div class="grid2"><div class="tile t-pt"><b>' + zwRuleList().length + '</b><span>Rules</span></div><div class="tile t-in"><b>' + zwRuleCodes().size + '</b><span>Articles by rules</span></div></div>';
+  if (!ALL && ALL_OK && ALL_P) h += '<div class="note">Loading your full stock list…</div>';
+  h += '<div class="card pad col" style="gap:10px"><b>Add a rule</b><div class="seg">' + Object.entries(EMP_RULE).map(([k, l]) => '<button data-a="zrT" data-v="' + k + '" class="' + (F.t === k ? 'on' : '') + '">' + l + '</button>').join('') + '</div>' +
+    '<label class="f">' + EMP_RULE[F.t] + '<input type="text" data-zr="v" value="' + esc(F.v) + '" autocomplete="off" autocapitalize="characters"></label><div id="zrprev">' + zrPreview() + '</div></div>';
+  h += '<div class="shead"><div><h2>Saved rules</h2><span>Tap a rule to see all its articles</span></div></div>';
+  if (!zwRuleList().length) h += '<div class="card pad note">No rules yet.</div>';
+  zwRuleList().forEach((r, i) => { const all = zwRuleAll(r, A), exS = new Set(r.ex || []), L = all.filter(c => !exS.has(c)), ex = all.filter(c => exS.has(c)), op = ui.zrOpen === i;
+    h += '<div class="card" style="overflow:hidden"><button class="stkrow" data-a="zrOpen" data-v="' + i + '"><span class="sn"><b>' + EMP_RULE[r.t] + ' "' + esc(r.v) + '"</b><span class="mono">' + L.length + ' article' + (L.length === 1 ? '' : 's') + (ex.length ? ' · ' + ex.length + ' removed' : '') + '</span></span>' + ico(op ? 'up' : 'down', 20) + '</button>';
+    if (op) { h += L.slice(0, 300).map(c => '<div class="stkrow"><span class="sn"><b>' + esc(A[c].name) + '</b><span class="mono">' + esc(c) + ' · stock ' + num(A[c].qty) + ' ' + esc(A[c].uom || '') + '</span></span><button class="btn sm danger-t" data-a="zrItemDel" data-v="' + i + '|' + esc(c) + '">Remove</button></div>').join('') + (L.length > 300 ? '<div class="note pad">+' + (L.length - 300) + ' more</div>' : '');
+      if (ex.length) h += '<div class="note" style="padding:10px 16px 4px;font-weight:700">Removed from this rule · ' + ex.length + '</div>' + ex.map(c => '<div class="stkrow"><span class="sn"><b>' + esc(A[c].name) + '</b><span class="mono">' + esc(c) + '</span></span><button class="btn sm" data-a="zrItemBack" data-v="' + i + '|' + esc(c) + '">Add back</button></div>').join('');
+      h += '<div class="pad"><button class="btn danger-t full" data-a="zrDel" data-v="' + i + '">Remove whole rule</button></div>'; }
+    h += '</div>'; });
+  return h + '</main>';
+}
+function zrPreview() { const F = ui.zr || {}, v = String(F.v || '').trim(); if (!v) return '<div class="note">Type to see which articles match.</div>';
+  const A = stockFull(), L = zwRuleAll({ t: F.t, v }, A), ns = L.filter(c => Number(A[c].qty) !== 0).length, dup = zwRuleList().some(r => r.t === F.t && String(r.v).toUpperCase() === v.toUpperCase());
+  if (!L.length) return '<div class="note">No article matches.</div>';
+  return '<div class="note"><b>' + L.length + ' article' + (L.length === 1 ? '' : 's') + ' match</b> · ' + ns + ' ha' + (ns === 1 ? 's' : 've') + ' stock now</div><div class="card" style="overflow:hidden">' + L.slice(0, 8).map(c => '<div class="stkrow"><span class="sn"><b>' + esc(A[c].name) + '</b><span class="mono">' + esc(c) + '</span></span><span class="sq"><b>' + num(A[c].qty) + '</b><small>' + esc(A[c].uom || '') + '</small></span></div>').join('') + (L.length > 8 ? '<div class="note pad">+' + (L.length - 8) + ' more</div>' : '') + '</div>' +
+    '<button class="btn main full" data-a="zrSave"' + (dup ? ' disabled' : '') + '>' + (dup ? 'This rule is already saved' : 'Save rule · watch ' + L.length + ' article' + (L.length === 1 ? '' : 's')) + '</button>'; }
 function shZwAdd() {
   const Z = ui.sheet, q = String(Z.q || '').trim().toUpperCase(), words = q.split(/\s+/).filter(Boolean), have = new Set(zwList().map(w => w.code));
   let h = '<div class="row"><h2>Add articles</h2><button class="btn sm ghost" data-a="closeSheet">Close</button></div>';
@@ -2819,7 +2863,7 @@ window.jvBack = () => {
 function render() {
   const app = document.getElementById('app');
   const y = window.scrollY;
-  app.innerHTML = appBar() + (S.testMode ? '<div class="testbar"><span><b>TEST MODE</b> · your real data is safe and hidden. Cloud backup is paused. Entries submitted on CUIMS are still real.</span><button class="btn sm" data-a="testToggle">Exit</button></div>' : '') + (ui.view === 'linkReview' ? vLinkReview() : ui.view === 'vreport' ? vReport() : ui.view === 'vreports' ? vReportList() : ui.view === 'countList' ? vCountList() : ui.view === 'manage' ? vManage() : ui.view === 'stock' ? vStock() : ui.view === 'cons' ? vCons() : ui.view === 'arts' ? vArts() : ui.view === 'check' ? vCheck() : ui.view === 'done' ? vDone() : ui.view === 'expiry' ? vExpiry() : ui.view === 'zwatch' ? vZeroWatch() : ui.view === 'countStart' ? vCountStart() : ui.view === 'emp' ? vEmp() : ui.view === 'empStaff' ? vEmpStaff() : ui.view === 'empIgnore' ? vEmpIgnore() : ui.view === 'empSess' ? vEmpSess() : ui.view === 'empLog' ? vEmpLog() : ui.view === 'count' ? vCount() : ui.view === 'countLog' ? vCountLog() : ui.view === 'taskLog' ? vTaskLog() : ui.view === 'req' ? vReq() : ({ home: vHome, pend: vPend, reg: vReg, find: vFind, set: vSet })[ui.tab]());
+  app.innerHTML = appBar() + (S.testMode ? '<div class="testbar"><span><b>TEST MODE</b> · your real data is safe and hidden. Cloud backup is paused. Entries submitted on CUIMS are still real.</span><button class="btn sm" data-a="testToggle">Exit</button></div>' : '') + (ui.view === 'linkReview' ? vLinkReview() : ui.view === 'vreport' ? vReport() : ui.view === 'vreports' ? vReportList() : ui.view === 'countList' ? vCountList() : ui.view === 'manage' ? vManage() : ui.view === 'stock' ? vStock() : ui.view === 'cons' ? vCons() : ui.view === 'arts' ? vArts() : ui.view === 'check' ? vCheck() : ui.view === 'done' ? vDone() : ui.view === 'expiry' ? vExpiry() : ui.view === 'zwatch' ? vZeroWatch() : ui.view === 'zwRules' ? vZwRules() : ui.view === 'countStart' ? vCountStart() : ui.view === 'emp' ? vEmp() : ui.view === 'empStaff' ? vEmpStaff() : ui.view === 'empIgnore' ? vEmpIgnore() : ui.view === 'empSess' ? vEmpSess() : ui.view === 'empLog' ? vEmpLog() : ui.view === 'count' ? vCount() : ui.view === 'countLog' ? vCountLog() : ui.view === 'taskLog' ? vTaskLog() : ui.view === 'req' ? vReq() : ({ home: vHome, pend: vPend, reg: vReg, find: vFind, set: vSet })[ui.tab]());
   document.querySelector('#tabs .in').innerHTML = TABS.map(([k, l]) => '<button data-a="tab" data-v="' + k + '" class="' + (ui.tab === k && !ui.view ? 'on' : '') + '" aria-label="' + l + '"><span class="nic">' + ICON[k] + '</span><span class="nl">' + l + '</span></button>').join('');
   renderDrawer();
   paintSync();
@@ -3421,7 +3465,7 @@ function renumberReq(from, to) {
   if (ui.lastReq === from) ui.lastReq = to;
   return true;
 }
-const UNDO_KEYS = ['emp', 'stores', 'counts', 'zeroWatch', 'lines', 'entries', 'returns', 'hold', 'corrections', 'audit', 'manReqs', 'paper', 'verifyReports'];
+const UNDO_KEYS = ['emp', 'stores', 'counts', 'zeroWatch', 'zwRules', 'zwMeta', 'lines', 'entries', 'returns', 'hold', 'corrections', 'audit', 'manReqs', 'paper', 'verifyReports'];
 const UNDOABLE = { rcvRepl: 'Receiver replaced', empDiscard: 'Cycle discarded', empFresh: 'Reset done', empDelP: 'Employee removed', eigDel: 'Rule removed', eigItemDel: 'Removed from rule', empPhotoDel: 'Photo removed', countDelOld: 'Old count deleted', cpRemove: 'Removed from count', cpRemoveAll: 'Removed from count', countClear: 'Count cycle cleared', zwDel: 'Removed from watch', zwBDel: 'Removed from watch', zwAddSave: 'Added to watch', artQty: 'Quantity changed', artHold: 'Hold changed', artDel: 'Article removed', artsBHold: 'Articles put on hold', artsBRel: 'Articles released', artsBDel: 'Articles removed', dropReq: 'Request removed', dropStore: 'Store pending removed',
   renumReq: 'Request renumbered', dcRenum: 'Request renumbered', impRenum: 'Request renumbered', impDrop: "App's request removed", corrSave: 'Correction saved', markSave: 'Slip added', dcMerge: 'Items merged', dcKeepFirst: 'Duplicate removed', dcDate: 'Date changed', dcBad: 'Incomplete removed',
   bulkSave: 'Requests edited', lkSave: 'CUIMS serials saved', vfFix: 'Fixed in app', dcRetFmt: 'Returns renumbered', dcRetFix: 'Return renumbered', clAdd: 'Count list changed', clDel: 'Count list changed', retBatchSave: 'Returns saved', stkEdit: 'Stock changed', stkRen: 'Item renamed', stkDel: 'Item deleted', stkAdd: 'Item added', mgDone: 'Requests completed', mgPend: 'Pending cleared', mgDel: 'Deleted', mgDelSlipPend: 'Slips deleted, articles pending again', delEntry: 'Entry deleted', delReturn: 'Return deleted', rsClose: 'Article closed', rsOpen: 'Article made pending', rsAll: 'Request completed', rsAdd: 'Article added', saveReq: 'Request edited', saveEntry: 'Entry saved', uploadOk: 'Import done', btSave: 'Batch saved', nrSave: 'Request added', hold: 'Hold changed' };
@@ -3712,7 +3756,7 @@ document.addEventListener('click', async ev => {
   if (a === 'lockTap') { if (ui.locked) askUnlock(); else { ui.locked = true; render(); renderSheet(); } return; }
   if (ui.locked && GUARDED.has(a)) { ev.preventDefault(); if (t.type === 'checkbox') t.checked = !t.checked; const sel = '[data-a="' + a + '"]' + (v != null ? '[data-v="' + CSS.escape(v) + '"]' : ''); askUnlock(() => { const el = document.querySelector(sel); if (el) el.click(); }); return; }
   if (a === 'bgClose') { if (ev.target === t) { ui.sheet = null; renderSheet(); } return; }
-  if (t.type === 'checkbox' && !['hold', 'caKeep', 'empXlMv', 'empXlUse', 'rcvDef', 'pdfSignAll', 'queueToggle', 'regItems', 'mgrToggle', 'syncAuto', 'lockToggle', 'markPick', 'stOn', 'rpTog', 'rpCol', 'autoSubToggle', 'queuePend', 'credAuto', 'artsSel', 'artsAll', 'artsGrp', 'autoStockTog', 'mgSel', 'mgAll', 'lkOn', 'sdAddNew', 'artsCatOn', 'artsCatSel', 'funToggle'].includes(a)) return;
+  if (t.type === 'checkbox' && !['hold', 'zwCatOn', 'zwHold', 'caKeep', 'empXlMv', 'empXlUse', 'rcvDef', 'pdfSignAll', 'queueToggle', 'regItems', 'mgrToggle', 'syncAuto', 'lockToggle', 'markPick', 'stOn', 'rpTog', 'rpCol', 'autoSubToggle', 'queuePend', 'credAuto', 'artsSel', 'artsAll', 'artsGrp', 'autoStockTog', 'mgSel', 'mgAll', 'lkOn', 'sdAddNew', 'artsCatOn', 'artsCatSel', 'funToggle'].includes(a)) return;
   const _busy = BUSY[a];
   if (_busy && !(ui.locked && GUARDED.has(a))) { loader(true, _busy); await new Promise(r => setTimeout(r, 40)); }
   try {
@@ -4237,16 +4281,27 @@ document.addEventListener('click', async ev => {
     case 'countExportAll': ui.countExportId = null; openExport('counts'); break;
     case 'varAdd': { const c = curCount(); if (!c || countLocked(c)) break; const it = c.items[+v]; it.variants = it.variants || []; if (!it.variants.length && it.physical !== '' && it.physical != null) it.variants.push({ qty: it.physical, mfd: '', exp: '' }); else it.variants.push({ qty: '', mfd: '', exp: '' }); syncPhysical(it); save(); render(); break; }
     case 'varDel': { const c = curCount(); if (!c || countLocked(c)) break; const [a1, k] = v.split('|').map(Number); const it = c.items[a1]; it.variants.splice(k, 1); syncPhysical(it); if (!it.variants.length) it.physical = ''; save(); render(); break; }
-    case 'zwOpen': ui.drawer = false; ui.view = 'zwatch'; ui.zw = ui.zw || { f: 'all', q: '', open: null, sel: null }; render(); window.scrollTo(0, 0); break;
-    case 'zwF': ui.zw.f = v; render(); break;
+    case 'zwOpen': ui.drawer = false; ui.view = 'zwatch'; ui.zw = ui.zw || { f: 'all', q: '', open: null }; render(); window.scrollTo(0, 0); allLoad().then(() => { if (ui.view === 'zwatch') render(); }); break;
+    case 'zwF': ui.zw.f = v; ui.zwCatOpen = {}; render(); break;
     case 'zwOpenRow': ui.zw.open = ui.zw.open === v ? null : v; { const b = document.getElementById('zwres'); if (b) b.innerHTML = zwResults(); } break;
-    case 'zwSel': ui.zw.sel = ui.zw.sel ? null : []; ui.zw.open = null; render(); break;
-    case 'zwPick': { const i = ui.zw.sel.indexOf(v); if (i < 0) ui.zw.sel.push(v); else ui.zw.sel.splice(i, 1); render(); } break;
-    case 'zwBDel': { const L = ui.zw.sel.slice(); if (!L.length) break; if (!(await uiConfirm('Remove ' + L.length + ' article' + (L.length === 1 ? '' : 's') + ' from Zero-stock watch? Stock and requests are not changed.', 'Remove', true))) { ui.pendUndo = null; break; }
-      S.zeroWatch = zwList().filter(w => !L.includes(w.code)); ui.zw.sel = null; save(); render(); } break;
-    case 'zwDel': { if (!(await uiConfirm('Remove ' + itemName(v) + ' from Zero-stock watch?', 'Remove', true))) { ui.pendUndo = null; break; } S.zeroWatch = zwList().filter(w => w.code !== v); ui.zw.open = null; save(); render(); } break;
-    case 'zwAck': { const w = zwList().find(x => x.code === v); if (!w) break; const r = zwRow(w); if (r.acked) delete w.ack; else w.ack = { qty: r.qty, at: new Date().toISOString(), by: S.me.name || '' }; save(); render(); } break;
-    case 'zwNote': { const w = zwList().find(x => x.code === v); if (!w) break; const t = await uiPrompt('Note for ' + itemName(v) + ' (for example: comes only for Event orders)', w.note || '', 'Save'); if (t === null) break; w.note = t; save(); render(); } break;
+    case 'zwHero': ui.zw.hero = ui.zw.hero === v ? null : v; { const y = window.scrollY; render(); window.scrollTo(0, y); } break;
+    case 'zwCatOn': S.zwCat = !!t.checked; save(true); { const b = document.getElementById('zwres'); if (b) b.innerHTML = zwResults(); } break;
+    case 'zwCatTog': ui.zwCatOpen = ui.zwCatOpen || {}; ui.zwCatOpen[v] = t.dataset.o !== '1'; { const b = document.getElementById('zwres'); if (b) b.innerHTML = zwResults(); } break;
+    case 'zwMan': ui.zw.man = !ui.zw.man; { const y = window.scrollY; render(); window.scrollTo(0, y); } break;
+    case 'zwHold': S.zwHold = !!t.checked; save(); { const y = window.scrollY; render(); window.scrollTo(0, y); } break;
+    case 'zwSys': case 'zwPhys': case 'zwGrn': case 'zwRet': { const w = zwW(v); w.pend = w.pend || {}; const pd = w.pend;
+      if (a === 'zwSys') pd.sys = pd.sys === false ? true : false; else if (a === 'zwRet') pd.ret = pd.ret === false ? true : false; else if (a === 'zwPhys') pd.phys = !pd.phys; else pd.grn = !pd.grn;
+      save(); { const y = window.scrollY; render(); window.scrollTo(0, y); } break; }
+    case 'zwDel': { const r = zwRows().find(x => x.code === v); if (!r) break; if (!(await uiConfirm('Remove ' + r.name + ' from Zero-stock watch?' + (r.rule ? ' It is also taken out of the rule “' + r.rule.v + '”.' : ''), 'Remove', true))) { ui.pendUndo = null; break; }
+      S.zeroWatch = zwList().filter(w => w.code !== v); zwRuleList().forEach(rr => { if (zwHit(rr, v, stockFull())) { rr.ex = rr.ex || []; if (!rr.ex.includes(v)) rr.ex.push(v); } }); if (S.zwMeta) delete S.zwMeta[v]; ui.zw.open = null; ui.zw.hero = null; save(); render(); } break;
+    case 'zwAck': { const r = zwRows().find(x => x.code === v); if (!r) break; const w = zwW(v); if (r.acked) delete w.ack; else w.ack = { qty: r.after, at: new Date().toISOString(), by: S.me.name || '' }; save(); { const y = window.scrollY; render(); window.scrollTo(0, y); } } break;
+    case 'zwNote': { const w = zwW(v); const tx = await uiPrompt('Note for ' + itemName(v) + ' (for example: comes only for Event orders)', w.note || '', 'Save'); if (tx === null) break; w.note = tx; save(); render(); } break;
+    case 'zwRulesOpen': ui.view = 'zwRules'; ui.zrOpen = null; render(); window.scrollTo(0, 0); allLoad().then(() => { if (ui.view === 'zwRules') render(); }); break;
+    case 'zrT': ui.zr.t = v; { const b = document.getElementById('zrprev'); if (b) b.innerHTML = zrPreview(); document.querySelectorAll('[data-a="zrT"]').forEach(x => x.classList.toggle('on', x.dataset.v === v)); const lb = document.querySelector('[data-zr]'); if (lb && lb.parentElement && lb.parentElement.firstChild) lb.parentElement.firstChild.textContent = EMP_RULE[v]; } break;
+    case 'zrSave': { const F = ui.zr, vv = String(F.v || '').trim().toUpperCase(); if (!vv) break; zwRuleList().push({ t: F.t, v: vv, ex: [], at: new Date().toISOString() }); F.v = ''; save(); render(); toast('Rule saved. ' + zwRuleCodes().size + ' articles watched by rules.'); break; }
+    case 'zrOpen': ui.zrOpen = ui.zrOpen === +v ? null : +v; render(); break;
+    case 'zrItemDel': case 'zrItemBack': { const [i, ...cc] = v.split('|'), c = cc.join('|'), r = zwRuleList()[+i]; if (!r) break; r.ex = r.ex || []; if (a === 'zrItemDel') { if (!r.ex.includes(c)) r.ex.push(c); } else r.ex = r.ex.filter(x => x !== c); save(); { const y = window.scrollY; render(); window.scrollTo(0, y); } break; }
+    case 'zrDel': { const r = zwRuleList()[+v]; if (!r) break; if (!(await uiConfirm('Remove the rule “' + r.v + '”? Its articles stop being watched (unless you added them one by one).', 'Remove', true))) { ui.pendUndo = null; break; } zwRuleList().splice(+v, 1); ui.zrOpen = null; save(); render(); break; }
     case 'zwExport': openExport('zwatch'); break;
     case 'zwAdd': ui.sheet = { kind: 'zwAdd', q: '', by: 'both', sel: [] }; renderSheet(); setTimeout(() => { const i = document.querySelector('[data-zwadd]'); if (i) i.focus(); }, 60); break;
     case 'zwBy': ui.sheet.by = v; ui.sheet.q = ''; renderSheet(); break;
@@ -4432,6 +4487,8 @@ document.addEventListener('input', ev => {
   if (el.dataset.ign) { ui.ign.v = el.value; clearTimeout(ui.kT); ui.kT = setTimeout(() => { const b = document.getElementById('ignprev'); if (b) b.innerHTML = ignPreview(); }, 150); return; }
   if (el.dataset.empc) { const x = empCur(); if (!x) return; const parts = el.dataset.empc.split('|'), pi = +parts[0], f = parts[parts.length - 1], code = parts.slice(1, -1).join('|'); const q = x.people[pi]; q.vals[code] = q.vals[code] || {}; q.vals[code][f] = el.value; save(true); return; }
   if (el.dataset.empv) { const x = empCur(); if (!x) return; const [pi, f] = el.dataset.empv.split('|'); x.people[+pi][f] = el.value; save(true); return; }
+  if (el.dataset.zr) { ui.zr.v = el.value; const b = document.getElementById('zrprev'); if (b) b.innerHTML = zrPreview(); return; }
+  if (el.dataset.zwp != null || el.dataset.zwg != null) { const c = el.dataset.zwp != null ? el.dataset.zwp : el.dataset.zwg, w = zwW(c); w.pend = w.pend || {}; if (el.dataset.zwp != null) w.pend.physQty = el.value; else w.pend.grnQty = el.value; save(true); return; }
   if (el.dataset.zw) { ui.zw.q = el.value; clearTimeout(ui.kT); ui.kT = setTimeout(() => { const b = document.getElementById('zwres'); if (b) b.innerHTML = zwResults(); }, 120); return; }
   if (el.dataset.zwadd) { ui.sheet.q = el.value; clearTimeout(ui.kT); ui.kT = setTimeout(() => { const b = document.getElementById('zwaddres'); if (b) b.innerHTML = zwAddResults(); }, 120); return; }
   if (el.dataset.stk) { ui.stk.q = el.value; clearTimeout(ui.kT); ui.kT = setTimeout(() => { const b = document.getElementById('stkres'); if (b) b.innerHTML = stockResults(); }, 120); return; }
@@ -4531,6 +4588,7 @@ document.addEventListener('change', async ev => {
   if (el.dataset.rp) { later(() => renderSheet()); return; }
   if (el.dataset.ms && el.dataset.ms.endsWith('|count')) { later(() => { const k = focusKey(document.activeElement); renderSheet(); refocus(k); }); return; }
   if (el.dataset.bq || el.dataset.bg || el.dataset.corr != null || el.dataset.rcorr != null) { later(() => { const k = focusKey(document.activeElement); renderSheet(); refocus(k); }); return; }
+  if (el.dataset.zwp != null || el.dataset.zwg != null) { const y = window.scrollY; render(); window.scrollTo(0, y); return; }
   if (el.dataset.cnt != null || el.dataset.crp != null || el.dataset.crg != null || el.dataset.var || el.dataset.expdays) { later(() => { const k = focusKey(document.activeElement), y = window.scrollY; render(); window.scrollTo(0, y); refocus(k); }); return; }
   if (el.dataset.flt) { const [k, key] = el.dataset.flt.split('|'); const f = fltGet(k); f[key] = el.value; if ((k === 'done' || k === 'reg') && !f.rd && !f.id) f.id = today(); if (k === 'reg' && key === 'id' && el.value) ui.reg.date = el.value; render(); return; }
   if (el.dataset.in === 'sRd') { ui.search.rd = el.value; render(); return; }
