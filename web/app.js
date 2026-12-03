@@ -2130,25 +2130,26 @@ function vCountLog() {
   return h + '</main>';
 }
 function countRows(list) {
-  const rows = []; list.forEach(c => c.items.forEach((i, n) => { const d = diffOf(i, c), res = d === null ? 'Not counted' : d === 0 ? 'Match' : d > 0 ? 'Excess' : 'Short';
-    rows.push({ _k: c.id + '|' + i.code, _res: res, Count: c.status === 'done' ? hrsDT(c.doneAt || c.startedAt) : fmtLong(c.date) + ' (draft)', '#': n + 1, 'Item code': i.code, Item: i.name, UOM: i.uom, 'System stock': Number(i.system) || 0, Expected: expOf(i, c), Counted: i.physical === '' || i.physical == null ? '–' : Number(i.physical), Difference: d === null ? '' : (d > 0 ? '+' : '') + num(d), Result: res, Remarks: (c.status === 'done' && i.remark != null ? i.remark : countRemark(i, true)) || '–',
-      'Batches (Qty · MFD · Expiry)': (i.variants || []).map(v => num(v.qty) + (v.bno ? ' · ' + v.bno : '') + (v.mfd ? ' · MFD ' + mdy(v.mfd) : '') + (v.exp ? ' · EXP ' + mdy(v.exp) : '')), 'Counted by': (c.by || {}).name || '' }); }));
+  const rows = []; list.forEach(c => { let n = 0; c.items.forEach(i => { const d = diffOf(i, c), res = d === null ? 'Not counted' : d === 0 ? 'Match' : d > 0 ? 'Excess' : 'Short'; if (d === null && c.mode !== 'emp') return; n++;
+    rows.push({ _k: c.id + '|' + i.code, _res: res, Count: c.status === 'done' ? hrsDT(c.doneAt || c.startedAt) : fmtLong(c.date) + ' (draft)', '#': n, 'Item code': i.code, Item: i.name, UOM: i.uom, 'System stock': Number(i.system) || 0, Expected: expOf(i, c), Counted: i.physical === '' || i.physical == null ? '–' : Number(i.physical), Difference: d === null ? '' : (d > 0 ? '+' : '') + num(d), Result: res, Remarks: (c.status === 'done' && i.remark != null ? i.remark : countRemark(i, true)) || '–',
+      'Batches (Qty · MFD · Expiry)': (i.variants || []).map(v => num(v.qty) + (v.bno ? ' · ' + v.bno : '') + (v.mfd ? ' · MFD ' + mdy(v.mfd) : '') + (v.exp ? ' · EXP ' + mdy(v.exp) : '')), 'Counted by': (c.by || {}).name || '' }); }); });
   return rows;
 }
 function mdy(iso) { const d = new Date(String(iso).length <= 10 ? iso + 'T00:00:00' : iso); if (isNaN(d)) return String(iso || ''); return MON3[d.getMonth()] + ' ' + String(d.getDate()).padStart(2, '0') + ', ' + d.getFullYear(); }
 function hrs(iso) { const d = new Date(iso); if (isNaN(d)) return ''; return String(d.getHours()).padStart(2, '0') + String(d.getMinutes()).padStart(2, '0') + ' Hrs'; }
 function hrsDT(iso) { return mdy(iso) + ' · ' + hrs(iso); }
-const CNT_F = [['all', 'All'], ['diff', 'Differences'], ['short', 'Short'], ['excess', 'Excess'], ['match', 'Match'], ['nc', 'Not counted']];
+const CNT_F = [['all', 'All'], ['diff', 'Differences'], ['short', 'Short'], ['excess', 'Excess'], ['match', 'Match']];
 function countFOk(f, res) { return f === 'all' || (f === 'diff' && (res === 'Short' || res === 'Excess')) || (f === 'short' && res === 'Short') || (f === 'excess' && res === 'Excess') || (f === 'match' && res === 'Match') || (f === 'nc' && res === 'Not counted'); }
 function countDef() {
   const p = rptPref('counts'), list = (S.counts || []).filter(c => c.status !== 'void' && (!ui.countExportId || String(c.id) === String(ui.countExportId)));
   const all = countRows(list), off = (ui.sheet && ui.sheet.rowOff) || {};
+  if (p.rowF === 'nc') p.rowF = 'all';
   const rows = all.filter(r => countFOk(p.rowF || 'all', r._res) && !off[r._k]);
   const one = list.length === 1 ? list[0] : null, when = one ? (one.status === 'done' ? one.doneAt || one.startedAt : new Date().toISOString()) : new Date().toISOString();
   const K = ['#', 'Item code', 'Item', 'UOM', 'System stock', 'Expected', 'Counted', 'Difference', 'Result', 'Remarks', 'Batches (Qty · MFD · Expiry)', 'Counted by'];
   const cols = (one ? K : ['Count'].concat(K)).map(k => [k, k]);
   const cnt = k => rows.filter(r => r._res === k).length;
-  return { cols, rows, all, list, one, when, draft: !!(one && one.status !== 'done'), chips: [['Articles', rows.length], ['Match', cnt('Match')], ['Excess', cnt('Excess')], ['Short', cnt('Short')], ['Not counted', cnt('Not counted')]],
+  return { cols, rows, all, list, one, when, draft: !!(one && one.status !== 'done'), chips: [['Articles', rows.length], ['Match', cnt('Match')], ['Excess', cnt('Excess')], ['Short', cnt('Short')]],
     file: 'Daily-Cycle-Count-' + isoOf(new Date(when)) + '-' + hrs(when).slice(0, 4), sub2: '' };
 }
 function cleanHead(doc, title, sub, when, storeRight) {
@@ -2384,7 +2385,7 @@ function shExport() {
       '<div class="wrap" style="gap:6px">' + CNT_F.map(([k, l]) => '<button class="btn sm' + (f === k ? ' main' : '') + '" data-a="rpRowF" data-v="' + k + '">' + l + ' · ' + D.all.filter(r => countFOk(k, r._res)).length + '</button>').join('') + '</div>' +
       '<div class="grid2"><button class="btn sm" data-a="rpRowAll" data-v="on">Select all</button><button class="btn sm" data-a="rpRowAll" data-v="off">Clear all</button></div>' +
       '<div style="max-height:40vh;overflow-y:auto;border:1px solid #EEECF3;border-radius:16px">' + (inF.length ? inF.map(r => '<button class="stkrow" data-a="rpRow" data-v="' + esc(r._k) + '"><span class="zwck' + (off[r._k] ? '' : ' on') + '">' + (off[r._k] ? '' : '✓') + '</span><span class="sn"><b>' + esc(r.Item) + '</b><span class="mono">' + esc(r['Item code']) + (D.one ? '' : ' · ' + esc(r.Count)) + '</span></span>' + pill(r._res + (r.Difference ? ' ' + r.Difference : ''), r._res === 'Match' ? 'c-ok' : r._res === 'Excess' ? 'c-in' : r._res === 'Short' ? 'c-no' : 'c-gy') + '</button>').join('') : '<div class="pad note">No articles in this filter.</div>') + '</div>' +
-      '<label class="chk"><input type="checkbox" data-a="rpTog" data-k="tiles"' + (p.tiles !== false ? ' checked' : '') + '> Totals boxes (Articles, Match, Excess, Short, Not counted)</label></div>';
+      '<label class="chk"><input type="checkbox" data-a="rpTog" data-k="tiles"' + (p.tiles !== false ? ' checked' : '') + '> Totals boxes (Articles, Match, Excess, Short)</label></div>';
   }
   h += '<div class="card" style="overflow:hidden"><div class="pad row"><h3>Columns and order</h3><span class="note">' + cols.length + ' of ' + D.cols.length + ' printed</span></div>' +
     all.map(([k, l], i) => '<div class="line" style="flex-direction:row;align-items:center;gap:8px;padding:8px 14px"><label class="chk" style="min-height:40px;font-size:14.5px;flex:1"><input type="checkbox" data-a="rpCol" data-k="' + esc(k) + '"' + (colOn(p, k) ? ' checked' : '') + '> ' + esc(l) + '</label>' +
