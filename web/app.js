@@ -77,6 +77,33 @@ const fmtShort = iso => { const p = P(iso); return p.d + ' ' + MON[p.m - 1]; };
 const fmtDT = ts => { const d = new Date(ts); return d.getDate() + ' ' + MON[d.getMonth()] + ' ' + d.getFullYear() + ', ' + d.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' }); };
 const days = iso => Math.round((new Date(today() + 'T00:00:00') - new Date(iso + 'T00:00:00')) / 864e5);
 const remarkFor = iso => iso === today() ? '' : 'Requisition Requested on ' + fmtLong(iso);
+const RM_MAX = 100;
+const twNick = st => String(((S.twNick || {})[st] || '')).trim() || st;
+const andJoin = a => a.length < 2 ? (a[0] || '') : a.slice(0, -1).join(', ') + ' & ' + a[a.length - 1];
+function twAllList() { return (S.twAll && S.twAll.length ? S.twAll : []).slice().sort(byStore); }
+function consNames(cons, short) { if (!cons || !cons.length) return ''; if (cons.includes('*')) return (short || S.twMode !== 'names' || !twAllList().length) ? 'All Towers' : andJoin(twAllList().map(twNick)); return andJoin(cons.map(twNick)); }
+function composeRemark(cons, custom, date) {
+  custom = String(custom || '').trim(); const has = cons && cons.length;
+  const mk = short => { const p = []; if (has) p.push('Consolidated Request for ' + consNames(cons, short)); if (custom) p.push(custom); if ((has || !custom) && remarkFor(date)) p.push(remarkFor(date)); return p.join(', '); };
+  let t = mk(false); if (t.length > RM_MAX && has && cons.includes('*')) t = mk(true); return t; }
+const lineRemark = l => String(l.irem || '').trim() || composeRemark(l.cons, l.remark, l.date);
+function consObj(key) { if (key.startsWith('bg|')) return ui.form.groups[+key.split('|')[1]]; return ui.form; }
+function consPrevHtml(key) { const o = consObj(key); if (!o) return ''; const date = ui.form.date || o.date || today(); const t = composeRemark(o.cons, o.remark, date); if (!t) return '<span class="note">No remark: request is for today.</span>';
+  const over = t.length > RM_MAX, fell = o.cons && o.cons.includes('*') && S.twMode === 'names' && twAllList().length && !t.includes(consNames(o.cons));
+  return (fell ? '<div class="note" style="color:#8A6A12">All tower names would pass ' + RM_MAX + ' characters, so this shows "All Towers".</div>' : '') + '<div class="row" style="gap:8px;align-items:flex-start"><span style="flex:1;min-width:0;font-size:14px;line-height:1.35">' + esc(over ? t.slice(0, RM_MAX) : t) + (over ? '<s style="color:#C0395A">' + esc(t.slice(RM_MAX)) + '</s>' : '') + '</span><span class="cnt' + (over ? ' bad' : '') + '">' + t.length + '/' + RM_MAX + '</span></div>' + (over ? '<div class="err">Too long for CUIMS by ' + (t.length - RM_MAX) + '. Set shorter nicknames in Settings › Stores.</div>' : ''); }
+function consBlock(key, store) { const o = consObj(key), c = o.cons || [];
+  let h = '<div class="consbox">';
+  if (!c.length) h += '<button class="lnk" data-a="twcOpen" data-v="' + key + '" data-d="' + esc(store || '') + '" style="padding:2px 0">+ Consolidated for more towers</button>';
+  else { const tw = allStores(); h += '<div class="row"><b style="font-size:14px">Consolidated for</b><button class="lnk" data-a="twcClr" data-v="' + key + '">Clear</button></div><div class="fchips" style="flex-wrap:wrap">' +
+    '<button class="chip' + (c.includes('*') ? ' on' : '') + '" data-a="twcT" data-v="' + key + '" data-d="*">All Towers</button>' +
+    tw.map(t => '<button class="chip' + (c.includes(t) ? ' on' : '') + '" data-a="twcT" data-v="' + key + '" data-d="' + esc(t) + '">' + esc(twNick(t)) + '</button>').join('') + '</div>'; }
+  h += '<div class="consprev" data-consprev="' + key + '"><div class="note" style="margin-bottom:2px">Remark on CUIMS</div>' + consPrevHtml(key) + '</div></div>'; return h; }
+function twAllPrevText() { const n = twAllList().length; return 'Consolidated Request for ' + consNames(['*']) + (n ? '' : '  (tick towers above to build your All Towers list)'); }
+function reqCons(req) { if (!req) return null; const l = S.lines.find(x => x.req === req && x.status !== 'dropped' && x.cons && x.cons.length); return l ? l.cons : null; }
+const CONS_ICO = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h6v5H4zM14 6h6v5h-6zM9 18h6M12 11v7M7 11v2h10v-2"/></svg>';
+function consTag(cons) { return cons && cons.length ? '<span class="ctag">' + CONS_ICO + 'Consolidated · ' + esc(consNames(cons, true)) + '</span>' : ''; }
+function consBanner(l) { if (!l || !l.cons || !l.cons.length) return ''; const t = composeRemark(l.cons, l.remark, l.date); return '<div class="consban"><b>' + CONS_ICO + ' Consolidated request · ' + esc(consNames(l.cons, true)) + '</b><span>Issued on ' + esc(l.store) + '. CUIMS remark: ' + esc(t.slice(0, RM_MAX)) + '</span></div>'; }
+function consRefresh() { document.querySelectorAll('[data-consprev]').forEach(e => { e.innerHTML = '<div class="note" style="margin-bottom:2px">Remark on CUIMS</div>' + consPrevHtml(e.dataset.consprev); }); }
 const itemName = c => (S.stock[c] && S.stock[c].name) || (allOn() && ALL[c] && ALL[c].name) || (findItemAnywhere(c) || {}).name || 'Unknown item';
 const itemUom = c => (S.stock[c] && S.stock[c].uom) || (allOn() && ALL[c] && ALL[c].uom) || (findItemAnywhere(c) || {}).uom || '';
 /* ---------- full stock list (all items, stored separately) + small working list in S.stock ---------- */
@@ -399,7 +426,7 @@ function slipRow(e, req) {
 function rqCard(o) {
   const key = 'rq:' + o.where + ':' + o.req, open = !!(ui.rqOpen || {})[key];
   let h = '<div class="card rcard' + (o.cont ? ' contcard' : '') + (ui.lastReq === o.req ? ' sel' : '') + '"><div class="scard"><' + (o.tap === false ? 'div' : 'button data-a="' + (o.tapA || 'openReq') + '" data-v="' + esc(o.tapV != null ? o.tapV : o.req) + '"') + ' class="main"><div class="row"><span class="reqno" data-req="' + esc(o.req) + '">' + esc(o.req) + '</span>' + (o.status ? pill(o.status[0], o.status[1]) : '') + '</div>' +
-    '<b class="ttl">' + esc(o.store) + '</b>' + meta(o.meta || []) + (o.chips || '') + '</' + (o.tap === false ? 'div' : 'button') + '>' +
+    '<b class="ttl">' + esc(o.store) + '</b>' + (o.where !== 'ret' ? consTag(reqCons(o.req)) : '') + meta(o.meta || []) + (o.chips || '') + '</' + (o.tap === false ? 'div' : 'button') + '>' +
     (o.x ? '<div class="side"><button class="xbtn" data-a="' + o.x + '" data-v="' + esc(o.req) + '" aria-label="Remove">' + ico('x', 18) + '</button></div>' : '') + '</div>';
   if (o.slips) h += '<div class="slips">' + (o.slips.length ? o.slips.map(e => slipRow(e, o.req)).join('') : '<div class="slipline none">No slip entered yet</div>') + '</div>';
   if (o.btns) h += '<div class="rqbtns">' + o.btns + '</div>';
@@ -602,6 +629,7 @@ function vReq() {
   const st = reqState(r, PL);
   const rcv = (r.lines.find(l => l.rcv) || {}).rcv || (S.stores[r.store] || {}).rcv || '';
   let h = reqNavBar() + '<header class="top"><div><button class="btn sm ghost" data-a="back">‹ Back</button><h1 style="margin-top:8px">' + esc(r.store) + '</h1><div class="sub">Request ' + esc(r.req) + ' · ' + fmtLong(r.date) + ' · Receiver ' + (rcv ? esc(rcvLabel(rcv)) : 'not set') + '</div></div></header><main>';
+  h += consBanner(r.lines.find(l => l.cons && l.cons.length));
   h += meta([st.can.length + ' ready', (st.w.length - st.can.length) + ' waiting', st.iss.length + ' issued', (st.w.find(l => l.slip) || {}).slip ? 'next slip ' + esc(st.w.find(l => l.slip).slip) : '<em>no slip set</em>']);
   if (r.lines.some(l => l.status === 'waiting')) h += '<button class="btn full" data-a="lkOpen" data-v="' + r.date + '">Already issued on CUIMS? Link serials</button>';
   if (isBaseKitchen(r.store) && r.date > today()) { const A = advLines(r); h += '<div class="advbox"><b>' + esc(r.store) + ' · advance request for ' + fmtLong(r.date) + '</b><span>Only you can issue this early, by tapping below. It uses any stock in hand (' + A.length + ' of ' + r.lines.filter(l => l.status === 'waiting').length + ' articles available). It is never picked by queue or auto submit.</span><button class="btn adv full" data-a="advIssue" data-v="' + esc(r.req) + '"' + (A.length ? '' : ' disabled') + '>Issue on CUIMS now</button></div>'; }
@@ -698,7 +726,7 @@ function shStart() {
   const sp = slipProblem(s.slip), rp = validRcv(s.rcv) ? '' : 'Receiver must be 6 digits (GA) or up to 5 digits (E code).';
   const areaOk = !S.areas.length || S.areas.some(a => a.toUpperCase() === s.store.toUpperCase());
   const old = S.lastLoginAt && (Date.now() - new Date(S.lastLoginAt)) > 2 * 3600e3;
-  let h = '<div class="row"><h2>' + esc(s.title) + '</h2><button class="btn sm ghost" data-a="closeSheet">Close</button></div>';
+  let h = '<div class="row"><h2>' + esc(s.title) + '</h2><button class="btn sm ghost" data-a="closeSheet">Close</button></div>' + (s.adv ? '' : consBanner(ls.find(l => l.cons && l.cons.length)));
   if (s.adv) h += '<div class="advbox"><b>Advance issue · ' + esc(s.store) + '</b><span>Requested for ' + fmtLong((ls[0] || {}).date || today()) + '. Uses any stock in hand. Queue and Auto submit stay off: you tap SUBMIT yourself.</span><label class="f" style="margin-top:8px">Remarks (optional)<input type="text" data-adv="1" value="' + esc(s.advRemark || '') + '" placeholder="Leave blank for no remark"></label></div>';
   h += '<label class="f">Slip No for this entry<input type="text" data-in="slip" value="' + esc(s.slip) + '" class="mono' + (sp ? ' bad' : '') + '" autocomplete="off" autocapitalize="characters" placeholder="e.g. JV/915"></label>' + (sp ? '<div class="err">' + esc(sp) + '</div>' : '<div class="okt">Slip No is free to use.</div>');
   h += '<label class="f">Receiver (GA 6 digits or E code, this entry only)<input type="text" inputmode="numeric" maxlength="6" data-in="rcv" value="' + esc(s.rcv) + '" class="mono' + (rp ? ' bad' : '') + '"></label>' + (rp ? '<div class="err">' + rp + '</div>' : '<div class="note">CUIMS will pick ' + esc(rcvLabel(s.rcv)) + ' … (GA) from the list.</div>');
@@ -707,7 +735,7 @@ function shStart() {
   h += '<div class="row"><span class="sect">Articles for this entry</span><span class="note">' + s.lineIds.filter(id => !s.off[id]).length + ' selected</span></div>';
   h += '<div class="card">' + ls.map(l => '<div class="line"><div class="row" style="align-items:center"><label class="chk" style="min-height:0;gap:10px;flex:1"><input type="checkbox" data-a="stOn" data-v="' + l.id + '"' + (s.off[l.id] ? '' : ' checked') + '><span><b>' + esc(itemName(l.code)) + '</b><div class="note mono">' + esc(l.code) + ' · Req ' + esc(l.req) + '</div></span></label>' +
     '<input type="number" inputmode="decimal" data-stq="' + l.id + '" value="' + esc(s.qty[l.id] != null ? s.qty[l.id] : l.qty) + '" style="width:96px;text-align:right"><span class="note" style="width:38px">' + esc(itemUom(l.code)) + '</span></div>' +
-    meta([S.stock[l.code] ? num(S.stock[l.code].qty) + ' in stock' : '', !s.adv && remarkFor(l.date) ? 'remark added' : '']) + '</div>').join('') + '</div>';
+    meta([S.stock[l.code] ? num(S.stock[l.code].qty) + ' in stock' : '', !s.adv && !l.irem && lineRemark(l) ? 'Remark: ' + lineRemark(l) : '']) + (s.adv ? '' : remBox('data-strm', l.id, l.irem, (s.remOpen || {})[l.id], lineRemark(Object.assign({}, l, { irem: '' })) || 'Remark for this article') + remLink('stRem', l.id, l.irem, (s.remOpen || {})[l.id])) + '</div>').join('') + '</div>';
   h += '<div class="card pad col"><b>Add an article to this entry</b>' + ipick('sheet') + '<input type="number" inputmode="decimal" data-stadd="qty" value="' + esc(s.addQty || '') + '" placeholder="Qty"><button class="btn" data-a="stAdd">+ Add article</button></div>';
   if (!s.adv) h += '<label class="chk"><input type="checkbox" data-a="queueToggle"' + (S.queue ? ' checked' : '') + '> Queue mode: after I submit, fill the next request automatically</label>';
   if (S.queue && !s.adv) h += queueBox();
@@ -720,7 +748,7 @@ function startJob(store, slip, rcv, lineIds, adv) {
   const ls = S.lines.filter(l => lineIds.includes(l.id) && l.status === 'waiting');
   const nq = S.queue && !adv ? nextQueueJob(lineIds) : null;
   const job = { id: 'J' + Date.now(), fun: !!S.funMode, adv: !!adv, test: !!S.testMode, slip, rcv, store, queue: !!S.queue && !adv, next: nq ? nq.req + ' · ' + nq.store : '', autoSubmit: !!S.autoSubmit && !S.testMode && !adv, phase: 'dup', paused: false, log: [], tries: {},
-    items: ls.map(l => ({ lineId: l.id, req: l.req, reqDate: l.date, code: l.code, name: itemName(l.code), uom: itemUom(l.code), qty: l.qty, remark: adv ? adv.remark : (l.remark || remarkFor(l.date)), skip: false })) };
+    items: ls.map(l => ({ lineId: l.id, req: l.req, reqDate: l.date, code: l.code, name: itemName(l.code), uom: itemUom(l.code), qty: l.qty, remark: (adv ? adv.remark : lineRemark(l)).slice(0, RM_MAX), skip: false })) };
   if (!N) { toast('Open this inside the JV Stock Issue app to fill CUIMS.'); return; }
   N.startJob(jobJson(job));
 }
@@ -855,10 +883,12 @@ function vReg() {
   }
   return h + '</main>';
 }
+function remBox(attr, key, val, open, ph) { return (open || val) ? '<input type="text" class="irem" ' + attr + '="' + key + '" value="' + esc(val || '') + '" maxlength="100" placeholder="' + esc(ph || 'Remark for this article') + '">' : ''; }
+function remLink(act, v, val, open) { return (open || val) ? '' : '<div style="text-align:left"><button class="lnk" data-a="' + act + '" data-v="' + v + '" style="padding:4px 0;font-size:13px">+ Remark for this article</button></div>'; }
 function itemRowsHtml(items, noRemark) {
   return items.map((it, i) => '<div class="card pad col" style="gap:6px"><div class="row"><b>Item ' + (i + 1) + '</b><button class="btn sm warn" data-a="rmItem" data-v="' + i + '">Remove</button></div>' +
     ipick('it|' + i, true) + '<label class="f">Qty' + (it.uom ? ' (' + esc(it.uom) + ')' : '') + '<input type="number" inputmode="decimal" data-it="' + i + '|qty" value="' + esc(it.qty) + '"></label>' +
-    (noRemark ? '' : '<label class="f">Item remarks<input type="text" data-it="' + i + '|remark" value="' + esc(it.remark || '') + '" maxlength="100"></label>') + '</div>').join('');
+    '<label class="f">' + (noRemark ? 'Article remark (optional)' : 'Item remarks') + '<input type="text" data-it="' + i + '|remark" value="' + esc(it.remark || '') + '" maxlength="100"' + (noRemark ? ' placeholder="Used on CUIMS for this article only"' : '') + '></label></div>').join('');
 }
 function shEntry() {
   const f = ui.form;
@@ -1083,6 +1113,11 @@ function vSet() {
     const allSt = [...new Set([...(S.storeOrder || []), ...Object.keys(S.stores), ...S.lines.map(l => l.store)])].sort(byStore);
     h += '<div class="card"><div class="pad col" style="gap:4px"><h3>My store order</h3><div class="note">Used everywhere when sort is "My order". Move stores up or down.</div></div>' +
       allSt.map((st, i) => '<div class="line row" style="flex-direction:row"><b style="flex:1">' + (i + 1) + '. ' + esc(st) + '</b><button class="xbtn" data-a="moveStore" data-v="' + esc(st) + '" data-d="-1"' + (i ? '' : ' disabled') + ' aria-label="Move up">' + ico('up', 18) + '</button><button class="xbtn" data-a="moveStore" data-v="' + esc(st) + '" data-d="1"' + (i < allSt.length - 1 ? '' : ' disabled') + ' aria-label="Move down">' + ico('down', 18) + '</button></div>').join('') + '</div>';
+  { const tw = allSt, inAll = new Set(S.twAll || []);
+    h += '<div class="card"><div class="pad col" style="gap:6px"><h3>Tower nicknames for remarks</h3><div class="note">Used in "Consolidated Request for …" remarks. CUIMS allows ' + RM_MAX + ' characters, so keep nicknames short. Tick the towers that make up <b>All Towers</b>.</div></div>' +
+      tw.map(st => '<div class="line row" style="flex-direction:row;align-items:center;gap:10px"><span style="flex:1;min-width:0"><b style="font-size:14px">' + esc(st) + '</b></span><input type="text" data-twnick="' + esc(st) + '" value="' + esc((S.twNick || {})[st] || '') + '" placeholder="Nickname" maxlength="24" style="width:120px"><label class="chk" style="min-height:0;gap:6px;font-size:13px"><input type="checkbox" data-a="twAllT" data-v="' + esc(st) + '"' + (inAll.has(st) ? ' checked' : '') + '>All</label></div>').join('') +
+      '<div class="pad col" style="gap:8px"><b style="font-size:14px">When I pick All Towers, the remark shows</b><div class="seg"><button data-a="twMode" data-v="all" class="' + (S.twMode !== 'names' ? 'on' : '') + '">Just "All Towers"</button><button data-a="twMode" data-v="names" class="' + (S.twMode === 'names' ? 'on' : '') + '">Every tower name</button></div>' +
+      '<div class="consprev"><div class="note">Preview</div><span id="twAllPrev" style="font-size:14px">' + esc(twAllPrevText()) + '</span></div></div></div>'; }
   const stores = Object.keys(S.stores).sort();
   h += '<div class="card"><div class="pad col" style="gap:4px"><h3>Stores and receivers</h3><div class="note">Store = exact CUIMS Project Area. Receiver = 6 digits; change anytime. ' + (S.areas.length ? S.areas.length + ' Project Areas known from CUIMS.' : 'Open CUIMS once to load the Project Area list.') + '</div></div>';
   stores.forEach(s => {
@@ -2525,9 +2560,9 @@ function shNewReq() {
   h += '<label class="f">Store</label>' + pickBtn('nrStore', { title: 'Choose store', search: true, full: true, placeholder: 'Choose store', opts: stores.map(st => [st, st, (S.stores[st] || {}).rcv ? 'Receiver ' + rcvLabel(S.stores[st].rcv) : '']), val: f.store, set: v => { ui.form.store = v; const d = (S.stores[v] || {}).rcv; if (d) ui.form.rcv = d; renderSheet(); } });
   h += '<div class="grid2"><label class="f">Request No<input type="text" data-nr="req" value="' + esc(f.req) + '" class="mono' + (reqClash ? ' bad' : '') + '"></label><label class="f">Request date<input type="date" data-nr="date" value="' + esc(f.date) + '"></label></div>' + (reqClash ? '<div class="err">Request No ' + esc(f.req) + ' already exists.</div>' : '');
   h += '<div class="grid2"><label class="f">Receiver (GA or E code)<input type="text" inputmode="numeric" maxlength="6" data-nr="rcv" value="' + esc(f.rcv) + '" class="mono"></label><label class="f">Slip No (optional)<input type="text" data-nr="slip" value="' + esc(f.slip) + '" class="mono" autocapitalize="characters"></label></div>';
-  h += '<label class="f">Custom remark (optional)<input type="text" data-nr="remark" value="' + esc(f.remark || '') + '" placeholder="Replaces Requisition Requested on …"></label>';
+  h += '<label class="f">Custom remark (optional)<input type="text" data-nr="remark" value="' + esc(f.remark || '') + '" placeholder="Replaces Requisition Requested on …"></label>' + consBlock('nr', f.store);
   h += '<div class="sect">Articles (' + f.items.length + ')</div>';
-  if (f.items.length) h += '<div class="card" style="overflow:hidden">' + f.items.map((it, i) => '<div class="line" style="flex-direction:row;align-items:center;gap:10px"><span style="flex:1;min-width:0"><b>' + esc(it.name) + '</b><div class="meta"><span class="mono">' + esc(it.code) + '</span>' + (S.stock[it.code] ? '<i></i><span>stock ' + num(S.stock[it.code].qty) + '</span>' : '') + '</div></span><input type="number" inputmode="decimal" data-nrq="' + i + '" value="' + esc(it.qty) + '" placeholder="Qty" style="width:92px;text-align:right"><span class="note" style="width:34px">' + esc(it.uom) + '</span><button class="xbtn" data-a="nrDel" data-v="' + i + '" aria-label="Remove">' + ico('x', 16) + '</button></div>').join('') + '</div>';
+  if (f.items.length) h += '<div class="card" style="overflow:hidden">' + f.items.map((it, i) => '<div class="line" style="flex-direction:row;align-items:center;gap:10px"><span style="flex:1;min-width:0"><b>' + esc(it.name) + '</b><div class="meta"><span class="mono">' + esc(it.code) + '</span>' + (S.stock[it.code] ? '<i></i><span>stock ' + num(S.stock[it.code].qty) + '</span>' : '') + '</div></span><input type="number" inputmode="decimal" data-nrq="' + i + '" value="' + esc(it.qty) + '" placeholder="Qty" style="width:92px;text-align:right"><span class="note" style="width:34px">' + esc(it.uom) + '</span><button class="xbtn" data-a="nrDel" data-v="' + i + '" aria-label="Remove">' + ico('x', 16) + '</button></div>' + ((it.remark || it.remOpen) ? '<div style="padding:0 16px 12px">' + remBox('data-nrr', i, it.remark, it.remOpen, f.remark || 'Remark for this article') + '</div>' : '<div style="padding:0 16px 8px;margin-top:-8px">' + remLink('nrRem', i, '', false) + '</div>')).join('') + '</div>';
   h += '<div class="card pad col" style="gap:8px"><label class="f">Find item by name or code<input type="search" data-nr="q" value="' + esc(f.q || '') + '" placeholder="Type e.g. atta, sugar, GR-198" autocomplete="off" enterkeyhint="done"></label>';
   h += '<div id="nrhits">' + nrHits() + '</div>';
   h += '</div>';
@@ -2576,8 +2611,8 @@ function shBatch() {
       (RET ? '<div class="grid2"><label class="f">Return No<input type="text" data-bg="' + gi + '|req" value="' + esc(g.req) + '" class="mono" autocapitalize="characters"></label><label class="f">By employee<input type="text" inputmode="numeric" maxlength="6" data-bg="' + gi + '|rcv" value="' + esc(g.rcv) + '" class="mono"></label></div>' +
         '<div class="note mono" style="color:#2F6FE0">' + esc(retRemark({ store: g.store, recvDate: f.date })) + '</div></div>'
       : '<div class="grid3"><label class="f">Request No<input type="text" data-bg="' + gi + '|req" value="' + esc(g.req) + '" class="mono"></label><label class="f">Receiver<input type="text" inputmode="numeric" maxlength="6" data-bg="' + gi + '|rcv" value="' + esc(g.rcv) + '" class="mono"></label><label class="f">Slip No<input type="text" data-bg="' + gi + '|slip" value="' + esc(g.slip) + '" class="mono" autocapitalize="characters"></label></div>' +
-      '<label class="f">Custom remark (optional)<input type="text" data-bg="' + gi + '|remark" value="' + esc(g.remark) + '"></label></div>') +
-      g.items.map((it, ii) => '<div class="line" style="flex-direction:row;align-items:center;gap:10px"><span style="flex:1;min-width:0"><b>' + esc(it.name) + '</b><div class="meta"><span class="mono">' + esc(it.code) + '</span>' + (S.stock[it.code] ? '<i></i><span>stock ' + num(S.stock[it.code].qty) + '</span>' : '') + '</div></span><input type="number" inputmode="decimal" enterkeyhint="next" data-bq="' + gi + '|' + ii + '" value="' + esc(it.qty) + '" placeholder="Qty" style="width:88px;text-align:right"><button class="xbtn" data-a="btItemDel" data-v="' + gi + '|' + ii + '" aria-label="Remove">' + ico('x', 16) + '</button></div>').join('') +
+      '<label class="f">Custom remark (optional)<input type="text" data-bg="' + gi + '|remark" value="' + esc(g.remark) + '"></label>' + (f.mode === 'return' ? '' : consBlock('bg|' + gi, g.store)) + '</div>') +
+      g.items.map((it, ii) => '<div class="line" style="flex-direction:row;align-items:center;gap:10px"><span style="flex:1;min-width:0"><b>' + esc(it.name) + '</b><div class="meta"><span class="mono">' + esc(it.code) + '</span>' + (S.stock[it.code] ? '<i></i><span>stock ' + num(S.stock[it.code].qty) + '</span>' : '') + '</div></span><input type="number" inputmode="decimal" enterkeyhint="next" data-bq="' + gi + '|' + ii + '" value="' + esc(it.qty) + '" placeholder="Qty" style="width:88px;text-align:right"><button class="xbtn" data-a="btItemDel" data-v="' + gi + '|' + ii + '" aria-label="Remove">' + ico('x', 16) + '</button></div>' + (f.mode === 'return' ? '' : (it.remark || it.remOpen) ? '<div style="padding:0 16px 12px">' + remBox('data-btr', gi + '|' + ii, it.remark, it.remOpen, g.remark || 'Remark for this article') + '</div>' : '<div style="padding:0 16px 8px;margin-top:-8px">' + remLink('btRem', gi + '|' + ii, '', false) + '</div>')).join('') +
       '<div class="pad col" style="gap:8px;background:var(--soft)"><div class="sbox"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input type="search" data-bt="q" value="' + esc(f.q || '') + '" placeholder="Add item: type name or code" autocomplete="off" enterkeyhint="done"></div><div id="bthits">' + batchHits(gi) + '</div></div></div>';
   });
   if (!(RET && f.single && f.groups.length)) h += pickBtn('btStore', { title: 'Add a store', search: true, full: true, placeholder: RET ? (f.groups.length ? '+ Another return (store)' : '+ Choose the store it came from') : '+ Add a store', opts: stores.map(st => [st, st, (S.stores[st] || {}).rcv ? 'Receiver ' + rcvLabel(S.stores[st].rcv) : '']), val: '', set: v => { batchAddGroup(v); ui.form.q = ''; renderSheet(); const i = document.querySelector('[data-bt="q"]'); if (i) i.focus(); } });
@@ -3710,7 +3745,7 @@ function shEditReq() {
   h += '<label class="f">Store<input type="text" data-f="store" list="areaList" value="' + esc(f.store) + '" autocapitalize="characters"></label>' + areaDatalist();
   h += '<div class="grid2"><label class="f">Request date<input type="date" data-f="date" value="' + esc(f.date) + '"></label><label class="f">Receiver for this request<input type="text" data-f="rcv" value="' + esc(f.rcv) + '" class="mono" inputmode="numeric" maxlength="6"></label></div>';
   h += '<label class="f">Slip No for the next entry<input type="text" data-f="slip" value="' + esc(f.slip || '') + '" class="mono" autocapitalize="characters" placeholder="optional"></label>';
-  h += '<label class="f">Custom remark (optional)<input type="text" data-f="remark" value="' + esc(f.remark || '') + '" placeholder="Replaces Requisition Requested on …"></label>';
+  h += '<label class="f">Custom remark (optional)<input type="text" data-f="remark" value="' + esc(f.remark || '') + '" placeholder="Replaces Requisition Requested on …"></label>' + consBlock('f', f.store);
   h += '<div class="sect">Waiting articles</div>' + itemRowsHtml(f.items, true) + '<button class="btn ghost" data-a="addItem">+ Add article</button>';
   h += '<button class="btn main full" data-a="saveReq">Save request</button>';
   return h;
@@ -3754,7 +3789,7 @@ document.addEventListener('click', async ev => {
   if (a === 'lockTap') { if (ui.locked) askUnlock(); else { ui.locked = true; render(); renderSheet(); } return; }
   if (ui.locked && GUARDED.has(a)) { ev.preventDefault(); if (t.type === 'checkbox') t.checked = !t.checked; const sel = '[data-a="' + a + '"]' + (v != null ? '[data-v="' + CSS.escape(v) + '"]' : ''); askUnlock(() => { const el = document.querySelector(sel); if (el) el.click(); }); return; }
   if (a === 'bgClose') { if (ev.target === t) { ui.sheet = null; renderSheet(); } return; }
-  if (t.type === 'checkbox' && !['hold', 'zwCatOn', 'zwHold', 'caKeep', 'empXlMv', 'empXlUse', 'rcvDef', 'pdfSignAll', 'queueToggle', 'regItems', 'mgrToggle', 'syncAuto', 'lockToggle', 'markPick', 'stOn', 'rpTog', 'rpCol', 'autoSubToggle', 'queuePend', 'credAuto', 'artsSel', 'artsAll', 'artsGrp', 'autoStockTog', 'mgSel', 'mgAll', 'lkOn', 'sdAddNew', 'artsCatOn', 'artsCatSel', 'funToggle'].includes(a)) return;
+  if (t.type === 'checkbox' && !['hold', 'twAllT', 'zwCatOn', 'zwHold', 'caKeep', 'empXlMv', 'empXlUse', 'rcvDef', 'pdfSignAll', 'queueToggle', 'regItems', 'mgrToggle', 'syncAuto', 'lockToggle', 'markPick', 'stOn', 'rpTog', 'rpCol', 'autoSubToggle', 'queuePend', 'credAuto', 'artsSel', 'artsAll', 'artsGrp', 'autoStockTog', 'mgSel', 'mgAll', 'lkOn', 'sdAddNew', 'artsCatOn', 'artsCatSel', 'funToggle'].includes(a)) return;
   const _busy = BUSY[a];
   if (_busy && !(ui.locked && GUARDED.has(a))) { loader(true, _busy); await new Promise(r => setTimeout(r, 40)); }
   try {
@@ -3900,14 +3935,14 @@ document.addEventListener('click', async ev => {
     case 'fltClear': { const [k, key] = v.split('|'); const f = fltGet(k); f[key] = ''; if ((k === 'done' || k === 'reg') && !f.rd && !f.id) { f.id = today(); toast('At least one date is needed. Issue date set to today.'); } if (k === 'reg') ui.reg.date = f.id || ui.reg.date; render(); break; }
     case 'fillStore': { const PL = plan(); const ids = S.lines.filter(l => isPending(l) && l.store === v && PL[l.id] === 'issue').map(l => l.id); openStart(v, ids, v + ', pending clearance'); break; }
     case 'editReq': { const r = requests().find(x => x.req === v); const w = r.lines.filter(l => l.status === 'waiting');
-      ui.form = { req: v, store: r.store, date: r.date, rcv: (r.lines.find(l => l.rcv) || {}).rcv || '', slip: (w.find(l => l.slip) || {}).slip || '', remark: (w.find(l => l.remark) || {}).remark || '', items: w.map(l => ({ lineId: l.id, code: l.code, qty: l.qty, name: itemName(l.code), uom: itemUom(l.code) })) };
+      ui.form = { req: v, store: r.store, date: r.date, rcv: (r.lines.find(l => l.rcv) || {}).rcv || '', slip: (w.find(l => l.slip) || {}).slip || '', remark: (w.find(l => l.remark) || {}).remark || '', cons: ((w.find(l => l.cons && l.cons.length) || {}).cons || []).slice(), items: w.map(l => ({ lineId: l.id, code: l.code, qty: l.qty, name: itemName(l.code), uom: itemUom(l.code), remark: l.irem || '' })) };
       ui.sheet = { kind: 'editReq' }; renderSheet(); break; }
     case 'dropReq': if (await uiConfirm('Remove request ' + v + ' (' + ((requests().find(x => x.req === v) || {}).store || '') + ') from the list? Waiting articles are removed; issued ones stay in the records.')) { S.lines.forEach(l => { if (l.req === v && l.status === 'waiting') l.status = 'dropped'; }); save(); ui.view = null; render(); } break;
     case 'saveReq': { const f = ui.form; if (f.rcv && !validRcv(f.rcv)) { toast('Receiver must be a GA or E code, or blank.'); break; }
       const items = cleanItems(f.items); const keep = new Set(items.filter(i => i.lineId).map(i => i.lineId));
       const sl = (f.slip || '').trim().toUpperCase(); if (sl && !SLIP_RE.test(sl)) { toast('Slip No must be 2–10 characters with a digit.'); break; }
-      S.lines.forEach(l => { if (l.req !== f.req) return; l.store = f.store.trim().toUpperCase(); l.date = f.date || l.date; l.rcv = f.rcv || ''; if (l.status === 'waiting') { l.slip = sl; l.remark = (f.remark || '').trim(); } if (l.status === 'waiting' && !keep.has(l.id)) l.status = 'dropped'; });
-      items.forEach(i => { if (i.lineId) { const l = S.lines.find(x => x.id === i.lineId); l.code = i.code; l.qty = i.qty; } else S.lines.push({ id: nid(), req: f.req, store: f.store.trim().toUpperCase(), date: f.date, code: i.code, qty: i.qty, rcv: f.rcv || '', slip: sl, src: 'new', earlier: '', status: 'waiting', issued: [] }); });
+      S.lines.forEach(l => { if (l.req !== f.req) return; l.store = f.store.trim().toUpperCase(); l.date = f.date || l.date; l.rcv = f.rcv || ''; if (l.status === 'waiting') { l.slip = sl; l.remark = (f.remark || '').trim(); l.cons = (f.cons || []).slice(); } if (l.status === 'waiting' && !keep.has(l.id)) l.status = 'dropped'; });
+      items.forEach(i => { if (i.lineId) { const l = S.lines.find(x => x.id === i.lineId); l.code = i.code; l.qty = i.qty; l.irem = String(i.remark || '').trim(); } else S.lines.push({ id: nid(), req: f.req, store: f.store.trim().toUpperCase(), date: f.date, code: i.code, qty: i.qty, rcv: f.rcv || '', slip: sl, remark: (f.remark || '').trim(), cons: (f.cons || []).slice(), irem: String(i.remark || '').trim(), src: 'new', earlier: '', status: 'waiting', issued: [] }); });
       save(); ui.sheet = null; renderSheet(); render(); toast('Request saved.'); break; }
     case 'bulkEdit': ui.form = { start: nextSlip(), allDate: today(), rows: bulkList().map(r => ({ req: r.req, newReq: r.req, store: r.store, n: r.w.length, slip: (r.w.find(l => l.slip) || {}).slip || '', date: r.date, rcv: (r.lines.find(l => l.rcv) || {}).rcv || (S.stores[r.store] || {}).rcv || '' })) }; ui.sheet = { kind: 'bulk' }; renderSheet(); break;
     case 'bulkAuto': { const f = ui.form; const m = String(f.start || '').trim().toUpperCase().match(/^(.*?)(\d+)$/); if (!m) { toast('Type the first Slip No, ending in a number, e.g. JV/920'); break; }
@@ -3969,7 +4004,7 @@ document.addEventListener('click', async ev => {
     case 'nrPick': { const st = S.stock[v]; ui.form.items.push({ code: v, name: st.name, uom: st.uom, qty: '' }); ui.form.q = ''; renderSheet(); const el = document.querySelector('[data-nrq="' + (ui.form.items.length - 1) + '"]'); if (el) el.focus(); break; }
     case 'nrDel': ui.form.items.splice(+v, 1); renderSheet(); break;
     case 'nrSave': { const f = ui.form; const st = f.store.trim().toUpperCase(); reqFree(f.req);
-      f.items.forEach(it => S.lines.push({ id: nid(), req: f.req.trim(), store: st, date: f.date || today(), code: it.code, qty: parseFloat(it.qty), rcv: f.rcv || '', slip: (f.slip || '').trim().toUpperCase(), remark: (f.remark || '').trim(), src: 'new', earlier: '', status: 'waiting', issued: [] }));
+      f.items.forEach(it => S.lines.push({ id: nid(), req: f.req.trim(), store: st, date: f.date || today(), code: it.code, qty: parseFloat(it.qty), rcv: f.rcv || '', slip: (f.slip || '').trim().toUpperCase(), remark: (f.remark || '').trim(), cons: (f.cons || []).slice(), irem: String(it.remark || '').trim(), src: 'new', earlier: '', status: 'waiting', issued: [] }));
       if (!S.stores[st]) S.stores[st] = { rcv: f.rcv || '', rname: '' };
       save(); ui.sheet = null; renderSheet(); render(); toast('Request ' + f.req + ' saved for ' + st + '.'); break; }
     case 'doneOpenDay': { const f = fltGet('done'); f.id = v; f.rd = ''; ui.view = 'done'; render(); window.scrollTo(0, 0); break; }
@@ -3994,7 +4029,7 @@ document.addEventListener('click', async ev => {
           items: g.items.map(it => ({ code: it.code, name: it.name || itemName(it.code), uom: it.uom || itemUom(it.code), qty: parseFloat(it.qty), remark: '' })) }; S.returns.push(rec); made.push(rec); });
         ui.tab = 'reg'; ui.reg.type = 'return'; save(); ui.sheet = null; renderSheet(); render(); if (v === 'cuims' && made[0]) startReturnJob(made[0]); break; }
       { const f = ui.form; let n = 0; f.groups.forEach(g => reqFree(g.req));
-      f.groups.forEach(g => { const st = g.store.toUpperCase(); g.items.forEach(it => { S.lines.push({ id: nid(), req: g.req.trim(), store: st, date: f.date || today(), code: it.code, qty: parseFloat(it.qty), rcv: g.rcv || '', slip: (g.slip || '').toUpperCase(), remark: (g.remark || '').trim(), src: 'new', earlier: '', status: 'waiting', issued: [] }); n++; });
+      f.groups.forEach(g => { const st = g.store.toUpperCase(); g.items.forEach(it => { S.lines.push({ id: nid(), req: g.req.trim(), store: st, date: f.date || today(), code: it.code, qty: parseFloat(it.qty), rcv: g.rcv || '', slip: (g.slip || '').toUpperCase(), cons: (g.cons || []).slice(), irem: String(it.remark || '').trim(), remark: (g.remark || '').trim(), src: 'new', earlier: '', status: 'waiting', issued: [] }); n++; });
         if (!S.stores[st]) S.stores[st] = { rcv: g.rcv || '', rname: '' }; });
       save(); ui.sheet = null; renderSheet(); render(); toast(n + ' articles saved in ' + f.groups.length + ' requests.'); break; }
     case 'doneTog': ui.doneOpen[v] = !ui.doneOpen[v]; render(); break;
@@ -4038,7 +4073,7 @@ document.addEventListener('click', async ev => {
       undoArm('markSave');
       const at = new Date((f.date || today()) + 'T' + (f.time || timeNow())).toISOString();
       S.entries.push({ id: nid(), slip, serial: String(f.serial || '').trim(), store: f.store, rcv: f.rcv, rname: rname(f.rcv), at, date: f.date || today(), time: f.time || timeNow(), by: { name: f.byName || '', emp: f.byEmp || '' }, kind: 'manual', remarks: '',
-        items: ls.map(l => ({ lineId: l.id, req: l.req, code: l.code, name: itemName(l.code), uom: itemUom(l.code), qty: l.qty, remark: l.remark || remarkFor(l.date) })) });
+        items: ls.map(l => ({ lineId: l.id, req: l.req, code: l.code, name: itemName(l.code), uom: itemUom(l.code), qty: l.qty, remark: lineRemark(l).slice(0, RM_MAX) })) });
       ls.forEach(l => { l.status = 'issued'; l.issued.push({ slip, serial: String(f.serial || '').trim(), at }); if (S.stock[l.code]) S.stock[l.code].qty = Math.round((S.stock[l.code].qty - l.qty) * 1000) / 1000; });
       save(); toast(slip + ' saved. Add the next slip if there is one.');
       const W2 = S.lines.filter(l => l.req === f.req && l.status === 'waiting'); f.pick = {}; W2.forEach(l => f.pick[l.id] = 1); f.slip = nextSlip(); f.serial = ''; renderSheet(); render(); break; }
@@ -4208,6 +4243,14 @@ document.addEventListener('click', async ev => {
     case 'ahClr': ui.sheet.code = ''; ui.sheet.q = ''; renderSheet(); { const i = document.querySelector('[data-ahq]'); if (i) i.focus(); } break;
     case 'ahF': ui.sheet.f[t.dataset.k] = v; renderSheet(); break;
     case 'ahOpen': ui.sheet = null; renderSheet(); ui.countId = v; ui.view = 'count'; render(); window.scrollTo(0, 0); break;
+    case 'twcOpen': { const o = consObj(v); const st = String(t.dataset.d || '').toUpperCase(); o.cons = st ? [allStores().find(x => x.toUpperCase() === st) || st] : []; if (!o.cons.length) o.cons = ['*']; renderSheet(); break; }
+    case 'twcClr': consObj(v).cons = []; renderSheet(); break;
+    case 'twcT': { const o = consObj(v), d = t.dataset.d; let c = (o.cons || []).slice(); if (d === '*') c = c.includes('*') ? [] : ['*']; else { c = c.filter(x => x !== '*'); c = c.includes(d) ? c.filter(x => x !== d) : c.concat(d); c.sort(byStore); } o.cons = c; renderSheet(); break; }
+    case 'twAllT': { S.twAll = S.twAll || []; S.twAll = S.twAll.includes(v) ? S.twAll.filter(x => x !== v) : S.twAll.concat(v); save(); render(); break; }
+    case 'twMode': S.twMode = v; save(); render(); break;
+    case 'nrRem': ui.form.items[+v].remOpen = true; renderSheet(); { const i = document.querySelector('[data-nrr="' + v + '"]'); if (i) i.focus(); } break;
+    case 'btRem': { const [g, i2] = v.split('|').map(Number); ui.form.groups[g].items[i2].remOpen = true; renderSheet(); const i = document.querySelector('[data-btr="' + v + '"]'); if (i) i.focus(); break; }
+    case 'stRem': { const s2 = ui.sheet; s2.remOpen = s2.remOpen || {}; s2.remOpen[v] = true; renderSheet(); const i = document.querySelector('[data-strm="' + v + '"]'); if (i) i.focus(); break; }
     case 'rcvOpen': ui.sheet = { kind: 'rcvFind', q: '', sel: {}, step: 1 }; renderSheet(); { const i = document.querySelector('[data-rcvq]'); if (i) i.focus(); } break;
     case 'rcvSel': { const sel = ui.sheet.sel; sel[v] = sel[v] === false; renderSheet(); break; }
     case 'rcvAll': { const F = rcvFind(ui.sheet.q), all = F.pend.every(r => ui.sheet.sel[r.req] !== false); F.pend.forEach(r => ui.sheet.sel[r.req] = !all); renderSheet(); break; }
@@ -4467,6 +4510,10 @@ document.addEventListener('input', ev => {
   if (el.dataset.bk) { ui.sheet[el.dataset.bk] = el.value; return; }
   if (el.dataset.cr) { const [w, k] = el.dataset.cr.split('|'); ui.cred = ui.cred || {}; ui.cred[w] = ui.cred[w] || {}; ui.cred[w][k] = el.value; return; }
   if (el.dataset.corr != null) { ui.form.rows[+el.dataset.corr].final = el.value; return; }
+  if (el.dataset.twnick) { S.twNick = S.twNick || {}; const v2 = el.value.trim(); if (v2) S.twNick[el.dataset.twnick] = v2; else delete S.twNick[el.dataset.twnick]; save(); const pv = document.getElementById('twAllPrev'); if (pv) pv.textContent = twAllPrevText(); return; }
+  if (el.dataset.nrr != null) { ui.form.items[+el.dataset.nrr].remark = el.value; return; }
+  if (el.dataset.btr) { const [g, i2] = el.dataset.btr.split('|').map(Number); ui.form.groups[g].items[i2].remark = el.value; return; }
+  if (el.dataset.strm) { const l = S.lines.find(x => String(x.id) === String(el.dataset.strm)); if (l) { l.irem = el.value; save(true); } return; }
   if (el.dataset.ipq) { const k = el.dataset.ipq; ui.ipq = ui.ipq || {}; ui.ipq[k] = el.value; const b = document.getElementById(ipId(k)); if (b) b.innerHTML = ipList(k, el.value); return; }
   if (el.dataset.ahq) { ui.sheet.q = el.value; ui.sheet.code = ''; const b = document.getElementById(ipId('ah')); if (b) b.innerHTML = ipList('ah', el.value); return; }
   if (el.dataset.raiq) { ui.sheet.q = el.value; const b = document.getElementById('raiRes'); if (b) b.innerHTML = raiResults(el.value); return; }
@@ -4638,3 +4685,5 @@ setTimeout(() => { stockBoot().catch(() => {}); }, 300);
 setTimeout(() => { const b = document.getElementById('boot'); if (b) { b.style.transition = 'opacity .35s'; b.style.opacity = '0'; setTimeout(() => b.remove(), 400); } }, 650);
 if (S.sync.url && S.sync.auto && (S.sync.dirty || !S.sync.at)) setTimeout(() => syncNow(true), 5000);
 if (Date.now() - (S.lastUpdateCheck || 0) > 12 * 3600e3) setTimeout(() => checkUpdate(false), 3000);
+
+document.addEventListener('input', ev => { const d = ev.target && ev.target.dataset; if (!d) return; if (d.nr === 'remark' || d.f === 'remark' || (d.bg && d.bg.endsWith('|remark')) || d.nr === 'date' || d.f === 'date') consRefresh(); });
