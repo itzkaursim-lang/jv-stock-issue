@@ -81,7 +81,14 @@ const RM_MAX = 100;
 const twNick = st => String(((S.twNick || {})[st] || '')).trim() || st;
 const andJoin = a => a.length < 2 ? (a[0] || '') : a.slice(0, -1).map(x => String(x).trim()).join(',') + ' & ' + String(a[a.length - 1]).trim();
 function twAllList() { return (S.twAll && S.twAll.length ? S.twAll : []).slice().sort(byStore); }
-function consNames(cons, short) { if (!cons || !cons.length) return ''; if (cons.includes('*')) return (short || S.twMode !== 'names' || !twAllList().length) ? 'All Towers' : andJoin(twAllList().map(twNick)); return andJoin(cons.map(twNick)); }
+function twGroupsOk() { return (S.twGroups || []).filter(g => String(g.label || '').trim() && (g.members || []).length > 1); }
+function groupedNames(list) { const sel = list.slice().sort(byStore), used = new Set(), out = [];
+  const gs = twGroupsOk().slice().sort((a, b) => b.members.length - a.members.length);
+  const hits = gs.filter(g => g.members.every(m => sel.includes(m)));
+  const pos = new Map(); hits.forEach(g => { if (g.members.some(m => used.has(m))) return; g.members.forEach(m => used.add(m)); pos.set(Math.min(...g.members.map(m => sel.indexOf(m))), g.label.trim()); });
+  sel.forEach((m, i) => { if (pos.has(i)) out.push(pos.get(i)); if (!used.has(m)) out.push(twNick(m)); }); return out; }
+function consGroupsUsed(cons) { const list = cons.includes('*') ? twAllList() : cons; return twGroupsOk().filter(g => g.members.every(m => list.includes(m))).map(g => g.label.trim()); }
+function consNames(cons, short) { if (!cons || !cons.length) return ''; if (cons.includes('*')) return (short || S.twMode !== 'names' || !twAllList().length) ? 'All Towers' : andJoin(groupedNames(twAllList())); return andJoin(groupedNames(cons)); }
 function composeRemark(cons, custom, date) {
   custom = String(custom || '').trim(); const has = cons && cons.length;
   const mk = short => { const p = []; if (has) p.push('Consolidated Request for ' + consNames(cons, short)); if (custom) p.push(custom); if ((has || !custom) && remarkFor(date)) p.push(remarkFor(date)); return p.join(', '); };
@@ -89,8 +96,8 @@ function composeRemark(cons, custom, date) {
 const lineRemark = l => String(l.irem || '').trim() || composeRemark(l.cons, l.remark, l.date);
 function consObj(key) { if (key.startsWith('bg|')) return ui.form.groups[+key.split('|')[1]]; return ui.form; }
 function consPrevHtml(key) { const o = consObj(key); if (!o) return ''; const date = ui.form.date || o.date || today(); const t = composeRemark(o.cons, o.remark, date); if (!t) return '<span class="note">No remark: request is for today.</span>';
-  const over = t.length > RM_MAX;
-  return '<div class="row" style="gap:8px;align-items:flex-start"><span style="flex:1;min-width:0;font-size:14px;line-height:1.35">' + esc(over ? t.slice(0, RM_MAX) : t) + (over ? '<s style="color:#C0395A">' + esc(t.slice(RM_MAX)) + '</s>' : '') + '</span><span class="cnt' + (over ? ' bad' : '') + '">' + t.length + '/' + RM_MAX + '</span></div>' + (over ? overAlert(t.length) : ''); }
+  const over = t.length > RM_MAX, gu = o.cons && o.cons.length && !(o.cons.includes('*') && S.twMode !== 'names') ? consGroupsUsed(o.cons) : [];
+  return (gu.length ? '<div class="note" style="color:#5B46B0;margin-bottom:2px">Group used: ' + gu.map(esc).join(', ') + '</div>' : '') + '<div class="row" style="gap:8px;align-items:flex-start"><span style="flex:1;min-width:0;font-size:14px;line-height:1.35">' + esc(over ? t.slice(0, RM_MAX) : t) + (over ? '<s style="color:#C0395A">' + esc(t.slice(RM_MAX)) + '</s>' : '') + '</span><span class="cnt' + (over ? ' bad' : '') + '">' + t.length + '/' + RM_MAX + '</span></div>' + (over ? overAlert(t.length) : ''); }
 function overAlert(n) { return '<div class="ralert">' + ico('alert', 18) + '<span><b>' + n + ' characters. CUIMS takes only ' + RM_MAX + '.</b> The struck-out part will be cut. Rename tower nicknames in Settings › Stores, or pick fewer towers.</span></div>'; }
 async function consOk(list) { for (const o of list) { if (!o || !o.cons || !o.cons.length) continue; const t = composeRemark(o.cons, o.remark, ui.form.date || o.date || today()); if (t.length > RM_MAX && !(await uiConfirm('Remark is ' + t.length + ' characters, but CUIMS takes only ' + RM_MAX + '. It will be cut to:\n\n"' + t.slice(0, RM_MAX) + '"\n\nRename tower nicknames in Settings › Stores to fit.', 'Save anyway', true))) return false; } return true; }
 function consBlock(key, store) { const o = consObj(key), c = o.cons || [];
@@ -109,6 +116,10 @@ function reqCons(req) { if (!req) return null; const l = S.lines.find(x => x.req
 const CONS_ICO = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h6v5H4zM14 6h6v5h-6zM9 18h6M12 11v7M7 11v2h10v-2"/></svg>';
 function consTag(cons) { return cons && cons.length ? '<span class="ctag">' + CONS_ICO + 'Consolidated · ' + esc(consNames(cons, true)) + '</span>' : ''; }
 function consBanner(l) { if (!l || !l.cons || !l.cons.length) return ''; const t = composeRemark(l.cons, l.remark, l.date); return '<div class="consban"><b>' + CONS_ICO + ' Consolidated request · ' + esc(consNames(l.cons, true)) + '</b><span>Issued on ' + esc(l.store) + '. CUIMS remark: ' + esc(t.slice(0, RM_MAX)) + (t.length > RM_MAX ? '<s style="color:#C0395A">' + esc(t.slice(RM_MAX)) + '</s>' : '') + '</span>' + (t.length > RM_MAX ? overAlert(t.length) : '') + '</div>'; }
+function twGroupsHtml() { const pool = twAllList().length ? twAllList() : allStores().filter(x => (S.twNick || {})[x]);
+  return (S.twGroups || []).map(g => '<div class="twg"><div class="row" style="gap:8px"><input type="text" data-twg="' + g.id + '" value="' + esc(g.label || '') + '" placeholder="Write in remark as, e.g. NC1-6" maxlength="30" style="flex:1"><button class="xbtn" data-a="twgDel" data-v="' + g.id + '" aria-label="Delete group">' + ico('x', 16) + '</button></div>' +
+    '<div class="fchips" style="flex-wrap:wrap">' + pool.map(t => '<button class="chip' + ((g.members || []).includes(t) ? ' on' : '') + '" data-a="twgT" data-v="' + g.id + '" data-d="' + esc(t) + '">' + esc(twNick(t)) + '</button>').join('') + '</div>' +
+    '<div class="note">' + ((g.members || []).length > 1 && String(g.label || '').trim() ? esc(andJoin(g.members.slice().sort(byStore).map(twNick))) + ' → <b>' + esc(g.label.trim()) + '</b>' : 'Give a name and tap at least 2 towers.') + '</div></div>').join(''); }
 function consRefresh() { document.querySelectorAll('[data-consprev]').forEach(e => { e.innerHTML = '<div class="note" style="margin-bottom:2px">Remark on CUIMS</div>' + consPrevHtml(e.dataset.consprev); }); }
 const itemName = c => (S.stock[c] && S.stock[c].name) || (allOn() && ALL[c] && ALL[c].name) || (findItemAnywhere(c) || {}).name || 'Unknown item';
 const itemUom = c => (S.stock[c] && S.stock[c].uom) || (allOn() && ALL[c] && ALL[c].uom) || (findItemAnywhere(c) || {}).uom || '';
@@ -1122,6 +1133,7 @@ function vSet() {
   { const tw = allSt, inAll = new Set(S.twAll || []);
     h += '<div class="card"><div class="pad col" style="gap:6px"><h3>Tower nicknames for remarks</h3><div class="note">Used in "Consolidated Request for …" remarks. CUIMS allows ' + RM_MAX + ' characters, so keep nicknames short. Tick the towers that make up <b>All Towers</b>.</div></div>' +
       tw.map(st => '<div class="line row" style="flex-direction:row;align-items:center;gap:10px"><span style="flex:1;min-width:0"><b style="font-size:14px">' + esc(st) + '</b></span><input type="text" data-twnick="' + esc(st) + '" value="' + esc((S.twNick || {})[st] || '') + '" placeholder="Nickname" maxlength="24" style="width:120px"><label class="chk" style="min-height:0;gap:6px;font-size:13px"><input type="checkbox" data-a="twAllT" data-v="' + esc(st) + '"' + (inAll.has(st) ? ' checked' : '') + '>All</label></div>').join('') +
+      '<div class="pad col" style="gap:8px;border-top:1px solid #EEEAF6"><b style="font-size:14px">Tower groups</b><div class="note">When every tower of a group is picked, the remark writes the group name instead. Example: NC1 to NC6 → "NC1-6".</div>' + twGroupsHtml() + '<button class="btn" data-a="twgAdd">+ Add group</button></div>' +
       '<div class="pad col" style="gap:8px"><b style="font-size:14px">When I pick All Towers, the remark shows</b><div class="seg"><button data-a="twMode" data-v="all" class="' + (S.twMode !== 'names' ? 'on' : '') + '">Just "All Towers"</button><button data-a="twMode" data-v="names" class="' + (S.twMode === 'names' ? 'on' : '') + '">Every tower name</button></div>' +
       '<div class="consprev"><div class="note">Preview</div><div id="twAllPrev">' + twAllPrevHtml() + '</div></div></div></div>'; }
   const stores = Object.keys(S.stores).sort();
@@ -4253,6 +4265,9 @@ document.addEventListener('click', async ev => {
     case 'twcClr': consObj(v).cons = []; consObj(v).consOn = false; renderSheet(); break;
     case 'twcT': { const o = consObj(v), d = t.dataset.d; let c = (o.cons || []).slice(); if (d === '*') c = c.includes('*') ? [] : ['*']; else { c = c.filter(x => x !== '*'); c = c.includes(d) ? c.filter(x => x !== d) : c.concat(d); c.sort(byStore); } o.cons = c; renderSheet(); break; }
     case 'twAllT': { S.twAll = S.twAll || []; S.twAll = S.twAll.includes(v) ? S.twAll.filter(x => x !== v) : S.twAll.concat(v); save(); render(); break; }
+    case 'twgAdd': S.twGroups = (S.twGroups || []).concat({ id: 'g' + Date.now(), label: '', members: [] }); save(); render(); { const i = document.querySelector('[data-twg]:last-of-type'); const all = document.querySelectorAll('[data-twg]'); if (all.length) all[all.length - 1].focus(); } break;
+    case 'twgDel': { const g = (S.twGroups || []).find(x => x.id === v); if (g && (g.label || g.members.length) && !(await uiConfirm('Delete group "' + (g.label || 'unnamed') + '"?', 'Delete', true))) break; S.twGroups = (S.twGroups || []).filter(x => x.id !== v); save(); render(); break; }
+    case 'twgT': { const g = (S.twGroups || []).find(x => x.id === v); if (!g) break; const d = t.dataset.d; g.members = g.members.includes(d) ? g.members.filter(x => x !== d) : g.members.concat(d); save(); render(); break; }
     case 'twMode': S.twMode = v; save(); render(); break;
     case 'nrRem': ui.form.items[+v].remOpen = true; renderSheet(); { const i = document.querySelector('[data-nrr="' + v + '"]'); if (i) i.focus(); } break;
     case 'btRem': { const [g, i2] = v.split('|').map(Number); ui.form.groups[g].items[i2].remOpen = true; renderSheet(); const i = document.querySelector('[data-btr="' + v + '"]'); if (i) i.focus(); break; }
@@ -4516,6 +4531,7 @@ document.addEventListener('input', ev => {
   if (el.dataset.bk) { ui.sheet[el.dataset.bk] = el.value; return; }
   if (el.dataset.cr) { const [w, k] = el.dataset.cr.split('|'); ui.cred = ui.cred || {}; ui.cred[w] = ui.cred[w] || {}; ui.cred[w][k] = el.value; return; }
   if (el.dataset.corr != null) { ui.form.rows[+el.dataset.corr].final = el.value; return; }
+  if (el.dataset.twg) { const g = (S.twGroups || []).find(x => x.id === el.dataset.twg); if (g) { g.label = el.value; save(); const pv = document.getElementById('twAllPrev'); if (pv) pv.innerHTML = twAllPrevHtml(); const n = el.closest('.twg') && el.closest('.twg').querySelector('.note:last-child'); if (n) n.innerHTML = g.members.length > 1 && g.label.trim() ? esc(andJoin(g.members.slice().sort(byStore).map(twNick))) + ' → <b>' + esc(g.label.trim()) + '</b>' : 'Give a name and tap at least 2 towers.'; } return; }
   if (el.dataset.twnick) { S.twNick = S.twNick || {}; const v2 = el.value.trim(); if (v2) S.twNick[el.dataset.twnick] = v2; else delete S.twNick[el.dataset.twnick]; save(); const pv = document.getElementById('twAllPrev'); if (pv) pv.innerHTML = twAllPrevHtml(); return; }
   if (el.dataset.nrr != null) { ui.form.items[+el.dataset.nrr].remark = el.value; return; }
   if (el.dataset.btr) { const [g, i2] = el.dataset.btr.split('|').map(Number); ui.form.groups[g].items[i2].remark = el.value; return; }
