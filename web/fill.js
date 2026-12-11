@@ -531,11 +531,15 @@
     st = st.map(function (x, i) { return [x[0], x[1] && st.slice(0, i).every(function (y) { return y[1]; })]; });
     return '<div style="background:' + C.soft + ';border-radius:20px;padding:2px 16px">' + st.map(function (x, i) { var now = !x[1] && st.slice(0, i).every(function (y) { return y[1]; });
       return '<div style="display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid ' + C.line + '"><span style="width:24px;height:24px;border-radius:50%;display:flex;align-items:center;justify-content:center;flex:none;' + (x[1] ? 'background:' + C.ok + '">' + ic('ok', 12, '#fff') : now ? 'background:' + C.ink + ';box-shadow:0 0 0 4px rgba(20,20,20,.12)">' : 'border:2px solid #D8D5E2">') + '</span><b style="font:' + (x[1] || now ? 700 : 600) + ' 14px ' + F + ';color:' + (x[1] || now ? C.ink : C.mute) + '">' + x[0] + '</b></div>'; }).join('') + '</div>'; }
+  function erpSteps(j) { var st = (j.es && j.es.n === j.codes[j.idx || 0]) ? j.es.st : 'paste', ord = { paste: 0, read: 2, clear: 3 }, k = ord[st] || 0;
+    var L = [['Paste name', 0], ['Click outside', 1], ['Read Stock', 2], ['CLEAR', 3]];
+    return '<div style="display:flex;gap:6px">' + L.map(function (x) { var done = x[1] < k, now = x[1] === k || (k === 2 && x[1] === 2);
+      return '<span style="flex:1;text-align:center;padding:8px 4px;border-radius:14px;font:700 12px ' + F + ';' + (done ? 'background:#E3F5EA;color:#1F7A47' : now ? 'background:' + C.ink + ';color:#fff' : 'background:' + C.soft + ';color:' + C.mute) + '">' + (done ? '✓ ' : '') + x[0] + '</span>'; }).join('') + '</div>'; }
   function erpPanel(j) { if (!j.ready && active(j)) return hero('ERP Variance · step 3 of 3', 'Issue screen stock', null, C.ink) + wrap(statusCard('run', 'Setting up the Issue screen', 'Issue · Department · Offline, then the Code box appears') + erpSetupCard() + row2(btn(j.paused ? 'resume' : 'pause', j.paused ? 'Resume' : 'Pause', ''), btn('cancel', 'Stop', 'link')) + credit());
     var n = (j.codes || []).length, d = Math.min(j.idx || 0, n), all = (j.total || n), bef = j.before || 0, R = j.res || {}, nf = 0; for (var k in R) if (R[k].nf) nf++;
     var pct = all ? Math.round((bef + d) / all * 100) : 0;
-    return hero('ERP Variance · step 3 of 3', 'Issue screen stock', null, C.ink) + wrap(statusCard('run', d < n ? 'Reading ' + j.codes[d] : 'Finished', (bef + d) + ' of ' + all + ' articles · ' + (j.byName ? 'name → list → Stock → CLEAR · ' : '') + 'never taps ADD' + (nf ? ' · ' + nf + ' not found' : '')) +
-      '<div style="height:10px;border-radius:99px;background:' + C.soft + ';overflow:hidden"><i style="display:block;height:100%;width:' + pct + '%;border-radius:99px;background:linear-gradient(90deg,#B9A7FF,#F6A8EE,#FFC48A)"></i></div>' +
+    return hero('ERP Variance · step 3 of 3', 'Issue screen stock', null, C.ink) + wrap(statusCard('run', d < n ? j.codes[d] : 'Finished', (bef + d) + ' of ' + all + ' articles · never taps ADD' + (nf ? ' · ' + nf + ' not found' : '')) +
+      (j.byName && d < n ? erpSteps(j) : '') + '<div style="height:10px;border-radius:99px;background:' + C.soft + ';overflow:hidden"><i style="display:block;height:100%;width:' + pct + '%;border-radius:99px;background:linear-gradient(90deg,#B9A7FF,#F6A8EE,#FFC48A)"></i></div>' +
       '<div style="background:' + C.soft + ';border-radius:20px;padding:2px 16px">' + (j.codes || []).slice(Math.max(0, d - 3), d + 2).map(function (c) { var x = R[c]; return '<div style="display:flex;justify-content:space-between;gap:10px;padding:9px 0;border-bottom:1px solid ' + C.line + '"><b style="font:700 14px ' + F + '">' + esc(c) + '</b><span style="font:600 13px ' + F + ';color:' + (x ? (x.nf ? C.noInk : C.okInk) : C.mute) + '">' + esc(x ? (x.nf ? 'not found' : 'Stock ' + x.s) : c === j.codes[d] ? 'reading…' : 'waiting') + '</span></div>'; }).join('') + '</div>' +
       row2(btn(j.paused ? 'resume' : 'pause', j.paused ? 'Resume' : 'Pause', ''), btn('cancel', 'Stop', 'link')) + credit()); }
   function paintInner2() {
@@ -739,40 +743,39 @@
     if (sb && sb.value) { try { sb.value = ''; } catch (e) {} }
     try { document.body.click(); } catch (e) {}
   }
-  // type the exact item name, pick it from the CUIMS drop-down, read Stock, tap CLEAR. Never ADD.
+  // paste the whole item name, click outside, read Stock, tap CLEAR. Never ADD.
+  // every step is saved first, so a CUIMS reload (after the name or after CLEAR) never repeats an article
   async function erpByName(j, name) {
     var ib = $('txtItem'); if (!ib) pauseWith('Item Name box not found on the Issue screen');
-    var want = erpN(name), hint = (j.hint || {})[name] || '';
-    var key = function (el, type, ch) { var kc = ch ? ch.charCodeAt(0) : 0; el.dispatchEvent(new KeyboardEvent(type, { key: ch, keyCode: kc, which: kc, bubbles: true })); if (jq) { try { jq(el).trigger(jq.Event(type, { keyCode: kc, which: kc })); } catch (e) {} } };
-    if (ib.value) await erpClear();
-    ib = $('txtItem'); ib.focus(); ib.value = ''; fire(ib, 'input');
-    for (var i = 0; i < name.length; i++) { var ch = name[i]; ib.value += ch; key(ib, 'keydown', ch); key(ib, 'keypress', ch); fire(ib, 'input'); key(ib, 'keyup', ch); await sleep(45); }
-    if (jq) { try { jq(ib).autocomplete('search', ib.value); } catch (e) {} }
-    var pick = null, t0 = Date.now();
-    var ok = function (t) { var x = erpN(t); if (!x) return 0; if (x === want) return 3; var rest = x.indexOf(want) === 0 ? x.slice(want.length) : x.lastIndexOf(want) === x.length - want.length ? x.slice(0, x.length - want.length) : null;
-      if (rest == null) return 0; rest = rest.replace(/[\s\-–:|,()\[\]]/g, ''); if (!rest) return 3; if (/^[A-Z]{1,5}-?\d+$/.test(rest)) return hint && rest.replace('-', '') === hint.toUpperCase().replace('-', '') ? 3 : 2; return 0; };
-    while (Date.now() - t0 < 7000 && !pick) {
-      var best = null, bs = 0;
-      document.querySelectorAll('li,a,div,span,td').forEach(function (el) { if (el === ib || el.offsetParent === null || bar.contains(el) || el.closest('#jvPeekChip')) return; var t = (el.textContent || '').trim(); if (!t || t.length > 160) return;
-        if (Array.prototype.some.call(el.children, function (c) { return c.offsetParent !== null && ok(c.textContent) > 0; })) return; var sc = ok(t); if (sc > bs) { bs = sc; best = el; } });
-      if (best) pick = best; else await sleep(250);
+    var now = Date.now(), es = j.es && j.es.n === name ? j.es : null, want = erpN(name);
+    if (!es) { es = j.es = { n: name, st: 'paste', at: now }; save(j); }
+    if (es.st === 'paste') {
+      if (ib.value && erpN(ib.value) !== want) { ib.value = ''; var cb0 = $('txtFinalCode'); if (cb0) cb0.value = ''; }
+      es.st = 'read'; es.at = Date.now(); j.es = es; save(j);
+      ib.focus(); ib.value = name;
+      fire(ib, 'input'); fire(ib, 'change');
+      if (jq) { try { jq(ib).trigger('change'); } catch (e) {} }
+      ib.blur(); ib.dispatchEvent(new FocusEvent('blur', { bubbles: false })); ib.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+      if (jq) { try { jq(ib).trigger('blur'); } catch (e) {} }
+      try { document.body.click(); } catch (e) {}
+      log(j, name + ': pasted, clicked outside');
+      await idle(500); return;
     }
-    var got = null;
-    if (pick) {
-      var tgt = pick.closest('li') || pick;
-      [tgt, pick].forEach(function (t) { ['mouseover', 'mouseenter', 'mousemove', 'mousedown', 'mouseup', 'click'].forEach(function (e) { t.dispatchEvent(new MouseEvent(e, { bubbles: true, cancelable: true, view: window })); }); });
-      if (jq) { try { jq(pick).trigger('mouseenter').trigger('mousedown').trigger('click'); jq(tgt).trigger('mouseenter').trigger('click'); } catch (e) {} }
-      await idle(500);
-      var t1 = Date.now();
-      while (Date.now() - t1 < 7000) { var nm = $('txtItem'), sb = stockBox(), cb = $('txtFinalCode'), nv = nm ? nm.value.trim() : '', sv = sb ? numOf(sb.value != null ? sb.value : sb.textContent) : null;
+    if (es.st === 'read') {
+      var got = null, t0 = Date.now();
+      while (Date.now() - t0 < 2500) { var nm = $('txtItem'), sb = stockBox(), cb = $('txtFinalCode'), nv = nm ? nm.value.trim() : '', sv = sb ? numOf(sb.value != null ? sb.value : sb.textContent) : null;
         if (nv && sv != null && erpN(nv).indexOf(want) >= 0) { got = { s: sv, n: nv, c: cb ? cb.value.trim().toUpperCase() : '', u: (($('txtUOM') || $('txtUnit') || {}).value || '').trim() }; break; }
-        await sleep(250); }
+        await sleep(300); }
+      if (!got && Date.now() - es.at < 9000) return 'wait';
+      j = job(); j.res = j.res || {};
+      if (got) { j.res[name] = got; log(j, name + ': stock ' + got.s + (got.c ? ' (' + got.c + ')' : '')); } else { j.res[name] = { nf: 1 }; log(j, name + ': no stock shown on the Issue screen', true); }
+      j.idx = (j.idx || 0) + 1; j.es = { n: name, st: 'clear', at: Date.now() }; save(j);
+      if (j.idx % 20 === 0) ev('erp', { run: j.run, res: j.res, done: false });
+      var cl = addRowClear(); if (cl) { try { cl.click(); } catch (e) {} }
+      await idle(400);
+      var ib2 = $('txtItem'); if (ib2 && ib2.value) { ib2.value = ''; var cb2 = $('txtFinalCode'); if (cb2) cb2.value = ''; }
+      return;
     }
-    if (got) { j.res[name] = got; log(j, name + ': stock ' + got.s + (got.c ? ' (' + got.c + ')' : '')); }
-    else { j.res[name] = { nf: 1 }; log(j, name + ': not in the Issue screen list', true); }
-    await erpClear();
-    j.idx++; save(j);
-    if (j.idx % 20 === 0) ev('erp', { run: j.run, res: j.res, done: false });
   }
   async function stepErp(j) {
     j.res = j.res || {}; j.idx = j.idx || 0;
@@ -789,7 +792,7 @@
     if (ity && ity.value !== 'Offline') { guard(j, 'erpOff'); ity.value = 'Offline'; fire(ity, 'change'); log(j, 'Issue Type = Offline'); save(j); await idle(800); return; }
     if (!$('txtFinalCode')) { j.tries.erpBox = (j.tries.erpBox || 0) + 1; save(j); if (j.tries.erpBox > 20) pauseWith('The Code box did not appear after Issue · Department · Offline. Check the page, then tap Resume.'); await sleep(600); return; }
     if (!j.ready) { j.ready = true; j.tries = {}; save(j); log(j, 'Issue screen ready · reading stock'); }
-    if (j.byName) return await erpByName(j, code);
+    if (j.byName) { if (j.es && j.es.st === 'clear') { j.es = null; save(j); var ibc = $('txtItem'); if (ibc && ibc.value) { var clb = addRowClear(); if (clb) { clb.click(); await idle(400); return; } ibc.value = ''; } } return await erpByName(j, code); }
     var cb = $('txtFinalCode');
     var nm = $('txtItem'), sb = stockBox();
     var prevName = nm ? nm.value : '';
