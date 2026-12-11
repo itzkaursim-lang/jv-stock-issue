@@ -534,7 +534,7 @@
   function erpPanel(j) { if (!j.ready && active(j)) return hero('ERP Variance · step 3 of 3', 'Issue screen stock', null, C.ink) + wrap(statusCard('run', 'Setting up the Issue screen', 'Issue · Department · Offline, then the Code box appears') + erpSetupCard() + row2(btn(j.paused ? 'resume' : 'pause', j.paused ? 'Resume' : 'Pause', ''), btn('cancel', 'Stop', 'link')) + credit());
     var n = (j.codes || []).length, d = Math.min(j.idx || 0, n), all = (j.total || n), bef = j.before || 0, R = j.res || {}, nf = 0; for (var k in R) if (R[k].nf) nf++;
     var pct = all ? Math.round((bef + d) / all * 100) : 0;
-    return hero('ERP Variance · step 3 of 3', 'Issue screen stock', null, C.ink) + wrap(statusCard('run', d < n ? 'Reading ' + j.codes[d] : 'Finished', (bef + d) + ' of ' + all + ' articles · never taps ADD' + (nf ? ' · ' + nf + ' not found' : '')) +
+    return hero('ERP Variance · step 3 of 3', 'Issue screen stock', null, C.ink) + wrap(statusCard('run', d < n ? 'Reading ' + j.codes[d] : 'Finished', (bef + d) + ' of ' + all + ' articles · ' + (j.byName ? 'name → list → Stock → CLEAR · ' : '') + 'never taps ADD' + (nf ? ' · ' + nf + ' not found' : '')) +
       '<div style="height:10px;border-radius:99px;background:' + C.soft + ';overflow:hidden"><i style="display:block;height:100%;width:' + pct + '%;border-radius:99px;background:linear-gradient(90deg,#B9A7FF,#F6A8EE,#FFC48A)"></i></div>' +
       '<div style="background:' + C.soft + ';border-radius:20px;padding:2px 16px">' + (j.codes || []).slice(Math.max(0, d - 3), d + 2).map(function (c) { var x = R[c]; return '<div style="display:flex;justify-content:space-between;gap:10px;padding:9px 0;border-bottom:1px solid ' + C.line + '"><b style="font:700 14px ' + F + '">' + esc(c) + '</b><span style="font:600 13px ' + F + ';color:' + (x ? (x.nf ? C.noInk : C.okInk) : C.mute) + '">' + esc(x ? (x.nf ? 'not found' : 'Stock ' + x.s) : c === j.codes[d] ? 'reading…' : 'waiting') + '</span></div>'; }).join('') + '</div>' +
       row2(btn(j.paused ? 'resume' : 'pause', j.paused ? 'Resume' : 'Pause', ''), btn('cancel', 'Stop', 'link')) + credit()); }
@@ -724,6 +724,56 @@
     var col = [].indexOf.call(hd.parentElement.children, hd), cell = tr.children[col]; return cell ? cell.querySelector('input,span') : null;
   }
   function numOf(v) { var t = String(v == null ? '' : v).replace(/,/g, '').trim(); return t === '' || isNaN(parseFloat(t)) ? null : parseFloat(t); }
+  function erpN(t) { return String(t || '').trim().toUpperCase().replace(/\s+/g, ' '); }
+  function addRowClear() {
+    var ib = $('txtItem'), tb = ib && ib.closest('table'); var scope = tb ? (tb.closest('table') || tb) : document;
+    var c = [].slice.call((scope || document).querySelectorAll('input[type="submit"],input[type="button"],button,a')).filter(function (x) { return vis(x) && /^\s*clear\s*$/i.test(x.value || x.textContent || '') && !/reset/i.test(x.id || ''); });
+    if (!c.length) c = [].slice.call(document.querySelectorAll('input[type="submit"],input[type="button"],button,a')).filter(function (x) { return vis(x) && /^\s*clear\s*$/i.test(x.value || x.textContent || '') && !/reset/i.test(x.id || ''); });
+    return c[0] || null;
+  }
+  async function erpClear() {
+    var cl = addRowClear(); if (cl) { try { cl.click(); } catch (e) {} await idle(500); }
+    var ib = $('txtItem'), cb = $('txtFinalCode'), sb = stockBox();
+    if (ib && ib.value) { ib.value = ''; fire(ib, 'input'); }
+    if (cb && cb.value) { cb.value = ''; }
+    if (sb && sb.value) { try { sb.value = ''; } catch (e) {} }
+    try { document.body.click(); } catch (e) {}
+  }
+  // type the exact item name, pick it from the CUIMS drop-down, read Stock, tap CLEAR. Never ADD.
+  async function erpByName(j, name) {
+    var ib = $('txtItem'); if (!ib) pauseWith('Item Name box not found on the Issue screen');
+    var want = erpN(name), hint = (j.hint || {})[name] || '';
+    var key = function (el, type, ch) { var kc = ch ? ch.charCodeAt(0) : 0; el.dispatchEvent(new KeyboardEvent(type, { key: ch, keyCode: kc, which: kc, bubbles: true })); if (jq) { try { jq(el).trigger(jq.Event(type, { keyCode: kc, which: kc })); } catch (e) {} } };
+    if (ib.value) await erpClear();
+    ib = $('txtItem'); ib.focus(); ib.value = ''; fire(ib, 'input');
+    for (var i = 0; i < name.length; i++) { var ch = name[i]; ib.value += ch; key(ib, 'keydown', ch); key(ib, 'keypress', ch); fire(ib, 'input'); key(ib, 'keyup', ch); await sleep(45); }
+    if (jq) { try { jq(ib).autocomplete('search', ib.value); } catch (e) {} }
+    var pick = null, t0 = Date.now();
+    var ok = function (t) { var x = erpN(t); if (!x) return 0; if (x === want) return 3; var rest = x.indexOf(want) === 0 ? x.slice(want.length) : x.lastIndexOf(want) === x.length - want.length ? x.slice(0, x.length - want.length) : null;
+      if (rest == null) return 0; rest = rest.replace(/[\s\-–:|,()\[\]]/g, ''); if (!rest) return 3; if (/^[A-Z]{1,5}-?\d+$/.test(rest)) return hint && rest.replace('-', '') === hint.toUpperCase().replace('-', '') ? 3 : 2; return 0; };
+    while (Date.now() - t0 < 7000 && !pick) {
+      var best = null, bs = 0;
+      document.querySelectorAll('li,a,div,span,td').forEach(function (el) { if (el === ib || el.offsetParent === null || bar.contains(el) || el.closest('#jvPeekChip')) return; var t = (el.textContent || '').trim(); if (!t || t.length > 160) return;
+        if (Array.prototype.some.call(el.children, function (c) { return c.offsetParent !== null && ok(c.textContent) > 0; })) return; var sc = ok(t); if (sc > bs) { bs = sc; best = el; } });
+      if (best) pick = best; else await sleep(250);
+    }
+    var got = null;
+    if (pick) {
+      var tgt = pick.closest('li') || pick;
+      [tgt, pick].forEach(function (t) { ['mouseover', 'mouseenter', 'mousemove', 'mousedown', 'mouseup', 'click'].forEach(function (e) { t.dispatchEvent(new MouseEvent(e, { bubbles: true, cancelable: true, view: window })); }); });
+      if (jq) { try { jq(pick).trigger('mouseenter').trigger('mousedown').trigger('click'); jq(tgt).trigger('mouseenter').trigger('click'); } catch (e) {} }
+      await idle(500);
+      var t1 = Date.now();
+      while (Date.now() - t1 < 7000) { var nm = $('txtItem'), sb = stockBox(), cb = $('txtFinalCode'), nv = nm ? nm.value.trim() : '', sv = sb ? numOf(sb.value != null ? sb.value : sb.textContent) : null;
+        if (nv && sv != null && erpN(nv).indexOf(want) >= 0) { got = { s: sv, n: nv, c: cb ? cb.value.trim().toUpperCase() : '', u: (($('txtUOM') || $('txtUnit') || {}).value || '').trim() }; break; }
+        await sleep(250); }
+    }
+    if (got) { j.res[name] = got; log(j, name + ': stock ' + got.s + (got.c ? ' (' + got.c + ')' : '')); }
+    else { j.res[name] = { nf: 1 }; log(j, name + ': not in the Issue screen list', true); }
+    await erpClear();
+    j.idx++; save(j);
+    if (j.idx % 20 === 0) ev('erp', { run: j.run, res: j.res, done: false });
+  }
   async function stepErp(j) {
     j.res = j.res || {}; j.idx = j.idx || 0;
     var code = (j.codes || [])[j.idx];
@@ -739,6 +789,7 @@
     if (ity && ity.value !== 'Offline') { guard(j, 'erpOff'); ity.value = 'Offline'; fire(ity, 'change'); log(j, 'Issue Type = Offline'); save(j); await idle(800); return; }
     if (!$('txtFinalCode')) { j.tries.erpBox = (j.tries.erpBox || 0) + 1; save(j); if (j.tries.erpBox > 20) pauseWith('The Code box did not appear after Issue · Department · Offline. Check the page, then tap Resume.'); await sleep(600); return; }
     if (!j.ready) { j.ready = true; j.tries = {}; save(j); log(j, 'Issue screen ready · reading stock'); }
+    if (j.byName) return await erpByName(j, code);
     var cb = $('txtFinalCode');
     var nm = $('txtItem'), sb = stockBox();
     var prevName = nm ? nm.value : '';

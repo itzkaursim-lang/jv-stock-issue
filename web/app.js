@@ -2001,22 +2001,26 @@ function erpGroups(run) {
   Object.keys(A).sort().forEach(c => add(c, A[c], 'rs')); Object.keys(B).sort().forEach(c => add(c, B[c], 'hs'));
   return order.map(k => { const g = G[k]; g.codes = [...new Set(g.rsCodes.concat(g.hsCodes))].filter(c => !c.startsWith('NC:')); g.read = (run.for === 'hs' ? g.hsCodes.concat(g.rsCodes) : g.rsCodes.concat(g.hsCodes)).find(c => !c.startsWith('NC:')) || null; return g; });
 }
+// by name (new checks): the Issue screen is searched by the exact item name, picked from the drop-down
+const erpRk = run => run.by === 'name' ? erpKey : (c => c);
 function erpCodes(run) { let L = erpGroups(run);
   L = erpScope(run, L);
+  if (run.by === 'name') return [...new Set(L.map(g => String(g.name).trim()).filter(Boolean))].sort();
   return [...new Set(L.map(g => g.read).filter(Boolean))].sort(); }
 const ERP_STORE = { rs: 'Ration Store', hs: 'Hospitality Store' };
 function erpScope(run, L) { if (run.for === 'rs' || run.for === 'hs') { const k = run.for; L = L.filter(g => (k === 'rs' ? g.rsCodes : g.hsCodes).length); if (run.scope === 'stock') return L.filter(g => g[k] > 0); }
   if (run.scope === 'stock') return L.filter(g => g.rs + g.hs > 0); if (run.scope === 'pick') { const P = new Set(run.pick || []); return L.filter(g => g.codes.some(c => P.has(c))); } return L; }
-function erpRows(run) { const I = run.iss || {}, want = new Set(run.codes || []);
-  return erpScope(run, erpGroups(run)).filter(g => g.read ? want.has(g.read) : true).map(g => { const x = g.read ? I[g.read] : null, sum = r3(g.rs + g.hs);
-    let k = g.read ? 'wait' : 'nc', v = null; if (x) { if (x.nf) k = 'nf'; else { v = r3(x.s - sum); k = Math.abs(v) < 0.0005 ? 'ok' : v > 0 ? 'hi' : 'lo'; } }
+function erpRows(run) { const I = run.iss || {}, K = erpRk(run), byN = run.by === 'name', want = new Set((run.codes || []).map(K));
+  return erpScope(run, erpGroups(run)).filter(g => byN ? want.has(erpKey(g.name)) : g.read ? want.has(g.read) : true).map(g => { const x = byN ? I[erpKey(g.name)] : g.read ? I[g.read] : null, sum = r3(g.rs + g.hs);
+    let k = byN || g.read ? 'wait' : 'nc', v = null; if (x) { if (x.nf) k = 'nf'; else { v = r3(x.s - sum); k = Math.abs(v) < 0.0005 ? 'ok' : v > 0 ? 'hi' : 'lo'; } }
     const issName = x && x.n ? String(x.n).trim() : '', nameDiff = !!issName && erpKey(issName) !== erpKey(g.name);
+    if (byN && x && x.c && !g.codes.includes(x.c)) g.codes = g.codes.concat(x.c);
     return { code: g.read || '', codes: g.codes.length ? g.codes : ['No code'], multi: g.codes.length > 1, name: g.name, uom: (x && x.u) || g.uom, rs: g.rs, hs: g.hs, sum, iss: x && !x.nf ? x.s : null, v, k, inRs: g.rsCodes.length > 0, inHs: g.hsCodes.length > 0, issName, nameDiff }; }); }
 function erpFOk(f, r) { return f === 'all' ? r.k !== 'wait' : f === 'err' ? ['hi', 'lo', 'nf'].includes(r.k) : r.k === f; }
 function erpStart() {
   const f = ui.erpS || {}, c = autoStockCfg();
   if (f.scope === 'pick' && !(f.pick || []).length) { toast('Pick at least one article.'); return; }
-  const run = { id: 'R' + Date.now(), at: new Date().toISOString(), fy: c.fy || curFY(), scope: f.scope || 'stock', pick: (f.pick || []).slice(), match: f.match || 'name', for: f.for || 'rs', status: 'rs', rs: null, hs: null, codes: [], iss: {} };
+  const run = { id: 'R' + Date.now(), at: new Date().toISOString(), fy: c.fy || curFY(), scope: f.scope || 'stock', pick: (f.pick || []).slice(), match: f.match || 'name', for: f.for || 'rs', by: 'name', status: 'rs', rs: null, hs: null, codes: [], iss: {} };
   ERP().runs.unshift(run); ERP().runs = ERP().runs.slice(0, 12); save(); erpMgr(run);
 }
 function erpMgr(run) { const store = run.status === 'rs' ? 'Ration Store' : 'Hospitality Store'; run.waitAt = Date.now(); save(); ui.view = 'erp'; ui.erp = { run: run.id, f: 'err' }; render();
@@ -2038,11 +2042,12 @@ function erpGotFile2(run, res) {
   if (run.status === 'rs') { run.rs = part; run.status = 'hs'; save(); ui.view = 'erp'; render(); setTimeout(() => erpMgr(run), 900); return; }
   run.hs = part; run.status = 'iss'; run.codes = erpCodes(run); run.issAt = new Date().toISOString(); save(); ui.view = 'erp'; render(); erpIssue(run);
 }
-function erpIssue(run) { const left = run.codes.filter(c => !(run.iss || {})[c]);
+function erpIssue(run) { const K = erpRk(run), left = run.codes.filter(c => !(run.iss || {})[K(c)]);
   if (!left.length) { run.status = 'done'; run.doneAt = new Date().toISOString(); save(); render(); return; }
   if (!N || !N.startJob) { toast('Update the app to check on the Issue screen.'); return; }
-  N.startJob(jobJson({ id: 'E' + Date.now(), kind: 'erp', phase: 'erp', slip: 'ERP', store: 'ERP Variance', title: 'ERP Variance · Issue screen stock', run: run.id, codes: left, total: run.codes.length, before: run.codes.length - left.length, idx: 0, res: {}, log: [], tries: {}, queue: false, autoSubmit: false, items: [] })); }
+  N.startJob(jobJson({ id: 'E' + Date.now(), kind: 'erp', phase: 'erp', slip: 'ERP', store: 'ERP Variance', title: 'ERP Variance · Issue screen stock', run: run.id, codes: left, byName: run.by === 'name', hint: run.by === 'name' ? erpHints(run) : {}, total: run.codes.length, before: run.codes.length - left.length, idx: 0, res: {}, log: [], tries: {}, queue: false, autoSubmit: false, items: [] })); }
 function hm12(iso) { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' }); }
+function erpHints(run) { const h = {}; erpGroups(run).forEach(g => { if (g.read) h[String(g.name).trim()] = g.read; }); return h; }
 function erpMins(n) { const m = Math.max(1, Math.round(n * 2.1 / 60)); return m < 60 ? 'About ' + m + ' min' : 'About ' + Math.floor(m / 60) + ' h ' + (m % 60) + ' min'; }
 function erpPool() { const A = stockFull(); return A; }
 function erpScopeCount(f) { const A = erpPool(); if (f.scope === 'pick') return (f.pick || []).length; return Object.keys(A).filter(c => f.scope === 'all' || (Number(A[c].qty) || 0) > 0).length; }
@@ -2053,7 +2058,7 @@ function vErp() {
   if (run && !['done', 'stopped'].includes(run.status)) return vErpRun(run);
   const f = ui.erpS = ui.erpS || { scope: 'stock', pick: [], match: 'name', for: 'rs' }, n = erpScopeCount(f); if (!f.match) f.match = 'name'; if (!f.for) f.for = 'rs'; const me = ERP_STORE[f.for], other = ERP_STORE[f.for === 'rs' ? 'hs' : 'rs'];
   let h = '<header class="top"><div><button class="btn sm ghost" data-a="back">‹ Back</button><h1 style="margin-top:10px">ERP Variance Finder</h1><div class="sub">Finds articles whose stock is different on CUIMS screens · read only, nothing is changed on CUIMS</div></div></header><main>';
-  h += '<div class="card pad col" style="gap:12px"><h3>How it works</h3>' + erpStep(1, esc(me) + ' articles', 'Manager CUIMS · Item Stock Statement · ✓ Closing Greater Then ZERO') + erpStep(2, esc(other) + ' stock', 'Same report, only for ' + esc(me) + ' articles') + erpStep(3, 'Issue screen stock', 'Issue · Department · Offline, then types each code and reads the Stock box. Never taps ADD') + erpStep('=', 'Ration + Hospitality = Issue stock → OK', 'Different → ERP Variance for ' + esc(me)) + '</div>';
+  h += '<div class="card pad col" style="gap:12px"><h3>How it works</h3>' + erpStep(1, esc(me) + ' articles', 'Manager CUIMS · Item Stock Statement · ✓ Closing Greater Then ZERO') + erpStep(2, esc(other) + ' stock', 'Same report, only for ' + esc(me) + ' articles') + erpStep(3, 'Issue screen stock', 'Issue · Department · Offline, then types the exact item name, picks it from the list, reads Stock and taps CLEAR. Never taps ADD') + erpStep('=', 'Ration + Hospitality = Issue stock → OK', 'Different → ERP Variance for ' + esc(me)) + '</div>';
   h += '<div class="card pad col" style="gap:10px"><h3>For which store?</h3><div class="seg">' + [['rs', 'Ration Store'], ['hs', 'Hospitality Store']].map(([k, l]) => '<button data-a="erpFor" data-v="' + k + '" class="' + (f.for === k ? 'on' : '') + '">' + l + '</button>').join('') + '</div><div class="note">Only ' + esc(me) + ' articles are checked. ' + esc(other) + ' stock is added for the same articles.</div></div>';
   h += '<div class="card pad col" style="gap:10px"><h3>Check which articles</h3><div class="seg">' + ERP_SCOPE.map(([k, l]) => '<button data-a="erpScope" data-v="' + k + '" class="' + (f.scope === k ? 'on' : '') + '">' + l + (k === 'pick' ? (f.pick.length ? ' · ' + f.pick.length : '') : '') + '</button>').join('') + '</div>' +
     (f.scope === 'pick' ? '<button class="btn" data-a="erpPick">' + (f.pick.length ? 'Change articles · ' + f.pick.length : '+ Pick articles') + '</button>' : '') +
@@ -3030,7 +3035,7 @@ window.onSiteEvent = function (raw) {
   else if (e.type === 'progress' && e.code && isFinite(e.stock)) {
     if (S.stock[e.code] && Math.abs(S.stock[e.code].qty - e.stock) > 1e-6) { S.stock[e.code].qty = e.stock; save(true); }
   } else if (e.type === 'submitted') { recordSubmit(e); }
-  else if (e.type === 'erp') { const r = erpRun(e.run); if (r) { r.iss = Object.assign(r.iss || {}, e.res || {}); if (e.done) { r.status = 'done'; r.doneAt = new Date().toISOString(); ui.view = 'erp'; ui.erp = { run: r.id, f: 'err' }; } else if (e.stopped) r.status = 'stopped'; save(); render(); } return; }
+  else if (e.type === 'erp') { const r = erpRun(e.run); if (r) { const K = erpRk(r); r.iss = r.iss || {}; Object.entries(e.res || {}).forEach(([k, v]) => { r.iss[K(k)] = v; }); if (e.done) { r.status = 'done'; r.doneAt = new Date().toISOString(); ui.view = 'erp'; ui.erp = { run: r.id, f: 'err' }; } else if (e.stopped) r.status = 'stopped'; save(); render(); } return; }
   else if (e.type === 'names') { S.cuimsNames = Object.assign(S.cuimsNames || {}, e.names || {}); const n = Object.keys(e.names || {}).length, miss = (e.missing || []).length; save(); render(); renderSheet(); toast(n + ' name' + (n === 1 ? '' : 's') + ' saved from CUIMS' + (miss ? ' · ' + miss + ' code' + (miss > 1 ? 's' : '') + ' not in the CUIMS list: ' + e.missing.map(rcvLabel).join(', ') : '') + '.'); }
   else if (e.type === 'verified') { if (e.scope && /^link/.test(e.scope.type)) { buildLinkProposal(e); toast('CUIMS serials read. Check and save.'); } else { buildVerifyReport(e); toast('Verification finished.'); } }
   else if (e.type === 'cancelled') { let jk = ''; try { jk = (JSON.parse(N.jobGet() || '{}') || {}).kind || ''; } catch (x) {} toast(jk === 'verify' ? 'Verification stopped. Nothing on CUIMS was changed.' : 'Entry cancelled. Nothing was submitted.'); if (N) N.showApp(); }
