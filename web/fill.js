@@ -198,7 +198,7 @@
   var STG = {
     login:  { t: 'Kitty is opening the door', s: 'Just a moment', d: '🔑', bg: '#FFE9C9,#FFF6EA', an: 'look' },
     check:  { t: 'Kitty is waking up', s: 'Stretching paws and whiskers', d: '☀️', bg: '#DCEBFF,#F2F7FF', an: 'look' },
-    fill:   { t: 'Feeding treats', s: '', d: '🧺', bg: '#E8E0FF,#F6F2FF', an: 'hop' },
+    fill:   { t: 'Snack time', s: '', d: '🧺', bg: '#E8E0FF,#F6F2FF', an: 'hop' },
     ready:  { t: 'Kitty wants to play', s: 'Tap Play! when you are ready', d: '🧶', bg: '#D9F5E5,#F1FBF5', an: 'proud' },
     launch: { t: 'Playtime', s: 'Kitty is getting ready to pounce', d: '🧶', bg: '#D9F5E5,#F1FBF5', an: 'shake' },
     search: { t: 'Kitty is hunting for her toy', s: 'Following the paw prints', d: '🐾', bg: '#DCEBFF,#F2F7FF', an: 'spin' },
@@ -207,7 +207,7 @@
     paused: { t: 'Nap time', s: 'Kitty is taking a nap', d: '💤', bg: '#ECEAF2,#F7F6FA', an: 'sleep' },
     error:  { t: 'Kitty needs you', s: 'Something needs your attention. Tap Peek', d: '🙀', bg: '#FFE1E6,#FFF4F6', an: 'no' },
     dup:    { t: 'Kitty already ate this one', s: 'Tap Peek to check', d: '🍽️', bg: '#FFE9C9,#FFF6EA', an: 'look' },
-    count:  { t: 'Kitty is counting her toys', s: '', d: '🧸', bg: '#DCEBFF,#F2F7FF', an: 'look' },
+    count:  { t: 'Kitty is sorting her toys', s: '', d: '🧸', bg: '#DCEBFF,#F2F7FF', an: 'look' },
     learn:  { t: 'Kitty is learning names', s: 'Meeting her friends one by one', d: '📒', bg: '#E8E0FF,#F6F2FF', an: 'hop' },
     confirm:{ t: 'Put Kitty to bed?', s: 'Playtime stops here', d: '🛏️', bg: '#ECEAF2,#F7F6FA', an: 'sleep' }
   };
@@ -239,13 +239,30 @@
   function funLine(j) { var st = funStage(j); return st === 'fill' ? FILLCAP[Math.floor(Date.now() / 3500) % FILLCAP.length] : st === 'count' ? COUNTCAP[Math.floor(Date.now() / 3500) % COUNTCAP.length] : STG[st].s; }
   function funOn(j) {
     try {
-      if (WHO === 'mgr' || mini || ui.peek) return false;
+      if (WHO === 'mgr' || mini || peekOn()) return false;
       if (j && j.fun && (active(j) || j.phase === 'done')) { if (!spyHold()) setHold(true); return true; }
       if (j && active(j) && !j.fun) return false;
       return spyHold();
     } catch (e) { return false; }
   }
   function needAuth(kind) { if (B.spyAuth) B.spyAuth(kind); else J.authOk(kind); }
+  // Peek: remembered across page reloads, so Kitty does not jump back on the next CUIMS page
+  var PEEK_MS = 30000, peekT = null, peekTick = null;
+  function peekUntil() { try { return +(localStorage.getItem('jvPeekUntil') || 0); } catch (e) { return 0; } }
+  function peekOn() { return Date.now() < peekUntil(); }
+  function peekArm() { clearTimeout(peekT); clearInterval(peekTick); var left = peekUntil() - Date.now(); if (left <= 0) { peekChip(); return; } peekT = setTimeout(function () { peekEnd(); }, left + 50); peekTick = setInterval(peekChip, 1000); peekChip(); }
+  function peekStart() { var u = Date.now() + PEEK_MS; try { localStorage.setItem('jvPeekUntil', String(u)); } catch (e) {} try { B.setPeek && B.setPeek(String(u)); } catch (e) {} peekArm(); paint(); }
+  function peekEnd() { try { localStorage.removeItem('jvPeekUntil'); } catch (e) {} try { B.setPeek && B.setPeek('0'); } catch (e) {} clearTimeout(peekT); clearInterval(peekTick); peekChip(); paint(); }
+  function peekChip() {
+    var el = document.getElementById('jvPeekChip'), on = peekOn() && WHO !== 'mgr';
+    if (!on) { if (el) el.remove(); return; }
+    var left = Math.max(0, peekUntil() - Date.now()), pct = Math.round(left / PEEK_MS * 100);
+    if (!el) { el = document.createElement('div'); el.id = 'jvPeekChip'; el.style.cssText = 'position:fixed;left:50%;top:12px;transform:translateX(-50%);z-index:2147483646;display:flex;align-items:center;gap:10px;padding:8px 8px 8px 12px;border-radius:99px;background:#141414;color:#fff;font:700 13.5px ' + F + ';box-shadow:0 10px 28px rgba(0,0,0,.28);white-space:nowrap';
+      el.innerHTML = '<span style="width:22px;height:22px;border-radius:50%;display:inline-block;flex:none" id="jvPeekRing"></span><span>Peeking</span><button type="button" id="jvPeekEnd" style="height:32px;border:0;border-radius:99px;padding:0 14px;background:#fff;color:#141414;font:800 13px ' + F + '">🐾 Back to Kitty</button>';
+      document.body.appendChild(el); el.querySelector('#jvPeekEnd').onclick = function (e) { e.preventDefault(); e.stopPropagation(); peekEnd(); }; }
+    el.querySelector('#jvPeekRing').style.background = 'conic-gradient(#F6A8EE 0,#B9A7FF ' + pct + '%,rgba(255,255,255,.18) ' + pct + '%)';
+  }
+  if (peekOn()) setTimeout(peekArm, 0);
   var FUN_CSS = '<style>#jvCat{position:absolute;inset:0;display:flex;flex-direction:column;overflow:hidden;font-family:' + F + ';transition:background .6s}' +
     '#jvCat .top{display:flex;align-items:center;gap:10px;padding:18px 18px 0}#jvCat .badge{font:800 12px ' + F + ';letter-spacing:.08em;text-transform:uppercase;color:#6E5BD6;background:rgba(255,255,255,.75);border-radius:99px;padding:7px 12px}' +
     '#jvCat .cnt{margin-left:auto;font:800 16px ' + F + ';color:#141414;background:rgba(255,255,255,.75);border-radius:99px;padding:6px 14px}#jvCat .hide{width:44px;height:44px;border-radius:50%;border:0;background:rgba(255,255,255,.85);font:800 18px ' + F + '}' +
@@ -287,8 +304,8 @@
       bar.querySelector('#jvcDeco').textContent = S0.d; bar.querySelector('#jvcDeco2').textContent = st === 'done' || st === 'free' ? '✨' : st === 'fill' ? '🍪' : st === 'count' ? '🧶' : '';
     }
     var set = function (id, v) { var el = bar.querySelector(id); if (el && el.textContent !== v) el.textContent = v; };
-    var title = st === 'fill' ? 'Feeding treat ' + Math.min(k.done + 1, k.total) + ' of ' + k.total : st === 'count' ? 'Counting toy ' + Math.min(k.done + 1, k.total) + ' of ' + k.total : st === 'launch' ? 'Playtime in ' + Math.max(0, Math.ceil((ui.autoAt - Date.now()) / 1000)) : S0.t;
-    set('#jvcTitle', title); set('#jvcSub', funLine(j)); set('#jvcCnt', '🍪 ' + k.done + ' / ' + k.total);
+    var title = st === 'launch' ? 'Ready… set…' : S0.t;
+    set('#jvcTitle', title); set('#jvcSub', funLine(j)); set('#jvcCnt', '');
     var pr = bar.querySelector('#jvcProg i'), pw = (k.total ? Math.round(k.done / k.total * 100) : 0) + '%'; if (pr.style.width !== pw) pr.style.width = pw;
     var peek = btn('kPeek', '🔒 Peek', ''), bed = btn('cancel', 'Bedtime', 'link'), b = '';
     if (st === 'confirm') b = '<div style="display:flex;flex-direction:column;gap:8px">' + btn('cancelKeep', 'Yes, bedtime', 'warn') + btn('noCancel', 'Keep playing', 'main') + '</div>';
@@ -305,7 +322,7 @@
   }
   function kState(j) {
     var k = jobCnt(j), st = funStage(j), S0 = STG[st]; if (st === 'done' || st === 'search' || st === 'free') k = { done: k.total, total: k.total };
-    var title = st === 'fill' ? 'Feeding treat ' + Math.min(k.done + 1, k.total) + ' of ' + k.total : st === 'count' ? 'Counting toy ' + Math.min(k.done + 1, k.total) + ' of ' + k.total : st === 'learn' ? 'Meeting friend ' + Math.min(k.done + 1, k.total) + ' of ' + k.total : st === 'launch' ? 'Playtime in ' + Math.max(0, Math.ceil((ui.autoAt - Date.now()) / 1000)) : S0.t;
+    var title = st === 'launch' ? 'Ready… set…' : S0.t;
     var sub = funLine(j), P = ['kPeek', '🔒 Peek', ''], BED = ['cancel', 'Bedtime', 'link'], rows;
     if (ui.kErr && ui.errMsg && st !== 'confirm') { st = 'error'; title = 'Kitty needs your attention'; sub = 'Peek with your fingerprint to see what happened'; rows = [[['kPeek', '🔒 Peek', 'main'], ['kErrLater', 'Later', '']]]; }
     else if (st === 'confirm') rows = [[['cancelKeep', 'Yes, bedtime', 'warn']], [['noCancel', 'Keep playing', 'main']]];
@@ -316,7 +333,7 @@
     else if (st === 'free') rows = [[['kDoor', '🔒 Close the door', 'main'], P]];
     else if (st === 'done' || st === 'login') rows = [[P]];
     else rows = [[['pause', 'Nap', ''], P, BED]];
-    return { st: st, title: title, sub: sub, cnt: k.total ? '🍪 ' + k.done + ' / ' + k.total : '', prog: k.total ? k.done / k.total : 0, rows: rows, chip: st !== 'confirm' };
+    return { st: st, title: title, sub: sub, cnt: '', fd: k.done, ft: k.total, prog: k.total ? k.done / k.total : 0, rows: rows, chip: st !== 'confirm' };
   }
   var kShown = true, lastK = '';
   function kSend(o) { var t = o ? JSON.stringify(o) : ''; if (t === lastK) return; lastK = t; kShown = !!o; try { B.kitty(t); } catch (e) {} }
@@ -380,8 +397,27 @@
     var fl = saveBtn(); if (fl) { fl.click(); return 'opened'; }
     return '';
   }
+  // CUIMS "Redirection · Select Store · GO" popup after login: keep the chosen store and press GO
+  var redirAt = 0;
+  function redirPop() {
+    var hd = [].slice.call(document.querySelectorAll('h1,h2,h3,h4,h5,h6,span,div,label,b,strong,p')).filter(function (x) { return vis(x) && x.children.length <= 2 && /^\s*Redirection\s*[×✕xX]?\s*$/.test(x.textContent || ''); })[0];
+    if (!hd) return null;
+    var box = hd, go = null, sel = null;
+    for (var i = 0; i < 8 && box; i++) { box = box.parentElement; if (!box) break; sel = box.querySelector('select'); go = [].slice.call(box.querySelectorAll('input[type="submit"],input[type="button"],button,a')).filter(function (x) { return vis(x) && /^\s*go\s*$/i.test(x.value || x.textContent || ''); })[0]; if (go) break; }
+    return go ? { box: box, sel: sel, go: go } : null;
+  }
+  function redirGo() {
+    var r = redirPop(); if (!r) return false;
+    if (Date.now() - redirAt < 5000) return true;
+    redirAt = Date.now();
+    try { if (r.sel && r.sel.selectedIndex < 0 && r.sel.options.length) { r.sel.selectedIndex = 0; fire(r.sel, 'change'); } } catch (e) {}
+    try { var jj = job(); if (jj) { log(jj, 'Store popup: pressed GO' + (r.sel && r.sel.options[r.sel.selectedIndex] ? ' (' + r.sel.options[r.sel.selectedIndex].text.trim() + ')' : '')); save(jj); } } catch (e) {}
+    setTimeout(function () { try { r.go.click(); } catch (e) {} }, 350);
+    return true;
+  }
   function asStep() {
     if (!AUTO) return;
+    if (!isLogin && redirGo()) { AS.note = 'Store popup · pressing GO'; asSave(); paint(); return; }
     if (AS.err || AS.step === 'download') { paint(); return; }
     var now = Date.now();
     if (isLogin) { AS.step = 'login'; AS.note = 'Logging in with your saved manager ID'; asSave(); paint(); return; }
@@ -547,8 +583,8 @@
     if (a === 'kHide') { needAuth('hide'); return; }
     if (a === 'kDoor') { needAuth('door'); return; }
     if (a === 'kOff') { needAuth('off'); return; }
-    if (a === 'tFun') { var jf = job(); if (jf) { jf.fun = !jf.fun; save(jf); ev('setPref', { key: 'funMode', val: jf.fun }); try { B.setFun && B.setFun(jf.fun); } catch (er) {} } ui.peek = false; paint(); return; }
-    if (a === 'peek') { ui.peek = true; clearTimeout(ui.peekT); ui.peekT = setTimeout(function () { ui.peek = false; paint(); }, 10000); paint(); return; }
+    if (a === 'tFun') { var jf = job(); if (jf) { jf.fun = !jf.fun; save(jf); ev('setPref', { key: 'funMode', val: jf.fun }); try { B.setFun && B.setFun(jf.fun); } catch (er) {} } peekEnd(); return; }
+    if (a === 'peek') { peekStart(); return; }
     if (a === 'funSubmit') { var js = job(); var sbf = document.getElementById('ContentPlaceHolder1_btnsubmit') || document.querySelector('input[id$="btnsubmit"]'); if (js && js.phase === 'await' && sbf) { sbf.focus(); sbf.click(); } return; }
     if (a === 'tPortal') { portal = !portal; try { localStorage.setItem('jvPortal', portal ? '1' : '0'); } catch (er) {} try { B.setCover && B.setCover(portal && !mini); } catch (er) {} paint(); return; }
     if (a === 'tFull') { immersive = !immersive; try { B.setFullscreen && B.setFullscreen(immersive); } catch (er) {} paint(); return; }
@@ -1023,10 +1059,10 @@
     else if (c === 'cancel' && active(j)) { ui.confirmCancel = false; j.phase = 'cancelled'; j.paused = false; save(j); ev('cancelled'); paint(); }
   };
   J.authOk = function (kind) {
-    if (kind === 'peek') { ui.kErr = false; ui.peek = true; clearTimeout(ui.peekT); ui.peekT = setTimeout(function () { ui.peek = false; paint(); }, 10000); if (ui.errMsg) { showErrReal(ui.errMsg); } paint(); return; }
+    if (kind === 'peek') { ui.kErr = false; peekStart(); if (ui.errMsg) { showErrReal(ui.errMsg); } return; }
     if (kind === 'hide') { mini = true; try { localStorage.setItem('jvBarMini', '1'); } catch (er) {} try { B.setCover && B.setCover(false); } catch (er) {} paint(); return; }
     if (kind === 'off') { var jo = job(); if (jo) { jo.fun = false; save(jo); ev('setPref', { key: 'funMode', val: false }); } setHold(false); try { B.setFun && B.setFun(false); } catch (er) {} ui.spyMuted = false; paint(); return; }
-    if (kind === 'door') { setHold(false); try { B.setFun && B.setFun(false); } catch (er) {} ui.peek = false; paint(); return; }
+    if (kind === 'door') { setHold(false); try { B.setFun && B.setFun(false); } catch (er) {} peekEnd(); return; }
   };
   J.onAlertMsg = function (msg) { J.onAlertClosed(msg); };
   J.onAlertClosed = function (given) {
@@ -1091,6 +1127,7 @@
       if (!onTarget && /cuchd\.in/.test(location.host)) { setTimeout(function () { location.href = target; }, 300); }
     }
   } catch (e) {}
+  setInterval(function () { if (!isLogin && !(WHO === 'mgr' && AUTO)) redirGo(); }, 1200);
   if (WHO === 'mgr') { if (AUTO) { mini = false; try { B.setCover && B.setCover(true); } catch (e) {} setInterval(asStep, 900); asStep(); } paint(); return; }
   if (isIssue) {
     var pa = $('ContentPlaceHolder1_ddlProject');

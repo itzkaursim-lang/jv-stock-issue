@@ -83,13 +83,16 @@ public class MainActivity extends AppCompatActivity {
     android.graphics.drawable.GradientDrawable shieldBg;
     java.util.ArrayList<android.animation.Animator> shieldAnims = new java.util.ArrayList<>();
     boolean coverMode = false;
+    volatile long peekUntil = 0;
+    FrameLayout loadBar;
+    android.animation.ObjectAnimator loadAnim;
     WebView kittyView;
     String kittyState = "", pendingTap = null;
     boolean kittyWant = false, kittyBundled = false;
     static final String KITTY_START = "{\"st\":\"check\",\"title\":\"Kitty is waking up\",\"sub\":\"Stretching paws and whiskers\",\"cnt\":\"\",\"prog\":0,\"rows\":[],\"chip\":false}";
     final java.util.HashMap<String, Boolean> painted = new java.util.HashMap<>();
     final android.os.Handler h = new android.os.Handler(android.os.Looper.getMainLooper());
-    final Runnable uncoverR = () -> { if (cover != null) { cover.setVisibility(View.GONE); cover.setImageBitmap(null); } if (shield != null && shield.getVisibility() == View.VISIBLE) { shield.animate().alpha(0f).setDuration(180).withEndAction(() -> { shield.setVisibility(View.GONE); shield.setAlpha(1f); for (android.animation.Animator a : shieldAnims) a.cancel(); }).start(); } };
+    final Runnable uncoverR = () -> { hideLoadBar(); if (cover != null) { cover.setVisibility(View.GONE); cover.setImageBitmap(null); } if (shield != null && shield.getVisibility() == View.VISIBLE) { shield.animate().alpha(0f).setDuration(180).withEndAction(() -> { shield.setVisibility(View.GONE); shield.setAlpha(1f); for (android.animation.Animator a : shieldAnims) a.cancel(); }).start(); } };
     SharedPreferences prefs;
     File dataFile, jobFile, fillCache;
     ValueCallback<Uri[]> fileCb;
@@ -119,6 +122,7 @@ public class MainActivity extends AppCompatActivity {
         root.addView(cover, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         buildShield();
         root.addView(shield, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        buildLoadBar();
         kittyView = makeView(null);
         kittyView.setBackgroundColor(0xFFEEE8FF);
         kittyView.getSettings().setSupportZoom(false);
@@ -294,15 +298,17 @@ public class MainActivity extends AppCompatActivity {
             }
             @Override
             public void onPageStarted(WebView wv, String url, android.graphics.Bitmap fav) {
-                if (prefs.getBoolean("cover_" + who, false) && wv.getVisibility() == View.VISIBLE) {
+                if (wv.getVisibility() == View.VISIBLE) { // never show a blank reload: freeze the last frame + gradient bar
                     boolean snap = Boolean.TRUE.equals(painted.get(who)) && wv.getWidth() > 0 && wv.getHeight() > 0;
                     painted.put(who, false);
-                    if (false && snap) {
+                    if (snap) {
                         try {
                             android.graphics.Bitmap bm = android.graphics.Bitmap.createBitmap(wv.getWidth(), wv.getHeight(), android.graphics.Bitmap.Config.RGB_565);
                             wv.draw(new android.graphics.Canvas(bm));
                             cover.setImageBitmap(bm);
                             cover.setVisibility(View.VISIBLE);
+                            cover.bringToFront();
+                            showLoadBar();
                         } catch (Throwable t) { showShield("mgr".equals(who) ? "Loading Manager CUIMS" : "Loading the next step"); }
                     } else showShield("mgr".equals(who) ? "Loading Manager CUIMS" : "Loading the next step");
                     h.removeCallbacks(uncoverR);
@@ -393,6 +399,7 @@ public class MainActivity extends AppCompatActivity {
     // Kitty Care: a separate layer that never reloads, so it stays on screen while CUIMS pages change underneath
     void kittyShow(String st) {
         if (st != null && st.length() > 0 && !st.equals(kittyState)) { kittyState = st; kittyView.evaluateJavascript("window.K&&K.set(" + JSONObject.quote(st) + ")", null); }
+        if (System.currentTimeMillis() < peekUntil) return;
         kittyWant = true;
         if (siteView.getVisibility() == View.VISIBLE && kittyView.getVisibility() != View.VISIBLE) { kittyView.setVisibility(View.VISIBLE); kittyView.bringToFront(); }
         if (shield.getVisibility() == View.VISIBLE || cover.getVisibility() == View.VISIBLE) { h.removeCallbacks(uncoverR); h.postDelayed(uncoverR, 50); }
@@ -518,10 +525,12 @@ public class MainActivity extends AppCompatActivity {
         tilt.setDuration(1400); tilt.setRepeatCount(android.animation.ValueAnimator.INFINITE);
         shieldAnims.add(tilt);
         shield.addView(orb, new android.widget.LinearLayout.LayoutParams(dp(160), dp(160)));
+        orb.setVisibility(View.GONE);
         android.widget.TextView t1 = new android.widget.TextView(this);
         shieldTitle = t1; t1.setText("JV Stock Issue"); t1.setTextSize(20); t1.setTypeface(android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD)); t1.setTextColor(0xFF141414);
         t1.setGravity(android.view.Gravity.CENTER); t1.setPadding(0, dp(14), 0, 0);
         shield.addView(t1);
+        t1.setVisibility(View.GONE);
         shieldMsg = new android.widget.TextView(this);
         shieldMsg.setText("Working on CUIMS"); shieldMsg.setTextSize(14.5f); shieldMsg.setTextColor(0xFF6E6B7B); shieldMsg.setGravity(android.view.Gravity.CENTER); shieldMsg.setPadding(0, dp(4), 0, dp(14));
         shield.addView(shieldMsg);
@@ -532,18 +541,47 @@ public class MainActivity extends AppCompatActivity {
         track.addView(thumb, new FrameLayout.LayoutParams(dp(56), dp(6)));
         track.setClipChildren(true);
         shield.addView(track, new android.widget.LinearLayout.LayoutParams(dp(150), dp(6)));
+        track.setVisibility(View.GONE);
         android.animation.ObjectAnimator sl = android.animation.ObjectAnimator.ofFloat(thumb, "translationX", -dp(56), dp(150));
         sl.setDuration(1100); sl.setRepeatCount(android.animation.ValueAnimator.INFINITE); sl.setInterpolator(new android.view.animation.AccelerateDecelerateInterpolator());
         shieldAnims.add(sl);
         android.widget.TextView t3 = new android.widget.TextView(this);
         t3.setText("Your work keeps going in the background"); t3.setTextSize(12); t3.setTextColor(0xFF9A97A8); t3.setGravity(android.view.Gravity.CENTER); t3.setPadding(0, dp(18), 0, 0);
         shield.addView(t3);
+        t3.setVisibility(View.GONE);
         shield.setVisibility(View.GONE);
     }
     static final String[] FUN_MSG = {"Kitty is fetching the next page", "Kitty is chasing the loading bar", "Paws crossed, almost there", "Kitty is on a secret mission", "Hold tight, kitty is working"};
+    // thin gradient bar at the very top: the only sign that a page is loading
+    void buildLoadBar() {
+        loadBar = new FrameLayout(this);
+        loadBar.setClipChildren(true);
+        loadBar.setBackgroundColor(0x1A7C66E0);
+        View thumb = new View(this);
+        android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT, new int[]{0x00B9A7FF, 0xFFB9A7FF, 0xFFF6A8EE, 0xFFFFC48A, 0x00FFC48A});
+        thumb.setBackground(g);
+        int w = getResources().getDisplayMetrics().widthPixels;
+        loadBar.addView(thumb, new FrameLayout.LayoutParams(Math.max(dp(120), w / 2), dp(4)));
+        loadAnim = android.animation.ObjectAnimator.ofFloat(thumb, "translationX", -Math.max(dp(120), w / 2), w);
+        loadAnim.setDuration(1100); loadAnim.setRepeatCount(android.animation.ValueAnimator.INFINITE); loadAnim.setInterpolator(new android.view.animation.AccelerateDecelerateInterpolator());
+        loadBar.setVisibility(View.GONE);
+        root.addView(loadBar, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(4), android.view.Gravity.TOP));
+    }
+    void showLoadBar() {
+        if (loadBar == null) return;
+        loadBar.bringToFront();
+        if (loadBar.getVisibility() != View.VISIBLE) { loadBar.setAlpha(1f); loadBar.setVisibility(View.VISIBLE); }
+        if (!loadAnim.isStarted()) loadAnim.start();
+    }
+    void hideLoadBar() {
+        if (loadBar == null || loadBar.getVisibility() != View.VISIBLE) return;
+        loadBar.animate().alpha(0f).setDuration(200).withEndAction(() -> { loadBar.setVisibility(View.GONE); loadAnim.cancel(); }).start();
+    }
     void showShield(String msg) {
         boolean fun = (prefs.getBoolean("fun_emp", false) || prefs.getBoolean("spy_on", false)) && siteView.getVisibility() == View.VISIBLE && mgrView.getVisibility() != View.VISIBLE;
-        if (fun) { kittyShow(null); return; }
+        if (fun && System.currentTimeMillis() >= peekUntil) { kittyShow(null); return; }
+        fun = false;
+        showLoadBar();
         if (fun && msg != null) msg = FUN_MSG[(int) ((System.currentTimeMillis() / 2000) % FUN_MSG.length)];
         if (shieldLogo != null) { shieldLogo.setImageResource(fun ? R.drawable.jv_cat_round : R.mipmap.ic_launcher); android.view.ViewGroup.LayoutParams lp = shieldLogo.getLayoutParams(); int sz = dp(fun ? 112 : 68); if (lp != null && lp.width != sz) { lp.width = sz; lp.height = sz; shieldLogo.setLayoutParams(lp); } }
         if (shieldTitle != null) shieldTitle.setText(fun ? "Kitty Care" : "JV Stock Issue");
@@ -551,13 +589,12 @@ public class MainActivity extends AppCompatActivity {
         if (shieldMsg != null && msg != null) shieldMsg.setText(msg);
         if (shield.getVisibility() != View.VISIBLE) {
             shield.setAlpha(1f); shield.setVisibility(View.VISIBLE);
-            for (android.animation.Animator a : shieldAnims) if (!a.isStarted()) a.start();
         }
     }
 
     void show(String which) {
         if ("app".equals(which)) appView.bringToFront();
-        else { WebView w = "mgr".equals(which) ? mgrView : siteView; w.bringToFront(); cover.bringToFront(); shield.bringToFront(); }
+        else { WebView w = "mgr".equals(which) ? mgrView : siteView; w.bringToFront(); cover.bringToFront(); shield.bringToFront(); if (loadBar != null) loadBar.bringToFront(); }
         siteView.setVisibility("emp".equals(which) ? View.VISIBLE : View.GONE);
         mgrView.setVisibility("mgr".equals(which) ? View.VISIBLE : View.GONE);
         appView.setVisibility("app".equals(which) ? View.VISIBLE : View.GONE);
@@ -708,6 +745,11 @@ public class MainActivity extends AppCompatActivity {
         @JavascriptInterface public void autoStop() { prefs.edit().putBoolean("autoStockOn", false).putBoolean("cover_mgr", false).apply(); runOnUiThread(() -> { setFull(false); coverMode = false; h.post(uncoverR); }); }
         @JavascriptInterface public void fetchStockUrl(String u) { if ("mgr".equals(who) && prefs.getBoolean("autoStockOn", false)) runOnUiThread(() -> fetchStock(u, "stock.xlsx")); }
         @JavascriptInterface public void kitty(String json) { if (!"emp".equals(who)) return; runOnUiThread(() -> { if (json == null || json.isEmpty()) kittyHide(); else kittyShow(json); }); }
+        @JavascriptInterface public void setPeek(String until) {
+            long u = 0; try { u = Long.parseLong(until == null ? "0" : until.trim()); } catch (Exception ignored) { }
+            peekUntil = u;
+            if (u > System.currentTimeMillis()) runOnUiThread(() -> { kittyHide(); h.removeCallbacks(uncoverR); h.post(uncoverR); });
+        }
         @JavascriptInterface public void setFun(boolean on) { prefs.edit().putBoolean("fun_" + who, on).apply(); }
         @JavascriptInterface public void setCover(boolean on) { prefs.edit().putBoolean("cover_" + who, on).apply(); coverMode = on; if (!on) runOnUiThread(uncoverR); }
         @JavascriptInterface public void uncover() { painted.put(who, true); h.removeCallbacks(uncoverR); h.postDelayed(uncoverR, 60); }
