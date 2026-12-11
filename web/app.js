@@ -1975,6 +1975,113 @@ async function empResultPdf(p, D) {
     pdfSave(doc, D.file + '.pdf');
   } finally { loader(false); }
 }
+/* ---------------- ERP Errors Finder ---------------- */
+// RS report + HS report (Manager CUIMS, Not less than zero) compared with the Stock box on the Issue screen
+function ERP() { S.erp = S.erp || { runs: [] }; return S.erp; }
+function erpRun(id) { return ERP().runs.find(r => r.id === id); }
+function erpLive() { const r = ERP().runs[0]; return r && !['done', 'stopped'].includes(r.status) ? r : null; }
+const ERP_SCOPE = [['stock', 'In stock'], ['all', 'All articles'], ['pick', 'Pick']];
+const ERP_F = [['err', 'Variance'], ['hi', 'Excess'], ['lo', 'Short'], ['nf', 'Not on Issue screen'], ['ok', 'Match'], ['all', 'All']];
+function erpUnion(run) { const A = (run.rs || {}).items || {}, B = (run.hs || {}).items || {}; return [...new Set(Object.keys(A).concat(Object.keys(B)))]; }
+function erpCodes(run) { const A = (run.rs || {}).items || {}, B = (run.hs || {}).items || {};
+  let L = erpUnion(run); if (run.scope === 'stock') L = L.filter(c => ((A[c] || {}).q || 0) + ((B[c] || {}).q || 0) > 0); else if (run.scope === 'pick') L = (run.pick || []).slice();
+  return L.sort(); }
+function erpRows(run) { const A = (run.rs || {}).items || {}, B = (run.hs || {}).items || {}, I = run.iss || {};
+  return (run.codes || []).map(c => { const a = A[c], b = B[c], x = I[c], rs = a ? a.q : 0, hs = b ? b.q : 0, sum = r3(rs + hs);
+    const nm = (x && x.n) || (a && a.n) || (b && b.n) || itemName(c), u = (x && x.u) || (a && a.u) || (b && b.u) || itemUom(c);
+    let k = 'wait', v = null; if (x) { if (x.nf) k = 'nf'; else { v = r3(x.s - sum); k = Math.abs(v) < 0.0005 ? 'ok' : v > 0 ? 'hi' : 'lo'; } }
+    return { code: c, name: nm, uom: u, rs, hs, sum, iss: x && !x.nf ? x.s : null, v, k, inRs: !!a, inHs: !!b }; }); }
+function erpFOk(f, r) { return f === 'all' ? r.k !== 'wait' : f === 'err' ? ['hi', 'lo', 'nf'].includes(r.k) : r.k === f; }
+function erpStart() {
+  const f = ui.erpS || {}, c = autoStockCfg();
+  if (f.scope === 'pick' && !(f.pick || []).length) { toast('Pick at least one article.'); return; }
+  const run = { id: 'R' + Date.now(), at: new Date().toISOString(), fy: c.fy || curFY(), scope: f.scope || 'stock', pick: (f.pick || []).slice(), status: 'rs', rs: null, hs: null, codes: [], iss: {} };
+  ERP().runs.unshift(run); ERP().runs = ERP().runs.slice(0, 12); save(); erpMgr(run);
+}
+function erpMgr(run) { const store = run.status === 'rs' ? 'Ration Store' : 'Hospitality Store'; run.waitAt = Date.now(); save(); ui.view = 'erp'; ui.erp = { run: run.id, f: 'err' }; render();
+  if (N && N.openMgrAuto) N.openMgrAuto(JSON.stringify({ run: Date.now(), store, fy: run.fy, nlz: true, erp: run.status })); else toast('Update the app (Settings > App and updates) to use Manager CUIMS.'); }
+function erpGotFile(run, wb) {
+  const res = parseStock(wb); if (res.error || res.noCode) { run.err = res.error || 'The report has no item codes.'; save(); ui.view = 'erp'; render(); toast(run.err); return; }
+  const items = {}; Object.entries(res.stock || {}).forEach(([c, x]) => { items[c] = { q: r3(Number(x.qty) || 0), n: x.name, u: x.uom }; });
+  const part = { at: new Date().toISOString(), items, n: Object.keys(items).length };
+  if (run.status === 'rs') { run.rs = part; run.status = 'hs'; save(); ui.view = 'erp'; render(); setTimeout(() => erpMgr(run), 900); return; }
+  run.hs = part; run.status = 'iss'; run.codes = erpCodes(run); run.issAt = new Date().toISOString(); save(); ui.view = 'erp'; render(); erpIssue(run);
+}
+function erpIssue(run) { const left = run.codes.filter(c => !(run.iss || {})[c]);
+  if (!left.length) { run.status = 'done'; run.doneAt = new Date().toISOString(); save(); render(); return; }
+  if (!N || !N.startJob) { toast('Update the app to check on the Issue screen.'); return; }
+  N.startJob(jobJson({ id: 'E' + Date.now(), kind: 'erp', phase: 'erp', slip: 'ERP', store: 'ERP check', title: 'ERP check · Issue screen stock', run: run.id, codes: left, total: run.codes.length, before: run.codes.length - left.length, idx: 0, res: {}, log: [], tries: {}, queue: false, autoSubmit: false, items: [] })); }
+function hm12(iso) { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' }); }
+function erpMins(n) { const m = Math.max(1, Math.round(n * 2.1 / 60)); return m < 60 ? 'About ' + m + ' min' : 'About ' + Math.floor(m / 60) + ' h ' + (m % 60) + ' min'; }
+function erpPool() { const A = stockFull(); return A; }
+function erpScopeCount(f) { const A = erpPool(); if (f.scope === 'pick') return (f.pick || []).length; return Object.keys(A).filter(c => f.scope === 'all' || (Number(A[c].qty) || 0) > 0).length; }
+function erpStep(i, t, sub, st) { return '<div class="es ' + (st || '') + '"><i>' + (st === 'ok' ? '✓' : i) + '</i><span><b>' + t + '</b><em>' + sub + '</em></span></div>'; }
+function vErp() {
+  const E = ERP(), Z = ui.erp = ui.erp || { f: 'err' }, run = Z.run ? erpRun(Z.run) : null;
+  if (run && (run.status === 'done' || Z.peek || run.status === 'stopped' && Object.keys(run.iss || {}).length)) return vErpRes(run);
+  if (run && !['done', 'stopped'].includes(run.status)) return vErpRun(run);
+  const f = ui.erpS = ui.erpS || { scope: 'stock', pick: [] }, n = erpScopeCount(f);
+  let h = '<header class="top"><div><button class="btn sm ghost" data-a="back">‹ Back</button><h1 style="margin-top:10px">ERP Errors Finder</h1><div class="sub">Finds articles whose stock is different on CUIMS screens · read only, nothing is changed on CUIMS</div></div></header><main>';
+  h += '<div class="card pad col" style="gap:12px"><h3>How it works</h3>' + erpStep(1, 'Ration Store report', 'Manager CUIMS · Item Stock Statement · ✓ Not less than zero') + erpStep(2, 'Hospitality Store report', 'Same report, same tick') + erpStep(3, 'Issue screen stock', 'Types each code, reads the Stock box. Never taps ADD') + erpStep('=', 'RS + HS = Issue stock → OK', 'Different → ERP error') + '</div>';
+  h += '<div class="card pad col" style="gap:10px"><h3>Check which articles</h3><div class="seg">' + ERP_SCOPE.map(([k, l]) => '<button data-a="erpScope" data-v="' + k + '" class="' + (f.scope === k ? 'on' : '') + '">' + l + (k === 'pick' ? (f.pick.length ? ' · ' + f.pick.length : '') : '') + '</button>').join('') + '</div>' +
+    (f.scope === 'pick' ? '<button class="btn" data-a="erpPick">' + (f.pick.length ? 'Change articles · ' + f.pick.length : '+ Pick articles') + '</button>' : '') +
+    '<div class="note">' + (f.scope === 'stock' ? 'Articles with stock in the Ration or Hospitality report.' : f.scope === 'all' ? 'Every article in both reports.' : 'Only the articles you pick.') + ' The exact list is made from the two new reports.</div>' +
+    '<div class="row" style="justify-content:space-between"><span>Financial year</span><b>' + esc(autoStockCfg().fy || curFY()) + '</b></div>' +
+    '<div class="row" style="justify-content:space-between"><span>Not less than zero (both reports)</span><span class="xtag" style="background:#E3F5EA;color:#1F7A47">Always ticked</span></div>' +
+    '<div class="note">' + (n ? erpMins(n) + ' for about ' + num(n) + ' articles on the Issue screen.' : '') + ' Runs with Kitty mode if it is on. You can pause, and continue later.</div></div>';
+  h += '<button class="btn main full" data-a="erpGo" style="min-height:56px;font-size:16px"' + (f.scope === 'pick' && !f.pick.length ? ' disabled' : '') + '>Start ERP check</button>';
+  if (E.runs.length) { h += '<div class="shead"><div><h2>Past checks</h2></div></div><div class="card" style="overflow:hidden">' + E.runs.map(r => { const R = erpRows(r), e = R.filter(x => erpFOk('err', x)).length, d = R.filter(x => x.k !== 'wait').length;
+    return '<button class="stkrow" data-a="erpOpen" data-v="' + r.id + '"><span class="sn"><b>' + esc(fmtLong(isoOf(new Date(r.at)))) + ' · ' + esc(hm12(r.at)) + '</b><span class="mono">' + (r.status === 'done' ? num(d) + ' checked' : r.status === 'stopped' ? 'Stopped · ' + num(d) + ' of ' + num((r.codes || []).length) : 'Running') + '</span></span>' +
+      (r.status === 'done' || d ? '<span class="chip ' + (e ? 'c-no' : 'c-ok') + '">' + (e ? e + ' error' + (e === 1 ? '' : 's') : 'All OK') + '</span>' : '') + '</button>'; }).join('') + '</div>'; }
+  return h + '</main>';
+}
+function vErpRun(run) {
+  const st = run.status, done = Object.keys(run.iss || {}).length, tot = (run.codes || []).length, err = erpRows(run).filter(x => erpFOk('err', x)).length;
+  let h = '<header class="top"><div><button class="btn sm ghost" data-a="back">‹ Back</button><h1 style="margin-top:10px">ERP check running</h1><div class="sub">Started ' + esc(hm12(run.at)) + ' · FY ' + esc(run.fy) + '</div></div></header><main>';
+  h += '<div class="card pad col" style="gap:12px">' +
+    erpStep(1, 'Ration Store report', run.rs ? num(run.rs.n) + ' articles · ' + esc(hm12(run.rs.at)) : st === 'rs' ? 'Manager CUIMS is downloading it now' : '', run.rs ? 'ok' : st === 'rs' ? 'now' : '') +
+    erpStep(2, 'Hospitality Store report', run.hs ? num(run.hs.n) + ' articles · ' + esc(hm12(run.hs.at)) : st === 'hs' ? 'Manager CUIMS is downloading it now' : 'Next', run.hs ? 'ok' : st === 'hs' ? 'now' : '') +
+    erpStep(3, 'Issue screen stock', st === 'iss' ? num(done) + ' of ' + num(tot) + ' read' + (err ? ' · ' + err + ' error' + (err === 1 ? '' : 's') + ' so far' : '') : 'Then', st === 'iss' ? 'now' : '') + '</div>';
+  if (st === 'iss' && tot) h += '<div class="prog2"><i style="width:' + Math.round(done / tot * 100) + '%"></i></div>';
+  if (run.err) h += '<div class="card pad note" style="color:#8E1F3F">' + esc(run.err) + '</div>';
+  h += '<div class="grid2">' + (st === 'iss' ? '<button class="btn main" data-a="erpResume">Open Issue CUIMS</button>' : '<button class="btn main" data-a="erpRetry">Open Manager CUIMS</button>') + '<button class="btn danger-t" data-a="erpStop">Stop</button></div>';
+  if (done) h += '<button class="btn full" data-a="erpPeek">See results so far</button>';
+  return h + '</main>';
+}
+function vErpRes(run) {
+  const Z = ui.erp, R = erpRows(run), cnt = k => R.filter(r => erpFOk(k, r)).length, e = cnt('err'), f = Z.f || 'err', L = R.filter(r => erpFOk(f, r)).sort((a, b) => (a.k === 'nf') - (b.k === 'nf') || Math.abs(b.v || 0) - Math.abs(a.v || 0) || String(a.name).localeCompare(String(b.name)));
+  const tm = x => x ? esc(hm12(x)) : '–';
+  let h = '<header class="top"><div><button class="btn sm ghost" data-a="' + (Z.peek ? 'erpUnpeek' : 'erpHome') + '">‹ Back</button><h1 style="margin-top:10px">ERP check · ' + esc(fmtShort(isoOf(new Date(run.at)))) + '</h1><div class="sub">RS report ' + tm((run.rs || {}).at) + ' · HS report ' + tm((run.hs || {}).at) + ' · Issue screen ' + tm(run.issAt) + (run.doneAt ? '–' + tm(run.doneAt) : '') + '</div></div></header><main>';
+  h += e ? '<div class="zs bad"><b>' + e + '</b><span><div class="t">article' + (e === 1 ? '' : 's') + ' with variance</div><div class="note">Ration + Hospitality stock is not equal to the Issue screen stock</div></span></div>'
+    : '<div class="zs good"><b>✓</b><span><div class="t">No ERP errors</div><div class="note">RS + HS matches the Issue screen for every checked article</div></span></div>';
+  if (run.status === 'stopped') h += '<div class="card pad note">Stopped early · ' + num(R.filter(r => r.k !== 'wait').length) + ' of ' + num(R.length) + ' articles checked. <button class="lnk" data-a="erpResume">Continue</button></div>';
+  h += '<div class="grid2"><div class="tile t-ok"><b>' + num(cnt('ok')) + '</b><span>Match</span></div><div class="tile t-in"><b>' + num(cnt('all')) + '</b><span>Checked</span></div></div>';
+  h += '<div class="fchips">' + ERP_F.map(([k, l]) => '<button class="chip' + (f === k ? ' on' : '') + '" data-a="erpF" data-v="' + k + '">' + l + ' · ' + num(cnt(k)) + '</button>').join('') + '</div>';
+  const show = Z.more ? L : L.slice(0, 60);
+  h += L.length ? '<div class="zl">' + show.map(r => '<div class="er"><div><b>' + esc(r.name) + '</b><em>' + esc(r.code) + (r.uom ? ' · ' + esc(r.uom) : '') + '</em><div class="eq"><span>RS ' + num(r.rs) + '</span>+<span>HS ' + num(r.hs) + '</span>=<span>' + num(r.sum) + '</span><span class="vs">' + (r.k === 'nf' ? 'Not on Issue' : 'Issue ' + num(r.iss)) + '</span></div></div>' +
+    '<span class="vv ' + (r.k === 'hi' ? 'r' : r.k === 'lo' ? 'b' : r.k === 'nf' ? 'g' : 'k') + '">' + (r.k === 'ok' ? '✓' : r.k === 'nf' ? '?' : (r.v > 0 ? '+' : '−') + num(Math.abs(r.v))) + '</span></div>').join('') +
+    (L.length > show.length ? '<div class="zi" style="align-items:center;padding:12px"><button class="lnk" data-a="erpMore">Show all ' + num(L.length) + '</button></div>' : '') + '</div>' : '<div class="card pad note">Nothing here.</div>';
+  h += '<div class="rqbtns" style="grid-template-columns:1fr"><button class="btn main" data-a="erpExport">Download PDF or Excel</button></div>';
+  h += '<button class="btn full ghost" data-a="erpNew">New ERP check</button>';
+  return h + '</main>';
+}
+function erpPdf2(p, D) {
+  const doc = pdfDoc(p.orient === 'l'); if (!doc) return;
+  const H = doc.internal.pageSize.getHeight(), fs = p.font === 's' ? 7.5 : p.font === 'b' ? 10 : 8.4, run = erpRun((ui.erp || {}).run) || ERP().runs[0], R = erpRows(run);
+  const RED = [191, 38, 59], BLU = [41, 84, 191], GRN = [26, 128, 69], AMB = [179, 107, 0];
+  cleanHead(doc, p.title || 'Stock Variance Report', [p.sub, 'FY ' + run.fy, 'Ration Store + Hospitality Store vs Issue Screen'].filter(Boolean).join(' · '), run.doneAt || run.at);
+  const y = cleanTiles(doc, 29, [['Checked', R.filter(r => r.k !== 'wait').length], ['Match', R.filter(r => r.k === 'ok').length], ['Excess', R.filter(r => r.k === 'hi').length], ['Short', R.filter(r => r.k === 'lo').length], ['Not on Issue', R.filter(r => r.k === 'nf').length]], { Excess: RED, Short: BLU, 'Not on Issue': AMB });
+  const cols = orderedCols(p, D).filter(c => colOn(p, c[0])), AL = { '#': 'center', UOM: 'center', 'Ration Store Stock': 'right', 'Hospitality Store Stock': 'right', 'Issue Screen Stock': 'right', Variance: 'right', Result: 'center' }, CW = { '#': 8, 'Item code': 19, UOM: 12, 'Ration Store Stock': 21, 'Hospitality Store Stock': 23, 'Issue Screen Stock': 21, Variance: 18, Result: 19 };
+  doc.autoTable({ startY: y, margin: { left: 12, right: 12, bottom: 16 }, head: [cols.map(c => c[1])], body: D.rows.map(r => cols.map(c => cellText(r[c[0]], '\n'))),
+    headStyles: { fillColor: [44, 46, 51], textColor: 255, fontStyle: 'bold', fontSize: fs, valign: 'middle', overflow: 'linebreak', cellPadding: { top: 2.4, bottom: 2.4, left: 1.8, right: 1.8 } },
+    columnStyles: Object.fromEntries(cols.map((c, i) => [i, CW[c[0]] ? { cellWidth: CW[c[0]] } : { cellWidth: 'auto' }])),
+    styles: { fontSize: fs, textColor: INK, overflow: 'linebreak', lineColor: [214, 214, 219], lineWidth: { bottom: 0.2 }, cellPadding: { top: 2.2, bottom: 2.2, left: 1.8, right: 1.8 }, valign: 'middle' }, alternateRowStyles: { fillColor: [249, 249, 250] },
+    didParseCell: d => { const k = cols[d.column.index][0]; d.cell.styles.halign = AL[k] || 'left'; if (d.section !== 'body') return; const rs = String(D.rows[d.row.index].Result || ''), c = /Excess/.test(rs) ? RED : /Short/.test(rs) ? BLU : /Not/.test(rs) ? AMB : GRN;
+      if (k === 'Item') d.cell.styles.fontStyle = 'bold'; if (k === 'Variance' || k === 'Result') { d.cell.styles.fontStyle = 'bold'; d.cell.styles.textColor = c; } } });
+  const B = []; if (p.sign) B.push(meBox('Prepared & checked by', '', meSig(p))); if (p.mgr) B.push(mgrBox());
+  if (B.length) { let sy = doc.lastAutoTable.finalY + 10; if (sy + 30 > H - 14) { doc.addPage(); sy = 20; } signBoxes(doc, sy, B, true); }
+  cleanFoot(doc); pdfSave(doc, 'Stock-Variance-' + isoOf(new Date(run.at)) + '.pdf');
+}
 /* ---------------- Zero-stock watch (order-only articles) ---------------- */
 function zwList() { S.zeroWatch = S.zeroWatch || []; return S.zeroWatch; }
 function zwRuleList() { S.zwRules = S.zwRules || []; return S.zwRules; }
@@ -2332,6 +2439,7 @@ function renderDrawer() {
     item('empOpen', 'Employee Cycle Count', 'Staff count on paper · rounds', '<circle cx="9" cy="8" r="3.2"/><path d="M3.5 19c.6-3 2.8-4.6 5.5-4.6s4.9 1.6 5.5 4.6"/><path d="M16 6.5h5M16 10h5M17 13.5h4"/>') +
     item('dCount', 'Daily Count Cycle', 'Your count list, physical vs system', '<path d="M9 11l3 3 8-8"/><path d="M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9"/>') +
     item('zwOpen', 'Zero-stock watch', 'Order-only articles that should be zero', '<circle cx="12" cy="12" r="8"/><path d="M6.5 17.5l11-11"/>') +
+    item('erpOpen', 'ERP Errors Finder', 'RS + HS reports vs Issue screen stock', '<path d="M12 3l9 16H3z"/><path d="M12 10v4M12 17.2v.3"/>') +
     item('expOpen', 'Expiry Tracker', 'Batches expiring within ' + expDays() + ' days', '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9 2h6"/>') +
     item('doneOpen', 'Done list', 'Slips, serials and articles still left', '<path d="M4 12l5 5L20 6"/>') +
     item('newReq', 'Add store request', 'Type a request directly in the app', '<path d="M12 5v14M5 12h14"/>') +
@@ -2364,7 +2472,7 @@ const REPORTS = {
   pending: { name: 'Pending Report', pdf: true, landscape: true, sorts: true },
   requests: { name: 'Requests Register' }, entries: { name: 'Entries Log' }, items: { name: 'Entry Items' },
   empSheet: { name: 'Employee count sheets', pdf: true, landscape: false }, empResult: { name: 'Employee count result', pdf: true, landscape: false },
-  stock: { name: 'Stock Now' }, returns: { name: 'Returns (all)' }, search: { name: 'Search Results' }, counts: { name: 'Daily Cycle Count', pdf: true, landscape: true }, expiry: { name: 'Expiry Tracker', pdf: true, landscape: false }, zwatch: { name: 'Zero-stock Watch', pdf: true, landscape: false }, done: { name: 'Done List', pdf: true, landscape: false }, cons: { name: 'Store-wise Consumption', pdf: true, landscape: false }, verify: { name: 'CUIMS Verification', pdf: true, landscape: false }, verifyItems: { name: 'CUIMS Verification · Articles', pdf: true, landscape: true }, arts: { name: 'Pending Articles', pdf: true, landscape: false }
+  stock: { name: 'Stock Now' }, returns: { name: 'Returns (all)' }, search: { name: 'Search Results' }, counts: { name: 'Daily Cycle Count', pdf: true, landscape: true }, expiry: { name: 'Expiry Tracker', pdf: true, landscape: false }, erp: { name: 'Stock Variance Report', pdf: true, landscape: false }, zwatch: { name: 'Zero-stock Watch', pdf: true, landscape: false }, done: { name: 'Done List', pdf: true, landscape: false }, cons: { name: 'Store-wise Consumption', pdf: true, landscape: false }, verify: { name: 'CUIMS Verification', pdf: true, landscape: false }, verifyItems: { name: 'CUIMS Verification · Articles', pdf: true, landscape: true }, arts: { name: 'Pending Articles', pdf: true, landscape: false }
 };
 function rptPref(type) {
   S.rp = S.rp || {};
@@ -2373,6 +2481,7 @@ function rptPref(type) {
   const p = S.rp[type] = S.rp[type] || {};
   for (const k in d) if (!(k in p)) p[k] = d[k];
   if (type === 'zwatch' && !p.v2) { p.v2 = 1; p.title = 'Zero-stock Watch'; if (!p.sub) p.sub = S.me.storeName || 'Ration Store'; p.orient = 'p'; p.order = []; p.cols = { 'Pending requests': false }; }
+  if (type === 'erp' && !p.v3) { p.v3 = 1; p.title = 'Stock Variance Report'; if (!p.sub) p.sub = 'Hostel Mess (GA)'; p.orient = 'p'; p.order = []; p.cols = {}; }
   if (type === 'expiry' && !p.v2) { p.v2 = 1; p.title = 'Expiry Tracker'; if (!p.sub) p.sub = S.me.storeName || 'Ration Store'; }
   if (type === 'empSheet' && !p.v2) { p.v2 = 1; p.title = EMP().title; p.sub = EMP().store; p.orient = 'p'; p.order = []; p.cols = { UOM: false }; p.sign = true; }
   if (type === 'empResult' && !p.v2) { p.v2 = 1; p.title = EMP().title; p.sub = EMP().store; p.orient = 'p'; p.order = []; p.cols = { 'Mfg. Date': false, 'Expiry Date': false }; p.sign = true; p.photos = true; }
@@ -2405,6 +2514,10 @@ function reportDef(type) {
       detail: list.map(r => ({ head: r.no + '   ·   ' + r.store + '   ·   Returned by ' + rcvLabel(r.by) + '   ·   Serial ' + (r.serial || '____'), cols: ['S.No', 'Item code', 'Item', 'UOM', 'Qty', 'Item remarks'], rows: r.items.map((x, i) => [i + 1, x.code, x.name || itemName(x.code), x.uom || itemUom(x.code), num(x.qty), x.remark || '–']) })),
       file: 'Return-Register-' + d, sub2: 'Return · Department · Against Issue No 1111' };
   }
+  if (type === 'erp') { const run = erpRun((ui.erp || {}).run) || ERP().runs[0], f = (ui.erp || {}).f || 'err', RES = { ok: 'Match', hi: 'Excess', lo: 'Short', nf: 'Not on Issue screen' };
+    const R = run ? erpRows(run).filter(r => erpFOk(f, r)).sort((a, b) => (a.k === 'nf') - (b.k === 'nf') || Math.abs(b.v || 0) - Math.abs(a.v || 0)) : [];
+    const rows = R.map((r, i) => ({ '#': i + 1, 'Item code': r.code, Item: r.name, UOM: r.uom || '', 'Ration Store Stock': num(r.rs), 'Hospitality Store Stock': num(r.hs), 'Issue Screen Stock': r.k === 'nf' ? '-' : num(r.iss), Variance: r.k === 'nf' || r.k === 'ok' ? (r.k === 'ok' ? '0' : '-') : (r.v > 0 ? '+' : '-') + num(Math.abs(r.v)), Result: RES[r.k] || '' }));
+    return { cols: ['#', 'Item code', 'Item', 'UOM', 'Ration Store Stock', 'Hospitality Store Stock', 'Issue Screen Stock', 'Variance', 'Result'].map(k => [k, k]), rows, chips: [['Date', run ? fmtLong(isoOf(new Date(run.at))) : ''], ['Rows', rows.length]], file: 'Stock-Variance-' + (run ? isoOf(new Date(run.at)) : today()), sub2: '' }; }
   const objRows = type === 'zwatch' ? zwRows().map(r => ({ 'Item code': r.code, Item: r.name, UOM: r.uom || '', 'Stock now': r.qty == null ? 'Not in report' : r.qty, 'Pending qty': r.need, 'Pending requests': r.W.map(l => l.req + ' ' + l.store + ' (' + num(l.qty) + ')'), 'After all issued': r.after == null ? '–' : r.after, Status: r.acked ? 'Checked · ' + num(r.qty) : ZW_TAG[r.k][0], Note: r.w.note || '–' })) : type === 'pending' ? sortBy(rowsPending(), ['custom', 'az', 'time'].includes(p.sort) ? 'reqdate' : p.sort, r => ({ req: r['Request No'], store: r.Store, date: r['_date'] || '' })) : type === 'requests' ? rowsRequests() : type === 'entries' ? rowsEntries() : type === 'items' ? rowsItems() : type === 'stock' ? rowsStock() : type === 'returns' ? rowsReturns() : type === 'search' ? searchRows() : type === 'arts' ? artsList().sort((a, b) => byStore(a.l.store, b.l.store) || String(a.l.req).localeCompare(String(b.l.req), undefined, { numeric: true })).map(({ l, k }) => ({ Store: l.store, 'Request No': l.req, 'Requested on': fmtLong(l.date), Item: itemName(l.code), 'Item code': l.code, Qty: l.qty, UOM: itemUom(l.code), Status: k === 'issue' ? 'Ready' : k === 'later' ? 'Scheduled' : k === 'hold' ? 'On hold' : k === 'missing' ? 'Not in stock' : 'Short' })) : type === 'verifyItems' ? (() => { const R = (S.verifyReports || []).find(r => r.id === ui.vrep) || (S.verifyReports || [])[0] || {}; const out = []; Object.values(R.details || {}).forEach(D => { D.items.forEach(i => out.push({ Serial: D.serial, Slip: D.slip, 'Project Area': D.pa, 'Received by': D.rcv ? rcvLabel(D.rcv) : '', Code: i.code, Item: i.name, 'CUIMS qty': i.qty, 'App qty': i.app == null ? 'not in app' : i.app, Remarks: i.remark || '' })); D.missing.forEach(m => out.push({ Serial: D.serial, Slip: D.slip, 'Project Area': D.pa, 'Received by': D.rcv ? rcvLabel(D.rcv) : '', Code: m.code, Item: itemName(m.code), 'CUIMS qty': 'missing', 'App qty': m.qty, Remarks: '' })); }); return out; })() : type === 'verify' ? (((S.verifyReports || []).find(r => r.id === ui.vrep) || (S.verifyReports || [])[0] || { findings: [] }).findings.map(f => ({ Entry: f.label || (f.serial ? 'Serial ' + f.serial : ''), Result: { ok: 'All good', notFound: 'Not found on CUIMS', serial: 'Serial missing in app', multi: 'Slip used more than once', store: 'Store differs', rcv: 'Receiver differs', type: 'Not a return', missing: 'Missing on CUIMS', qty: 'Qty differs', remark: 'Remark differs', extra: 'Extra on CUIMS', notInApp: 'On CUIMS, not in app' }[f.kind] || f.kind, Item: f.code ? itemName(f.code) + ' (' + f.code + ')' : '', App: f.app != null ? String(f.app) : (f.qty != null ? String(f.qty) : ''), CUIMS: f.cuims != null ? String(f.cuims) : (f.val || f.serial || ''), Status: f.fixed ? 'Fixed in app' : (f.kind === 'ok' ? '' : 'Open') }))) : type === 'cons' ? consRows() : type === 'done' ? doneRows() : type === 'expiry' ? expiryRows().filter(r => r.left <= expDays()).map(r => ({ Item: r.name, Code: r.code, 'Batch No': r.bno || '–', Qty: r.qty, UOM: r.uom, MFD: r.mfd ? fmtLong(r.mfd) : '', Expiry: fmtLong(r.exp), 'Days left': r.left, Status: r.left < 0 ? 'Expired' : r.left <= 15 ? 'Within 15 days' : 'Within ' + expDays() + ' days', 'Counted on': fmtLong(r.countDate) })) : type === 'counts' ? countRows((S.counts || []).filter(c => !ui.countExportId || String(c.id) === String(ui.countExportId))) : [];
   const keys = objRows.length ? Object.keys(objRows[0]) : [];
   const chips = type === 'pending' ? [['Date', fmtLong(today())], ['Stores', new Set(objRows.map(r => r.Store)).size], ['Articles', objRows.length]] : [['Date', fmtLong(today())], ['Rows', objRows.length]];
@@ -2503,6 +2616,7 @@ function rpPdf2(type) {
   if (type === 'counts') return countPdf2(p, D);
   if (type === 'expiry') return expiryPdf2(p, D);
   if (type === 'zwatch') return zwPdf2(p, D);
+  if (type === 'erp') return erpPdf2(p, D);
   if (type === 'empSheet') return empSheetPdf(p, D);
   if (type === 'empResult') return empResultPdf(p, D);
   const doc = pdfDoc(p.orient === 'l'); if (!doc) return;
@@ -2877,6 +2991,7 @@ window.onSiteEvent = function (raw) {
   else if (e.type === 'progress' && e.code && isFinite(e.stock)) {
     if (S.stock[e.code] && Math.abs(S.stock[e.code].qty - e.stock) > 1e-6) { S.stock[e.code].qty = e.stock; save(true); }
   } else if (e.type === 'submitted') { recordSubmit(e); }
+  else if (e.type === 'erp') { const r = erpRun(e.run); if (r) { r.iss = Object.assign(r.iss || {}, e.res || {}); if (e.done) { r.status = 'done'; r.doneAt = new Date().toISOString(); ui.view = 'erp'; ui.erp = { run: r.id, f: 'err' }; } else if (e.stopped) r.status = 'stopped'; save(); render(); } return; }
   else if (e.type === 'names') { S.cuimsNames = Object.assign(S.cuimsNames || {}, e.names || {}); const n = Object.keys(e.names || {}).length, miss = (e.missing || []).length; save(); render(); renderSheet(); toast(n + ' name' + (n === 1 ? '' : 's') + ' saved from CUIMS' + (miss ? ' · ' + miss + ' code' + (miss > 1 ? 's' : '') + ' not in the CUIMS list: ' + e.missing.map(rcvLabel).join(', ') : '') + '.'); }
   else if (e.type === 'verified') { if (e.scope && /^link/.test(e.scope.type)) { buildLinkProposal(e); toast('CUIMS serials read. Check and save.'); } else { buildVerifyReport(e); toast('Verification finished.'); } }
   else if (e.type === 'cancelled') { let jk = ''; try { jk = (JSON.parse(N.jobGet() || '{}') || {}).kind || ''; } catch (x) {} toast(jk === 'verify' ? 'Verification stopped. Nothing on CUIMS was changed.' : 'Entry cancelled. Nothing was submitted.'); if (N) N.showApp(); }
@@ -2929,7 +3044,7 @@ window.jvBack = () => {
 function render() {
   const app = document.getElementById('app');
   const y = window.scrollY;
-  app.innerHTML = appBar() + (S.testMode ? '<div class="testbar"><span><b>TEST MODE</b> · your real data is safe and hidden. Cloud backup is paused. Entries submitted on CUIMS are still real.</span><button class="btn sm" data-a="testToggle">Exit</button></div>' : '') + (ui.view === 'linkReview' ? vLinkReview() : ui.view === 'vreport' ? vReport() : ui.view === 'vreports' ? vReportList() : ui.view === 'countList' ? vCountList() : ui.view === 'manage' ? vManage() : ui.view === 'stock' ? vStock() : ui.view === 'cons' ? vCons() : ui.view === 'arts' ? vArts() : ui.view === 'check' ? vCheck() : ui.view === 'done' ? vDone() : ui.view === 'expiry' ? vExpiry() : ui.view === 'zwatch' ? vZeroWatch() : ui.view === 'zwRules' ? vZwRules() : ui.view === 'countStart' ? vCountStart() : ui.view === 'emp' ? vEmp() : ui.view === 'empStaff' ? vEmpStaff() : ui.view === 'empIgnore' ? vEmpIgnore() : ui.view === 'empSess' ? vEmpSess() : ui.view === 'empLog' ? vEmpLog() : ui.view === 'count' ? vCount() : ui.view === 'countLog' ? vCountLog() : ui.view === 'taskLog' ? vTaskLog() : ui.view === 'req' ? vReq() : ({ home: vHome, pend: vPend, reg: vReg, find: vFind, set: vSet })[ui.tab]());
+  app.innerHTML = appBar() + (S.testMode ? '<div class="testbar"><span><b>TEST MODE</b> · your real data is safe and hidden. Cloud backup is paused. Entries submitted on CUIMS are still real.</span><button class="btn sm" data-a="testToggle">Exit</button></div>' : '') + (ui.view === 'linkReview' ? vLinkReview() : ui.view === 'vreport' ? vReport() : ui.view === 'vreports' ? vReportList() : ui.view === 'countList' ? vCountList() : ui.view === 'manage' ? vManage() : ui.view === 'stock' ? vStock() : ui.view === 'cons' ? vCons() : ui.view === 'arts' ? vArts() : ui.view === 'check' ? vCheck() : ui.view === 'done' ? vDone() : ui.view === 'expiry' ? vExpiry() : ui.view === 'zwatch' ? vZeroWatch() : ui.view === 'erp' ? vErp() : ui.view === 'zwRules' ? vZwRules() : ui.view === 'countStart' ? vCountStart() : ui.view === 'emp' ? vEmp() : ui.view === 'empStaff' ? vEmpStaff() : ui.view === 'empIgnore' ? vEmpIgnore() : ui.view === 'empSess' ? vEmpSess() : ui.view === 'empLog' ? vEmpLog() : ui.view === 'count' ? vCount() : ui.view === 'countLog' ? vCountLog() : ui.view === 'taskLog' ? vTaskLog() : ui.view === 'req' ? vReq() : ({ home: vHome, pend: vPend, reg: vReg, find: vFind, set: vSet })[ui.tab]());
   document.querySelector('#tabs .in').innerHTML = TABS.map(([k, l]) => '<button data-a="tab" data-v="' + k + '" class="' + (ui.tab === k && !ui.view ? 'on' : '') + '" aria-label="' + l + '"><span class="nic">' + ICON[k] + '</span><span class="nl">' + l + '</span></button>').join('');
   renderDrawer();
   paintSync();
@@ -3581,6 +3696,7 @@ function jvStockFile2(b64, name) {
   try {
     if (!window.XLSX) { toast('Excel tools not loaded yet. Check internet and try again.'); return; }
     const wb = XLSX.read(b64, { type: 'base64', cellDates: false });
+    { const er = erpLive(); if (er && (er.status === 'rs' || er.status === 'hs') && Date.now() - (er.waitAt || 0) < 30 * 60000) { erpGotFile(er, wb); return; } }
     ui.view = null; ui.tab = 'home';
     ui.upload = { kind: 'stock', wb, auto: true, name: name || 'Live stock' };
     ui.upload.result = parseStock(wb);
@@ -4358,6 +4474,20 @@ document.addEventListener('click', async ev => {
     case 'countExportAll': ui.countExportId = null; openExport('counts'); break;
     case 'varAdd': { const c = curCount(); if (!c || countLocked(c)) break; const it = c.items[+v]; it.variants = it.variants || []; if (!it.variants.length && it.physical !== '' && it.physical != null) it.variants.push({ qty: it.physical, mfd: '', exp: '' }); else it.variants.push({ qty: '', mfd: '', exp: '' }); syncPhysical(it); save(); render(); break; }
     case 'varDel': { const c = curCount(); if (!c || countLocked(c)) break; const [a1, k] = v.split('|').map(Number); const it = c.items[a1]; it.variants.splice(k, 1); syncPhysical(it); if (!it.variants.length) it.physical = ''; save(); render(); break; }
+    case 'erpOpen': ui.drawer = false; ui.view = 'erp'; { const lv = erpLive(); ui.erp = { run: v || (lv ? lv.id : null), f: 'err' }; } render(); window.scrollTo(0, 0); allLoad().then(() => { if (ui.view === 'erp') render(); }); break;
+    case 'erpUnpeek': ui.erp.peek = false; render(); window.scrollTo(0, 0); break;
+    case 'erpHome': ui.erp = { run: null, f: 'err' }; render(); window.scrollTo(0, 0); break;
+    case 'erpNew': ui.erp = { run: null, f: 'err' }; render(); window.scrollTo(0, 0); break;
+    case 'erpScope': ui.erpS.scope = v; render(); break;
+    case 'erpGo': erpStart(); break;
+    case 'erpF': ui.erp.f = v; ui.erp.more = false; { const y = window.scrollY; render(); window.scrollTo(0, y); } break;
+    case 'erpMore': ui.erp.more = true; { const y = window.scrollY; render(); window.scrollTo(0, y); } break;
+    case 'erpPeek': { const r = erpRun(ui.erp.run); if (r) { ui.erp.peek = true; } render(); break; }
+    case 'erpRetry': { const r = erpRun(ui.erp.run); if (r) { r.err = ''; erpMgr(r); } break; }
+    case 'erpResume': { const r = erpRun(ui.erp.run); if (r) { if (r.status === 'stopped') { r.status = r.hs ? 'iss' : r.rs ? 'hs' : 'rs'; save(); } if (r.status === 'iss') { render(); erpIssue(r); } else erpMgr(r); } break; }
+    case 'erpStop': { const r = erpRun(ui.erp.run); if (r && await uiConfirm('Stop this ERP check? What is already checked stays saved.', 'Stop', true)) { r.status = 'stopped'; save(); render(); } break; }
+    case 'erpExport': openExport('erp'); break;
+    case 'erpPick': ui.sheet = { kind: 'zwAdd', q: '', by: 'both', sel: (ui.erpS.pick || []).slice(), erp: true }; renderSheet(); setTimeout(() => { const i = document.querySelector('[data-zwadd]'); if (i) i.focus(); }, 60); break;
     case 'zwOpen': ui.drawer = false; ui.view = 'zwatch'; ui.zw = ui.zw || { f: 'above', open: null }; render(); window.scrollTo(0, 0); allLoad().then(() => { if (ui.view === 'zwatch') render(); }); break;
     case 'zwF': ui.zw.f = v; ui.zw.open = null; render(); break;
     case 'zwShowAll': ui.zw.showAll = ui.zw.showAll || {}; ui.zw.showAll[v] = !ui.zw.showAll[v]; { const y = window.scrollY; render(); window.scrollTo(0, y); } break;
@@ -4393,7 +4523,7 @@ document.addEventListener('click', async ev => {
     case 'zwAdd': ui.sheet = { kind: 'zwAdd', q: '', by: 'both', sel: [] }; renderSheet(); setTimeout(() => { const i = document.querySelector('[data-zwadd]'); if (i) i.focus(); }, 60); break;
     case 'zwBy': ui.sheet.by = v; ui.sheet.q = ''; renderSheet(); break;
     case 'zwAddPick': { const L = ui.sheet.sel, i = L.indexOf(v); if (i < 0) L.push(v); else L.splice(i, 1); const b = document.getElementById('zwaddres'); if (b) b.innerHTML = zwAddResults(); const sb = document.querySelector('[data-a="zwAddSave"]'); if (sb) { sb.disabled = !L.length; sb.textContent = L.length ? 'Add ' + L.length + ' article' + (L.length === 1 ? '' : 's') : 'Select articles'; } } break;
-    case 'zwAddSave': { const L = ui.sheet.sel.filter(c => !zwList().some(w => w.code === c)); L.forEach(c => zwList().push({ code: c, name: (S.stock[c] || {}).name || '', uom: (S.stock[c] || {}).uom || '', at: new Date().toISOString(), by: S.me.name || '' }));
+    case 'zwAddSave': if (ui.sheet && ui.sheet.erp) { ui.erpS.pick = ui.sheet.sel.slice(); ui.erpS.scope = 'pick'; ui.sheet = null; renderSheet(); render(); break; } { const L = ui.sheet.sel.filter(c => !zwList().some(w => w.code === c)); L.forEach(c => zwList().push({ code: c, name: (S.stock[c] || {}).name || '', uom: (S.stock[c] || {}).uom || '', at: new Date().toISOString(), by: S.me.name || '' }));
       ui.sheet = null; renderSheet(); save(); render(); toast(L.length + ' article' + (L.length === 1 ? '' : 's') + ' added to Zero-stock watch.'); } break;
     case 'zwToggle': { const i = zwList().findIndex(w => w.code === v); if (i >= 0) zwList().splice(i, 1); else zwList().push({ code: v, name: itemName(v), uom: itemUom(v), at: new Date().toISOString(), by: S.me.name || '' }); save(); toast(i >= 0 ? 'Removed from Zero-stock watch.' : 'Added to Zero-stock watch.'); { const b = document.getElementById('stkres'); if (b) b.innerHTML = stockResults(); } } break;
     case 'stockOpenCode': ui.view = 'stock'; ui.stk = { q: v, f: 'all', open: v }; render(); window.scrollTo(0, 0); break;

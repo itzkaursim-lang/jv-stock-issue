@@ -219,6 +219,7 @@
     if (!j) return { done: 0, total: 0 };
     if (j.kind === 'verify') { var n = (j.targets || []).length; return { done: Math.min(j.idx || 0, n), total: n }; }
     if (j.kind === 'names') { var m = (j.codes || []).length; return { done: Math.min(j.idx || 0, m), total: m }; }
+    if (j.kind === 'erp') { var me = (j.codes || []).length; return { done: Math.min(j.idx || 0, me), total: me }; }
     return j.items ? cnt(j) : { done: 0, total: 0 };
   }
   function funStage(j) {
@@ -227,6 +228,7 @@
     if (isLogin) return 'login';
     if (j.kind === 'verify') return j.paused ? 'paused' : 'count';
     if (j.kind === 'names') return j.paused ? 'paused' : 'learn';
+    if (j.kind === 'erp') return j.paused ? 'paused' : 'count';
     if (j.phase === 'dupfound') return 'dup';
     if (j.cuimsErr && j.phase === 'await') return 'error';
     if (j.paused) return 'paused';
@@ -353,18 +355,18 @@
   // ---------- automatic live stock (manager login) ----------
   var AS = (function () { try { var x = JSON.parse(localStorage.getItem('jvAS') || 'null'); return x && AUTO && x.run === AUTO.run ? x : { run: AUTO ? AUTO.run : 0, step: 'start' }; } catch (e) { return { run: 0, step: 'start' }; } })();
   function asSave() { try { localStorage.setItem('jvAS', JSON.stringify(AS)); } catch (e) {} }
-  var ASTEPS = [['login', 'Log in (manager ID)'], ['store', 'Store'], ['fy', 'Financial year'], ['show', 'Show report'], ['loaded', 'Report fully loaded'], ['export', 'Export to Excel'], ['download', 'Bring the file to the app']];
+  var ASTEPS = [['login', 'Log in (manager ID)'], ['store', 'Store'], ['fy', 'Financial year']].concat(AUTO && AUTO.nlz ? [['nlz', 'Not less than zero']] : []).concat([['show', 'Show report'], ['loaded', 'Report fully loaded'], ['export', 'Export to Excel'], ['download', 'Bring the file to the app']]);
   function stepIdx(k) { for (var i = 0; i < ASTEPS.length; i++) if (ASTEPS[i][0] === k) return i; return -1; }
   function autoPanel() {
     var cur = AS.err ? stepIdx(AS.step) : stepIdx(AS.step);
     var rows = ASTEPS.map(function (st, i) {
       var state = AS.err && i === cur ? 'err' : i < cur ? 'ok' : i === cur ? 'now' : 'next';
       var dot = state === 'ok' ? '<span style="width:28px;height:28px;border-radius:50%;background:' + C.ok + ';display:flex;align-items:center;justify-content:center">' + ic('ok', 14, '#fff') + '</span>' : state === 'now' ? '<span style="width:28px;height:28px;border-radius:50%;background:' + C.ink + ';display:flex;align-items:center;justify-content:center"><i style="width:10px;height:10px;border-radius:50%;background:' + C.lav + ';animation:jvp 1s ease-in-out infinite"></i></span>' : state === 'err' ? '<span style="width:28px;height:28px;border-radius:50%;background:' + C.noInk + ';display:flex;align-items:center;justify-content:center">' + ic('no', 14, '#fff') + '</span>' : '<span style="width:28px;height:28px;border-radius:50%;background:#EEECF3"></span>';
-      var val = st[0] === 'store' ? AUTO.store : st[0] === 'fy' ? AUTO.fy : st[0] === 'loaded' && AS.rows ? AS.rows + ' rows' : '';
+      var val = st[0] === 'store' ? AUTO.store : st[0] === 'fy' ? AUTO.fy : st[0] === 'nlz' ? (i < cur ? 'ticked' : '') : st[0] === 'loaded' && AS.rows ? AS.rows + ' rows' : '';
       return '<div style="display:flex;align-items:center;gap:12px;padding:9px 0;' + (i < ASTEPS.length - 1 ? 'border-bottom:1px solid ' + C.line : '') + '">' + dot + '<b style="flex:1;font:' + (state === 'now' ? 800 : 600) + ' 15px ' + F + ';color:' + (state === 'next' ? C.faint : C.ink) + '">' + st[1] + '</b><span style="font:600 13px ' + F + ';color:' + C.mute + '">' + esc(val) + '</span></div>';
     }).join('');
-    var msg = AS.err ? statusCard('no', 'Stopped', AS.err) : statusCard('run', AS.note || 'Working…', 'Live stock update · ' + AUTO.store + ' · ' + AUTO.fy);
-    return hero('Live stock · auto update', 'Manager CUIMS', null) + wrap(msg + '<div style="background:' + C.soft + ';border-radius:20px;padding:4px 14px">' + rows + '</div>' +
+    var msg = AS.err ? statusCard('no', 'Stopped', AS.err) : statusCard('run', AS.note || 'Working…', (AUTO.erp ? 'ERP check · ' : 'Live stock update · ') + AUTO.store + ' · ' + AUTO.fy + (AUTO.nlz ? ' · Not less than zero ✓' : '')) + (AUTO.erp ? '<div style="padding:10px 14px;border-radius:16px;background:#FFF4DE;color:#7A4B00;font:600 13.5px ' + F + '">' + (AUTO.erp === 'hs' ? 'Then: the Issue screen check' : 'Next: <b>Hospitality Store</b> (same steps), then the Issue screen') + '</div>' : '');
+    return hero(AUTO.erp ? 'ERP check · step ' + (AUTO.erp === 'hs' ? 2 : 1) + ' of 3' : 'Live stock · auto update', 'Manager CUIMS', null) + wrap(msg + '<div style="background:' + C.soft + ';border-radius:20px;padding:4px 14px">' + rows + '</div>' +
       ((AS.step === 'loaded' || AS.step === 'export' || AS.err) && AS.step !== 'download' ? '<div style="margin-top:2px">' + btn('asForce', 'Report is loaded · Download Excel now', 'main') + '</div>' : '') +
       row2(AS.err ? btn('asRetry', 'Try again', '') : '', btn('asStop', AS.err ? 'Close' : 'Stop', AS.err ? '' : 'link')) + '<style>@keyframes jvp{50%{transform:scale(.5);opacity:.5}}</style>' + credit());
   }
@@ -410,14 +412,46 @@
     var r = redirPop(); if (!r) return false;
     if (Date.now() - redirAt < 5000) return true;
     redirAt = Date.now();
+    try { localStorage.setItem('jvRedirUrl_' + WHO, location.href); sessionStorage.setItem('jvAfterGo', String(Date.now())); } catch (e) {}
     try { if (r.sel && r.sel.selectedIndex < 0 && r.sel.options.length) { r.sel.selectedIndex = 0; fire(r.sel, 'change'); } } catch (e) {}
     try { var jj = job(); if (jj) { log(jj, 'Store popup: pressed GO' + (r.sel && r.sel.options[r.sel.selectedIndex] ? ' (' + r.sel.options[r.sel.selectedIndex].text.trim() + ')' : '')); save(jj); } } catch (e) {}
     setTimeout(function () { try { r.go.click(); } catch (e) {} }, 350);
     return true;
   }
+  // auto OK: small info popups (bootstrap / sweetalert) that sometimes appear. Never presses Delete/Submit/Cancel.
+  var okAt = 0;
+  function autoOk() {
+    if (Date.now() - okAt < 2500) return false;
+    var boxes = [].slice.call(document.querySelectorAll('.modal.show,.modal.in,.modal[style*="block"],.swal2-popup,.sweet-alert,.ui-dialog,[role="dialog"],[role="alertdialog"]')).filter(vis);
+    for (var i = 0; i < boxes.length; i++) {
+      var bx = boxes[i]; if (/redirection/i.test(bx.textContent || '')) continue;
+      if (/delete|remove|cancel the|are you sure|submit/i.test(bx.textContent || '')) continue;
+      var ok = [].slice.call(bx.querySelectorAll('button,input[type="button"],input[type="submit"],a')).filter(function (x) { return vis(x) && /^\s*ok(ay)?\s*$/i.test(x.value || x.textContent || ''); })[0];
+      if (ok) { okAt = Date.now(); setTimeout(function () { try { ok.click(); } catch (e) {} }, 300); return true; }
+    }
+    return false;
+  }
+  // CUIMS crash page when no store is picked yet (Session StoreId): go back to the store popup
+  function storeCrash() { var t = document.body ? document.body.innerText || '' : ''; return /Server Error in/i.test(t) && /StoreId|Object reference not set/i.test(t); }
+  function storeCrashFix() {
+    var n = 0; try { n = +(sessionStorage.getItem('jvCrashN') || 0); } catch (e) {}
+    if (n >= 3) return 'stuck';
+    try { sessionStorage.setItem('jvCrashN', String(n + 1)); } catch (e) {}
+    var back = ''; try { back = localStorage.getItem('jvRedirUrl_' + WHO) || ''; } catch (e) {}
+    setTimeout(function () { if (back && back.split('?')[0] !== location.href.split('?')[0]) location.href = back; else if (history.length > 1) history.back(); else location.href = location.origin + '/'; }, 600);
+    return 'fixing';
+  }
+  function nlzBox() {
+    var bx = [].slice.call(document.querySelectorAll('input[type="checkbox"]')).filter(vis);
+    for (var i = 0; i < bx.length; i++) { var b = bx[i], t = (b.id ? ((document.querySelector('label[for="' + b.id + '"]') || {}).textContent || '') : '') + ' ' + ((b.parentElement || {}).textContent || '') + ' ' + ((b.nextSibling || {}).textContent || '') + ' ' + (b.id || '') + ' ' + (b.name || '');
+      if (/less\s*th[ae]n\s*zero|lessthanzero|nlz|LessZero|NotLess/i.test(t)) return b; }
+    return null;
+  }
   function asStep() {
     if (!AUTO) return;
-    if (!isLogin && redirGo()) { AS.note = 'Store popup · pressing GO'; asSave(); paint(); return; }
+    if (storeCrash()) { var sc = storeCrashFix(); AS.note = sc === 'stuck' ? 'CUIMS needs a store picked' : 'CUIMS needs a store first · going back to the store popup'; if (sc === 'stuck') AS.err = 'CUIMS keeps asking for a store. Log in on Manager CUIMS once, press GO on the store popup, then Try again.'; asSave(); paint(); return; }
+    autoOk();
+    if (redirGo()) { AS.note = 'Store popup · pressing GO'; asSave(); paint(); return; }
     if (AS.err || AS.step === 'download') { paint(); return; }
     var now = Date.now();
     if (isLogin) { AS.step = 'login'; AS.note = 'Logging in with your saved manager ID'; asSave(); paint(); return; }
@@ -436,7 +470,13 @@
       if (!fyEl) { if (now - (AS.fyAt || now) > 6000) { AS.step = 'show'; } AS.note = 'Looking for the Financial Year box'; asSave(); paint(); return; }
       if (fyEl.tagName === 'SELECT') { var r2 = setSel(fyEl, new RegExp(AUTO.fy.replace('-', '\\s*-\\s*'))); if (r2 === 'missing') { AS.err = 'Financial year ' + AUTO.fy + ' is not in the list.'; asSave(); paint(); return; } if (r2 === 'changed') { asSave(); return; } }
       else if (fyEl.value.trim() !== AUTO.fy) { try { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(fyEl, AUTO.fy); } catch (e) { fyEl.value = AUTO.fy; } fire(fyEl, 'input'); fire(fyEl, 'change'); }
-      AS.step = 'show'; AS.note = 'Financial year ' + AUTO.fy; asSave(); paint(); return;
+      AS.step = AUTO.nlz ? 'nlz' : 'show'; AS.nlzAt = now; AS.note = 'Financial year ' + AUTO.fy; asSave(); paint(); return;
+    }
+    if (AS.step === 'nlz') {
+      var nb = nlzBox();
+      if (!nb) { if (now - (AS.nlzAt || now) > 8000) { AS.err = 'The "Not less than zero" tick box was not found on this report.'; } else AS.note = 'Looking for "Not less than zero"'; asSave(); paint(); return; }
+      if (!nb.checked) { if (!AS.nlzClick || now - AS.nlzClick > 3000) { AS.nlzClick = now; nb.click(); } AS.note = 'Ticking "Not less than zero"'; asSave(); paint(); return; }
+      AS.step = 'show'; AS.note = 'Not less than zero ✓'; asSave(); paint(); return;
     }
     if (AS.step === 'show') {
       var sb = [].slice.call(document.querySelectorAll('input[type="submit"],input[type="button"],button,a')).filter(function (x) { return vis(x) && /^\s*show\s*$/i.test(x.value || x.textContent || ''); })[0];
@@ -486,8 +526,15 @@
   function namesPanel(j) { var n = (j.codes || []).length, d = Math.min(j.idx || 0, n);
     return hero('Receiver names · read only', j.title || 'Checking names', j, C.ink) + wrap(statusCard('run', d < n ? 'Checking ' + (/^E/i.test(j.codes[d]) ? j.codes[d] : 'GA' + j.codes[d]) : 'Finished', d + ' of ' + n + ' codes · nothing is selected or saved on CUIMS') +
       '<div style="background:' + C.soft + ';border-radius:20px;padding:2px 16px">' + (j.codes || []).slice(Math.max(0, d - 3), d + 3).map(function (c) { var nm = (j.names || {})[c], miss = (j.missing || []).indexOf(c) >= 0; return '<div style="display:flex;justify-content:space-between;gap:10px;padding:9px 0;border-bottom:1px solid ' + C.line + '"><b style="font:700 14px ' + F + '">' + esc(/^E/i.test(c) ? c : 'GA' + c) + '</b><span style="font:600 13px ' + F + ';color:' + (nm ? C.okInk : miss ? C.noInk : C.mute) + '">' + esc(nm || (miss ? 'not in list' : 'waiting')) + '</span></div>'; }).join('') + '</div>' + row2('', btn('cancel', 'Stop', 'link')) + credit()); }
+  function erpPanel(j) { var n = (j.codes || []).length, d = Math.min(j.idx || 0, n), all = (j.total || n), bef = j.before || 0, R = j.res || {}, nf = 0; for (var k in R) if (R[k].nf) nf++;
+    var pct = all ? Math.round((bef + d) / all * 100) : 0;
+    return hero('ERP check · step 3 of 3', 'Issue screen stock', null, C.ink) + wrap(statusCard('run', d < n ? 'Reading ' + j.codes[d] : 'Finished', (bef + d) + ' of ' + all + ' articles · never taps ADD' + (nf ? ' · ' + nf + ' not found' : '')) +
+      '<div style="height:10px;border-radius:99px;background:' + C.soft + ';overflow:hidden"><i style="display:block;height:100%;width:' + pct + '%;border-radius:99px;background:linear-gradient(90deg,#B9A7FF,#F6A8EE,#FFC48A)"></i></div>' +
+      '<div style="background:' + C.soft + ';border-radius:20px;padding:2px 16px">' + (j.codes || []).slice(Math.max(0, d - 3), d + 2).map(function (c) { var x = R[c]; return '<div style="display:flex;justify-content:space-between;gap:10px;padding:9px 0;border-bottom:1px solid ' + C.line + '"><b style="font:700 14px ' + F + '">' + esc(c) + '</b><span style="font:600 13px ' + F + ';color:' + (x ? (x.nf ? C.noInk : C.okInk) : C.mute) + '">' + esc(x ? (x.nf ? 'not found' : 'Stock ' + x.s) : c === j.codes[d] ? 'reading…' : 'waiting') + '</span></div>'; }).join('') + '</div>' +
+      row2(btn(j.paused ? 'resume' : 'pause', j.paused ? 'Resume' : 'Pause', ''), btn('cancel', 'Stop', 'link')) + credit()); }
   function paintInner2() {
     var jv = job();
+    if (jv && jv.kind === 'erp' && active(jv) && !mini) { bar.style.borderRadius = '30px'; bar.style.background = '#fff'; bar.style.boxShadow = '0 24px 60px rgba(30,20,70,.28)'; bar.innerHTML = erpPanel(jv); return; }
     if (jv && jv.kind === 'names' && active(jv) && !mini) { bar.style.borderRadius = '30px'; bar.style.background = '#fff'; bar.style.boxShadow = '0 24px 60px rgba(30,20,70,.28)'; bar.innerHTML = namesPanel(jv); return; } if (jv && jv.kind === 'verify' && active(jv) && !mini) {
       bar.style.borderRadius = '30px'; bar.style.boxShadow = '0 24px 60px rgba(30,20,70,.28),0 0 0 1px rgba(20,20,20,.04)'; bar.style.background = '#fff';
       if (ui.confirmCancel) { bar.innerHTML = hero('Stop verifying?', jv.title || '', jv, C.ink) + wrap(statusCard('no', 'Stop the check now?', 'Serials read so far are not saved as a report. Nothing on CUIMS was changed.') + '<div style="display:flex;flex-direction:column;gap:8px">' + btn('cancelKeep', 'Yes, stop', 'warn') + btn('noCancel', 'Keep checking', 'main') + '</div>'); return; }
@@ -496,9 +543,9 @@
     if (mini) {
       var k0 = j && j.items ? cnt(j) : { done: 0, total: 0 };
       if (j && j.kind === 'verify' && active(j)) k0 = { done: Math.min(j.idx || 0, (j.targets || []).length), total: (j.targets || []).length };
-      var t1 = WHO === 'mgr' ? 'Manager CUIMS' : !active(j) ? 'JV Stock Issue' : j.kind === 'verify' ? 'Verify · ' + k0.done + '/' + k0.total : reqOf(j) + ' · ' + k0.done + '/' + k0.total;
-      var kSpy = WHO !== 'mgr' && (spyHold() || (j && j.fun && active(j))); if (kSpy) { var kk = jobCnt(j); t1 = '🐾 Kitty Care · ' + kk.done + '/' + kk.total; }
-      var t2 = WHO === 'mgr' ? 'Live stock' : kSpy ? (j && active(j) ? (j.paused ? 'Kitty is napping' : 'Kitty is eating') : 'Kitty is free') : !active(j) ? (isLogin ? 'Log in' : 'Ready') : j.kind === 'verify' ? (j.paused ? 'Paused' : 'Read only') + ' · ' + j.title : (j.paused ? 'Paused' : j.phase === 'await' ? 'Ready to submit' : j.phase === 'capture' ? 'Finding Serial' : 'Filling') + ' · ' + j.store;
+      var t1 = WHO === 'mgr' ? 'Manager CUIMS' : !active(j) ? 'JV Stock Issue' : j.kind === 'verify' ? 'Verify · ' + k0.done + '/' + k0.total : j.kind === 'erp' ? 'ERP check · ' + ((j.before || 0) + k0.done) + '/' + (j.total || k0.total) : reqOf(j) + ' · ' + k0.done + '/' + k0.total;
+      var kSpy = WHO !== 'mgr' && (spyHold() || (j && j.fun && active(j))); if (kSpy) { t1 = '🐾 Kitty Care'; }
+      var t2 = WHO === 'mgr' ? 'Live stock' : kSpy ? (j && active(j) ? (j.paused ? 'Kitty is napping' : 'Kitty is eating') : 'Kitty is free') : !active(j) ? (isLogin ? 'Log in' : 'Ready') : j.kind === 'verify' || j.kind === 'erp' ? (j.paused ? 'Paused' : 'Read only') + ' · ' + (j.kind === 'erp' ? 'reading Stock, never ADD' : j.title) : (j.paused ? 'Paused' : j.phase === 'await' ? 'Ready to submit' : j.phase === 'capture' ? 'Finding Serial' : 'Filling') + ' · ' + j.store;
       bar.innerHTML = '<button type="button" data-jv="expand" aria-label="Show panel" style="display:flex;align-items:center;gap:10px;height:58px;border-radius:99px;background:' + C.ink + ';color:#fff;border:0;padding:0 16px 0 7px;cursor:pointer;box-shadow:0 14px 30px rgba(20,20,20,.3);text-align:left"><img src="' + LOGO + '" alt="" style="width:44px;height:44px;border-radius:50%"><span><b style="display:block;font:800 15px ' + F + '">' + esc(t1) + '</b><span style="display:block;font:500 12px ' + F + ';color:#B9B6C6;max-width:200px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(t2) + '</span></span>' + ic('up', 18, '#fff') + '</button>';
       bar.style.borderRadius = '999px'; bar.style.boxShadow = 'none'; bar.style.background = 'transparent'; return;
     }
@@ -662,6 +709,36 @@
   }
 
   /* ---------- receiver names (read only: type code, read list, select nothing) ---------- */
+  // ERP check: type the code, read the Stock box, move on. Never taps ADD.
+  function stockBox() {
+    var ids = ['txtStock', 'txtstock', 'txtAvlStock', 'txtAvailableStock', 'ContentPlaceHolder1_txtStock', 'txtCurrentStock'];
+    for (var i = 0; i < ids.length; i++) { var e = $(ids[i]); if (e) return e; }
+    var cb = $('txtFinalCode'); var tr = cb && cb.closest('tr'), tb = tr && tr.closest('table'); if (!tb) return null;
+    var hd = [].slice.call(tb.querySelectorAll('td,th')).filter(function (x) { return /^\s*stock\s*\*?\s*:?\s*$/i.test(x.textContent || ''); })[0]; if (!hd) return null;
+    var col = [].indexOf.call(hd.parentElement.children, hd), cell = tr.children[col]; return cell ? cell.querySelector('input,span') : null;
+  }
+  function numOf(v) { var t = String(v == null ? '' : v).replace(/,/g, '').trim(); return t === '' || isNaN(parseFloat(t)) ? null : parseFloat(t); }
+  async function stepErp(j) {
+    j.res = j.res || {}; j.idx = j.idx || 0;
+    var code = (j.codes || [])[j.idx];
+    if (!code) { j.phase = 'done'; save(j); ev('erp', { run: j.run, res: j.res, done: true }); setTimeout(function () { try { B.showApp(); } catch (e) {} }, 700); return 'stop'; }
+    if (!j.ready) { if ($('DivInsert')) $('DivInsert').click(); var dt = live('ContentPlaceHolder1_ddldoctype'); if (dt && dt.value !== 'Issue') { dt.value = 'Issue'; fire(dt, 'change'); await idle(600); return; } j.ready = true; save(j); }
+    autoOk();
+    var cb = $('txtFinalCode'); if (!cb) pauseWith('Code box not found on the Issue screen');
+    var nm = $('txtItem'), sb = stockBox();
+    var prevName = nm ? nm.value : '';
+    cb.value = code; fire(cb, 'change');
+    await idle(400);
+    var got = null, t0 = Date.now();
+    while (Date.now() - t0 < 7000) { nm = $('txtItem'); sb = stockBox(); var nv = nm ? nm.value.trim() : '', sv = sb ? numOf(sb.value != null ? sb.value : sb.textContent) : null;
+      if (nv && sv != null && (cb.value.trim().toUpperCase() === code.toUpperCase())) { got = { s: sv, n: nv, u: (($('txtUOM') || $('txtUnit') || {}).value || '').trim() }; if (nv !== prevName || Date.now() - t0 > 1500) break; }
+      await sleep(250); }
+    if (batchOpen && batchOpen()) { try { var cl = [].slice.call(document.querySelectorAll('button,input[type=button],a')).filter(function (x) { return vis(x) && /^\s*(close|cancel|×)\s*$/i.test(x.value || x.textContent || ''); })[0]; if (cl) cl.click(); } catch (e) {} }
+    if (got) { j.res[code] = got; log(j, code + ': stock ' + got.s); } else { j.res[code] = { nf: 1 }; log(j, code + ': not found on the Issue screen', true); }
+    j.idx++; save(j);
+    if (j.idx % 20 === 0) ev('erp', { run: j.run, res: j.res, done: false });
+    return;
+  }
   async function stepNames(j) {
     j.names = j.names || {}; j.missing = j.missing || []; j.idx = j.idx || 0;
     var code = (j.codes || [])[j.idx];
@@ -1039,6 +1116,7 @@
         else if (j.phase === 'fill') r = await stepFill(j);
         else if (j.phase === 'capture') r = await stepCapture(j);
         else if (j.phase === 'names') r = await stepNames(j);
+        else if (j.phase === 'erp') r = await stepErp(j);
         else if (j.phase === 'verify') { try { r = await stepVerify(j); } catch (ve) { var jv = job(); var tv = (jv.targets || [])[jv.idx || 0]; tv = tv || {}; tv.errs = (tv.errs || 0) + 1;
             if (tv.errs >= 3) { jv.res = jv.res || {}; jv.res[tv.key] = { found: false, serial: tv.serial, slip: tv.slip, err: String(ve && ve.message || ve) }; jv.idx = (jv.idx || 0) + 1; } else { tv.st = ''; }
             jv.paused = false; save(jv); log(jv, 'Retrying: ' + String(ve && ve.message || ve)); await sleep(1200); r = 'wait'; } }
@@ -1056,7 +1134,7 @@
     var j = job(); if (!j) return;
     if (c === 'pause' && active(j)) { j.paused = true; j.pauseMsg = 'by you'; save(j); paint(); }
     else if (c === 'resume' && active(j)) { j.paused = false; j.pauseMsg = ''; j.tries = {}; save(j); paint(); run(); }
-    else if (c === 'cancel' && active(j)) { ui.confirmCancel = false; j.phase = 'cancelled'; j.paused = false; save(j); ev('cancelled'); paint(); }
+    else if (c === 'cancel' && active(j)) { ui.confirmCancel = false; if (j.kind === 'erp') ev('erp', { run: j.run, res: j.res || {}, done: false, stopped: true }); j.phase = 'cancelled'; j.paused = false; save(j); ev('cancelled'); paint(); }
   };
   J.authOk = function (kind) {
     if (kind === 'peek') { ui.kErr = false; peekStart(); if (ui.errMsg) { showErrReal(ui.errMsg); } return; }
@@ -1086,6 +1164,8 @@
     var clickable = function (root, re) { return [].slice.call(root.querySelectorAll('input[type="submit"],input[type="button"],button,a')).filter(function (x) { return vis(x) && re.test((x.value || '') + ' ' + x.textContent + ' ' + x.id + ' ' + (x.name || '')); })[0]; };
     (function attempt() {
       tries++;
+      if (redirPop()) return; // already logged in: the store popup is up, JV presses GO
+
       var pw = [].slice.call(document.querySelectorAll('input[type="password"]')).filter(vis)[0];
       var texts = [].slice.call(document.querySelectorAll('input')).filter(function (x) { return vis(x) && /^(text|email|tel|number|)$/i.test(x.type || 'text') && !/captcha|search/i.test(x.id + x.name + (x.placeholder || '')); });
       if (!pw) {
@@ -1124,10 +1204,23 @@
       localStorage.removeItem('jvSawLogin_' + WHO);
       if (WHO === 'emp') ev('login');
       try { B.markLogin && B.markLogin(); } catch (e) {}
-      if (!onTarget && /cuchd\.in/.test(location.host)) { setTimeout(function () { location.href = target; }, 300); }
+      if (!onTarget && /cuchd\.in/.test(location.host)) { try { sessionStorage.setItem('jvGoTarget', '1'); } catch (e) {} }
     }
   } catch (e) {}
-  setInterval(function () { if (!isLogin && !(WHO === 'mgr' && AUTO)) redirGo(); }, 1200);
+  // after login: if CUIMS shows the store popup, press GO first and only then open the target page
+  (function goTarget() {
+    var want = false; try { want = sessionStorage.getItem('jvGoTarget') === '1'; } catch (e) {}
+    if (!want || isLogin && !redirPop()) return;
+    var waited = 0;
+    (function tick() {
+      if (redirPop()) { redirGo(); setTimeout(tick, 1000); return; }
+      var ag = 0; try { ag = +(sessionStorage.getItem('jvAfterGo') || 0); } catch (e) {}
+      if (Date.now() - ag < 2500 || (waited < 1500 && !ag)) { waited += 500; setTimeout(tick, 500); return; }
+      try { sessionStorage.removeItem('jvGoTarget'); sessionStorage.removeItem('jvCrashN'); } catch (e) {}
+      if (!onTarget && /cuchd\.in/.test(location.host) && !isLogin) location.href = target;
+    })();
+  })();
+  setInterval(function () { if (WHO === 'mgr' && AUTO) return; if (redirGo()) return; if (WHO === 'mgr') autoOk(); if (storeCrash()) storeCrashFix(); }, 1000);
   if (WHO === 'mgr') { if (AUTO) { mini = false; try { B.setCover && B.setCover(true); } catch (e) {} setInterval(asStep, 900); asStep(); } paint(); return; }
   if (isIssue) {
     var pa = $('ContentPlaceHolder1_ddlProject');

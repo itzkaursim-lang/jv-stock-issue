@@ -330,8 +330,9 @@ public class MainActivity extends AppCompatActivity {
             @Override
             public boolean onJsAlert(WebView wv, String url, String msg, JsResult res) {
                 lastAlert = msg == null ? "" : msg;
+                if ("mgr".equals(who)) { res.confirm(); return true; } // manager login is read only: press OK by itself
                 String jb = readFile(jobFile);
-                if ("emp".equals(who) && (jb.contains("\"phase\":\"capture\"") || jb.contains("\"phase\":\"await\""))) {
+                if ("emp".equals(who) && (jb.contains("\"phase\":\"capture\"") || jb.contains("\"phase\":\"await\"") || jb.contains("\"phase\":\"erp\""))) {
                     // entry already submitted: take the message (Serial No) silently, no popup
                     res.confirm();
                     wv.evaluateJavascript("window.JVFill&&window.JVFill.onAlertClosed&&window.JVFill.onAlertClosed()", null);
