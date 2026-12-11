@@ -131,8 +131,18 @@ async function idbPut(k, v) { const db = await idb(); return new Promise((ok, ba
 function allOn() { return !!ALL && ALL_WS === S.stock && !S.testMode; }
 function stockFull() { return allOn() ? ALL : S.stock; }
 function stockCount() { return Math.max(S.stockAllN || 0, S.stockWorkN || 0) || Object.keys(S.stock).length; }
+// in-app loading sign: thin gradient bar at the top + a small pill saying what is happening
+let BUSYN = 0, BUSYT = null;
+function busy(on, msg) {
+  let el = document.getElementById('busy');
+  if (!el) { el = document.createElement('div'); el.id = 'busy'; el.innerHTML = '<div class="bzb"><i></i></div><div class="bzp"><i></i><span></span></div>'; document.body.appendChild(el); }
+  BUSYN = Math.max(0, BUSYN + (on ? 1 : -1)); clearTimeout(BUSYT);
+  if (on) { if (msg) el.querySelector('span').textContent = msg; el.classList.toggle('np', !msg && !el.querySelector('span').textContent); BUSYT = setTimeout(() => { if (BUSYN) el.classList.add('on'); }, 180); }
+  else if (!BUSYN) { el.classList.remove('on'); setTimeout(() => { if (!BUSYN) el.querySelector('span').textContent = ''; }, 300); }
+}
 function allLoad() {
   if (ALL) return Promise.resolve(ALL); if (ALL_P) return ALL_P;
+  busy(true, 'Loading your full stock list'); setTimeout(() => { if (ALL_P) ALL_P.finally(() => busy(false)); else busy(false); }, 0);
   ALL_P = idbGet('stockAll').then(v => { ALL = v && typeof v === 'object' ? v : {}; for (const c in S.stock) ALL[c] = S.stock[c]; S.stockAllN = Object.keys(ALL).length; ALL_WS = S.stock; return ALL; })
     .catch(() => { ALL_OK = false; ALL = null; return S.stock; });
   return ALL_P;
@@ -2022,12 +2032,12 @@ function vErp() {
   if (run && !['done', 'stopped'].includes(run.status)) return vErpRun(run);
   const f = ui.erpS = ui.erpS || { scope: 'stock', pick: [] }, n = erpScopeCount(f);
   let h = '<header class="top"><div><button class="btn sm ghost" data-a="back">‹ Back</button><h1 style="margin-top:10px">ERP Errors Finder</h1><div class="sub">Finds articles whose stock is different on CUIMS screens · read only, nothing is changed on CUIMS</div></div></header><main>';
-  h += '<div class="card pad col" style="gap:12px"><h3>How it works</h3>' + erpStep(1, 'Ration Store report', 'Manager CUIMS · Item Stock Statement · ✓ Not less than zero') + erpStep(2, 'Hospitality Store report', 'Same report, same tick') + erpStep(3, 'Issue screen stock', 'Types each code, reads the Stock box. Never taps ADD') + erpStep('=', 'RS + HS = Issue stock → OK', 'Different → ERP error') + '</div>';
+  h += '<div class="card pad col" style="gap:12px"><h3>How it works</h3>' + erpStep(1, 'Ration Store report', 'Manager CUIMS · Item Stock Statement · ✓ Closing Greater Then ZERO') + erpStep(2, 'Hospitality Store report', 'Same report, same tick') + erpStep(3, 'Issue screen stock', 'Types each code, reads the Stock box. Never taps ADD') + erpStep('=', 'RS + HS = Issue stock → OK', 'Different → ERP error') + '</div>';
   h += '<div class="card pad col" style="gap:10px"><h3>Check which articles</h3><div class="seg">' + ERP_SCOPE.map(([k, l]) => '<button data-a="erpScope" data-v="' + k + '" class="' + (f.scope === k ? 'on' : '') + '">' + l + (k === 'pick' ? (f.pick.length ? ' · ' + f.pick.length : '') : '') + '</button>').join('') + '</div>' +
     (f.scope === 'pick' ? '<button class="btn" data-a="erpPick">' + (f.pick.length ? 'Change articles · ' + f.pick.length : '+ Pick articles') + '</button>' : '') +
     '<div class="note">' + (f.scope === 'stock' ? 'Articles with stock in the Ration or Hospitality report.' : f.scope === 'all' ? 'Every article in both reports.' : 'Only the articles you pick.') + ' The exact list is made from the two new reports.</div>' +
     '<div class="row" style="justify-content:space-between"><span>Financial year</span><b>' + esc(autoStockCfg().fy || curFY()) + '</b></div>' +
-    '<div class="row" style="justify-content:space-between"><span>Not less than zero (both reports)</span><span class="xtag" style="background:#E3F5EA;color:#1F7A47">Always ticked</span></div>' +
+    '<div class="row" style="justify-content:space-between"><span>Closing Greater Then ZERO (both reports)</span><span class="xtag" style="background:#E3F5EA;color:#1F7A47">Always ticked</span></div>' +
     '<div class="note">' + (n ? erpMins(n) + ' for about ' + num(n) + ' articles on the Issue screen.' : '') + ' Runs with Kitty mode if it is on. You can pause, and continue later.</div></div>';
   h += '<button class="btn main full" data-a="erpGo" style="min-height:56px;font-size:16px"' + (f.scope === 'pick' && !f.pick.length ? ' disabled' : '') + '>Start ERP check</button>';
   if (E.runs.length) { h += '<div class="shead"><div><h2>Past checks</h2></div></div><div class="card" style="overflow:hidden">' + E.runs.map(r => { const R = erpRows(r), e = R.filter(x => erpFOk('err', x)).length, d = R.filter(x => x.k !== 'wait').length;
@@ -2655,6 +2665,7 @@ async function syncNow(quiet, kind, note) {
   if (!S.sync.url) return;
   if (S.testMode) { if (!quiet) toast('Test mode: cloud backup is paused.'); return; }
   if (syncBusy) return; syncBusy = true; SYNCP = { phase: 'Preparing', t0: Date.now(), est: S.sync.lastMs || 8000 }; paintSync();
+  if (!quiet) { busy(true, 'Syncing with cloud'); const _sb = setInterval(() => { if (!syncBusy) { clearInterval(_sb); busy(false); } }, 400); }
   await new Promise(r => setTimeout(r, 30));
   let body = '';
   try {
@@ -2966,6 +2977,10 @@ async function restoreNow() {
 /* ---------------- updates ---------------- */
 async function checkUpdate(manual) {
   if (!INFO.repo) { if (manual) toast('Updates work inside the installed app.'); return; }
+  if (manual) { busy(true, 'Checking for updates'); try { return await checkUpdate2(manual); } finally { busy(false); } }
+  return checkUpdate2(manual);
+}
+async function checkUpdate2(manual) {
   try {
     const r = await fetch('https://api.github.com/repos/' + INFO.repo + '/releases/latest', { headers: { Accept: 'application/vnd.github+json' } });
     if (!r.ok) throw new Error('GitHub ' + r.status);
@@ -4486,7 +4501,7 @@ document.addEventListener('click', async ev => {
     case 'erpRetry': { const r = erpRun(ui.erp.run); if (r) { r.err = ''; erpMgr(r); } break; }
     case 'erpResume': { const r = erpRun(ui.erp.run); if (r) { if (r.status === 'stopped') { r.status = r.hs ? 'iss' : r.rs ? 'hs' : 'rs'; save(); } if (r.status === 'iss') { render(); erpIssue(r); } else erpMgr(r); } break; }
     case 'erpStop': { const r = erpRun(ui.erp.run); if (r && await uiConfirm('Stop this ERP check? What is already checked stays saved.', 'Stop', true)) { r.status = 'stopped'; save(); render(); } break; }
-    case 'erpExport': openExport('erp'); break;
+    case 'erpExport': busy(true, 'Making the report'); setTimeout(() => { try { openExport('erp'); } finally { busy(false); } }, 30); break;
     case 'erpPick': ui.sheet = { kind: 'zwAdd', q: '', by: 'both', sel: (ui.erpS.pick || []).slice(), erp: true }; renderSheet(); setTimeout(() => { const i = document.querySelector('[data-zwadd]'); if (i) i.focus(); }, 60); break;
     case 'zwOpen': ui.drawer = false; ui.view = 'zwatch'; ui.zw = ui.zw || { f: 'above', open: null }; render(); window.scrollTo(0, 0); allLoad().then(() => { if (ui.view === 'zwatch') render(); }); break;
     case 'zwF': ui.zw.f = v; ui.zw.open = null; render(); break;
@@ -4850,7 +4865,7 @@ function doImport() {
 /* ---------------- start ---------------- */
 render();
 setTimeout(() => { stockBoot().catch(() => {}); }, 300);
-setTimeout(() => { const b = document.getElementById('boot'); if (b) { b.style.transition = 'opacity .35s'; b.style.opacity = '0'; setTimeout(() => b.remove(), 400); } }, 650);
+setTimeout(() => { const b = document.getElementById('boot'); if (b) { b.style.transition = 'opacity .35s'; b.style.opacity = '0'; setTimeout(() => b.remove(), 400); } try { if (N && N.appReady) N.appReady(); } catch (e) {} }, 650);
 if (S.sync.url && S.sync.auto && (S.sync.dirty || !S.sync.at)) setTimeout(() => syncNow(true), 5000);
 if (Date.now() - (S.lastUpdateCheck || 0) > 12 * 3600e3) setTimeout(() => checkUpdate(false), 3000);
 

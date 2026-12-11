@@ -58,6 +58,17 @@ body{background:#EEE8FF}
 #wx i{position:absolute;top:-30px;font-style:normal;animation:fall linear infinite;opacity:.8}
 @keyframes fall{0%{transform:translate(0,-20px) rotate(0)}100%{transform:translate(var(--dx,30px),110vh) rotate(360deg)}}
 body.night .title{color:#fff}body.night .sub{color:#F4F1FF}body.night .blob{opacity:.1}body.night #fish .f-done{opacity:.6}body.night .badge{background:rgba(255,255,255,.18);color:#fff}
+/* CUIMS page loading behind the cat: secret sign = paw prints walk across the top, ears perk up */
+#trail{position:fixed;left:0;right:0;top:74px;height:34px;pointer-events:none;opacity:0;transition:opacity .35s}
+body.pgload #trail{opacity:1}
+#trail i{position:absolute;top:0;font-style:normal;opacity:0;fill:#7C66E0;filter:drop-shadow(0 2px 3px rgba(110,91,214,.25))}body.night #trail i{fill:#FFF4C8}
+body.pgload #trail i{animation:step 2.4s linear infinite}
+#trail i:nth-child(odd){top:12px}
+@keyframes step{0%{opacity:0;transform:scale(.6)}8%{opacity:.85;transform:scale(1)}55%{opacity:.85}75%,100%{opacity:0}}
+body.pgload #earL{animation:perkL .9s ease-in-out infinite !important}
+body.pgload #earR{animation:perkR .9s ease-in-out infinite !important}
+@keyframes perkL{0%,100%{transform:rotate(0)}50%{transform:rotate(-9deg) translateY(-4px)}}
+@keyframes perkR{0%,100%{transform:rotate(0)}50%{transform:rotate(9deg) translateY(-4px)}}
 /* one-off moments (random, so the loop never feels the same) */
 .mo{opacity:0;pointer-events:none}
 .m-fly .p-bfly{opacity:1}.m-fly .p-bfly{animation:bfly 4.2s ease-in-out forwards}
@@ -243,7 +254,7 @@ body.night .title{color:#fff}body.night .sub{color:#F4F1FF}body.night .blob{opac
 </style>
 </head>
 <body>
-<div id="bg"></div><div id="bg2"></div><div id="sky"></div><div id="wx"></div>
+<div id="bg"></div><div id="bg2"></div><div id="sky"></div><div id="wx"></div><div id="trail"></div>
 <div id="deco"></div>
 <div id="app">
   <div class="top"><span class="badge">🐾 Kitty Care</span><span style="margin-left:auto"></span><button class="hide" data-k="kHide" aria-label="Hide">⌄</button></div>
@@ -414,7 +425,10 @@ body.night .title{color:#fff}body.night .sub{color:#F4F1FF}body.night .blob{opac
     setTimeout(moment, 6000 + Math.random() * 7000);
   }
   setTimeout(moment, 3500);
+  (function () { var t = $('trail'), h = ''; for (var i = 0; i < 9; i++) h += '<i style="left:' + (6 + i * 10.5) + '%;animation-delay:' + (i * 0.22).toFixed(2) + 's"><svg viewBox="0 0 24 24" width="18" height="18" style="transform:rotate(90deg)"><ellipse cx="12" cy="15.5" rx="5" ry="4.2"/><circle cx="6" cy="9.5" r="2.3"/><circle cx="10" cy="6" r="2.3"/><circle cx="14" cy="6" r="2.3"/><circle cx="18" cy="9.5" r="2.3"/></svg></i>'; t.innerHTML = h; })();
+  var ldT = null;
   window.K = {
+    loading: function (on) { clearTimeout(ldT); if (on) { document.body.classList.add('pgload'); ldT = setTimeout(function () { document.body.classList.remove('pgload'); }, 20000); } else document.body.classList.remove('pgload'); },
     set: function (s) {
       if (typeof s === 'string') { try { s = JSON.parse(s); } catch (e) { return; } }
       if (!s) return;

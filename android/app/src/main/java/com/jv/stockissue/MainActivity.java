@@ -84,6 +84,10 @@ public class MainActivity extends AppCompatActivity {
     java.util.ArrayList<android.animation.Animator> shieldAnims = new java.util.ArrayList<>();
     boolean coverMode = false;
     volatile long peekUntil = 0;
+    int freezeTok = 0;
+    boolean frozenLoading = false;
+    FrameLayout appSplash;
+    final java.util.ArrayList<android.animation.Animator> splashAnims = new java.util.ArrayList<>();
     FrameLayout loadBar;
     android.animation.ObjectAnimator loadAnim;
     WebView kittyView;
@@ -92,7 +96,7 @@ public class MainActivity extends AppCompatActivity {
     static final String KITTY_START = "{\"st\":\"check\",\"title\":\"Kitty is waking up\",\"sub\":\"Stretching paws and whiskers\",\"cnt\":\"\",\"prog\":0,\"rows\":[],\"chip\":false}";
     final java.util.HashMap<String, Boolean> painted = new java.util.HashMap<>();
     final android.os.Handler h = new android.os.Handler(android.os.Looper.getMainLooper());
-    final Runnable uncoverR = () -> { hideLoadBar(); if (cover != null) { cover.setVisibility(View.GONE); cover.setImageBitmap(null); } if (shield != null && shield.getVisibility() == View.VISIBLE) { shield.animate().alpha(0f).setDuration(180).withEndAction(() -> { shield.setVisibility(View.GONE); shield.setAlpha(1f); for (android.animation.Animator a : shieldAnims) a.cancel(); }).start(); } };
+    final Runnable uncoverR = () -> { frozenLoading = false; freezeTok++; hideLoadBar(); if (kittyView != null) kittyView.evaluateJavascript("window.K&&K.loading&&K.loading(false)", null); if (cover != null) { cover.setVisibility(View.GONE); cover.setImageBitmap(null); } if (shield != null && shield.getVisibility() == View.VISIBLE) { shield.animate().alpha(0f).setDuration(180).withEndAction(() -> { shield.setVisibility(View.GONE); shield.setAlpha(1f); for (android.animation.Animator a : shieldAnims) a.cancel(); }).start(); } };
     SharedPreferences prefs;
     File dataFile, jobFile, fillCache;
     ValueCallback<Uri[]> fileCb;
@@ -153,6 +157,8 @@ public class MainActivity extends AppCompatActivity {
         mgrView.addJavascriptInterface(new Bridge("mgr"), "JVS");
 
         appView.setWebViewClient(new WebViewClient() {
+            @Override
+            public void onPageFinished(WebView v, String u) { h.postDelayed(() -> hideSplash(), 450); }
             @Override
             public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
                 String u = r.getUrl().toString();
@@ -301,16 +307,8 @@ public class MainActivity extends AppCompatActivity {
                 if (wv.getVisibility() == View.VISIBLE) { // never show a blank reload: freeze the last frame + gradient bar
                     boolean snap = Boolean.TRUE.equals(painted.get(who)) && wv.getWidth() > 0 && wv.getHeight() > 0;
                     painted.put(who, false);
-                    if (snap) {
-                        try {
-                            android.graphics.Bitmap bm = android.graphics.Bitmap.createBitmap(wv.getWidth(), wv.getHeight(), android.graphics.Bitmap.Config.RGB_565);
-                            wv.draw(new android.graphics.Canvas(bm));
-                            cover.setImageBitmap(bm);
-                            cover.setVisibility(View.VISIBLE);
-                            cover.bringToFront();
-                            showLoadBar();
-                        } catch (Throwable t) { showShield("mgr".equals(who) ? "Loading Manager CUIMS" : "Loading the next step"); }
-                    } else showShield("mgr".equals(who) ? "Loading Manager CUIMS" : "Loading the next step");
+                    if (snap) freeze(wv);
+                    else showShield("mgr".equals(who) ? "Loading Manager CUIMS" : "Loading the next step");
                     h.removeCallbacks(uncoverR);
                     h.postDelayed(uncoverR, 12000);
                 }
@@ -384,6 +382,7 @@ public class MainActivity extends AppCompatActivity {
     String url(String who) { return "mgr".equals(who) ? prefs.getString("url_mgr", DEF_MGR) : prefs.getString("url_emp", DEF_ISSUE); }
 
     void loadApp() {
+        showSplash();
         usingBundled = !"online".equals(mode()) || !online();
         if (usingBundled) appView.loadUrl(ASSET_URL);
         else appView.loadUrl(BuildConfig.PAGES_URL + "index.html?b=" + (System.currentTimeMillis() / 300000L));
@@ -578,9 +577,67 @@ public class MainActivity extends AppCompatActivity {
         if (loadBar == null || loadBar.getVisibility() != View.VISIBLE) return;
         loadBar.animate().alpha(0f).setDuration(200).withEndAction(() -> { loadBar.setVisibility(View.GONE); loadAnim.cancel(); }).start();
     }
+    // freeze: copy exactly what is on screen (Android PixelCopy) so a reload never flashes white
+    void freeze(WebView wv) {
+        boolean fun = (prefs.getBoolean("fun_emp", false) || prefs.getBoolean("spy_on", false)) && siteView.getVisibility() == View.VISIBLE && mgrView.getVisibility() != View.VISIBLE && System.currentTimeMillis() >= peekUntil;
+        if (fun) { kittyShow(null); if (kittyView != null) kittyView.evaluateJavascript("window.K&&K.loading&&K.loading(true)", null); return; }
+        showLoadBar();
+        frozenLoading = true;
+        if (Build.VERSION.SDK_INT < 26 || wv.getWidth() <= 0 || wv.getHeight() <= 0) return;
+        final int tok = ++freezeTok;
+        try {
+            int[] loc = new int[2]; wv.getLocationInWindow(loc);
+            final int w = wv.getWidth(), hh = wv.getHeight();
+            final android.graphics.Bitmap bm = android.graphics.Bitmap.createBitmap(w, hh, android.graphics.Bitmap.Config.ARGB_8888);
+            android.view.PixelCopy.request(getWindow(), new android.graphics.Rect(loc[0], loc[1], loc[0] + w, loc[1] + hh), bm, res -> {
+                if (res == android.view.PixelCopy.SUCCESS && tok == freezeTok && frozenLoading) {
+                    cover.setImageBitmap(bm); cover.setVisibility(View.VISIBLE); cover.bringToFront(); if (loadBar != null) loadBar.bringToFront();
+                }
+            }, h);
+        } catch (Throwable ignored) { }
+    }
+    // opening screen for the app itself: logo, turning ring, gradient bar
+    void buildSplash() {
+        appSplash = new FrameLayout(this);
+        android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TL_BR, new int[]{0xFFE4DCFF, 0xFFF3EEFF, 0xFFFFF4E3});
+        appSplash.setBackground(bg); appSplash.setClickable(true);
+        android.widget.LinearLayout col = new android.widget.LinearLayout(this); col.setOrientation(android.widget.LinearLayout.VERTICAL); col.setGravity(android.view.Gravity.CENTER_HORIZONTAL);
+        FrameLayout orb = new FrameLayout(this);
+        android.widget.ImageView ring = new android.widget.ImageView(this); ring.setImageResource(R.drawable.sh_ring_lav);
+        orb.addView(ring, new FrameLayout.LayoutParams(dp(132), dp(132), android.view.Gravity.CENTER));
+        android.animation.ObjectAnimator rr = android.animation.ObjectAnimator.ofFloat(ring, "rotation", 0f, 360f); rr.setDuration(1600); rr.setRepeatCount(android.animation.ValueAnimator.INFINITE); rr.setInterpolator(new android.view.animation.LinearInterpolator()); splashAnims.add(rr);
+        android.widget.ImageView lg = new android.widget.ImageView(this); lg.setImageResource(R.mipmap.ic_launcher); lg.setElevation(dp(10));
+        orb.addView(lg, new FrameLayout.LayoutParams(dp(84), dp(84), android.view.Gravity.CENTER));
+        col.addView(orb, new android.widget.LinearLayout.LayoutParams(dp(140), dp(140)));
+        android.widget.TextView t1 = new android.widget.TextView(this); t1.setText("JV Stock Issue"); t1.setTextSize(22); t1.setTypeface(android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD)); t1.setTextColor(0xFF141414); t1.setGravity(android.view.Gravity.CENTER); t1.setPadding(0, dp(18), 0, 0);
+        col.addView(t1);
+        android.widget.TextView t2 = new android.widget.TextView(this); t2.setText("Getting your requests ready"); t2.setTextSize(14.5f); t2.setTextColor(0xFF6E6B7B); t2.setGravity(android.view.Gravity.CENTER); t2.setPadding(0, dp(4), 0, dp(16));
+        col.addView(t2);
+        FrameLayout track = new FrameLayout(this); track.setBackgroundResource(R.drawable.sh_track); track.setClipChildren(true);
+        View thumb = new View(this);
+        android.graphics.drawable.GradientDrawable tg = new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT, new int[]{0xFFB9A7FF, 0xFFF6A8EE, 0xFFFFC48A}); tg.setCornerRadius(dp(3));
+        thumb.setBackground(tg);
+        track.addView(thumb, new FrameLayout.LayoutParams(dp(70), dp(6)));
+        col.addView(track, new android.widget.LinearLayout.LayoutParams(dp(150), dp(6)));
+        android.animation.ObjectAnimator sl = android.animation.ObjectAnimator.ofFloat(thumb, "translationX", -dp(70), dp(150)); sl.setDuration(1100); sl.setRepeatCount(android.animation.ValueAnimator.INFINITE); sl.setInterpolator(new android.view.animation.AccelerateDecelerateInterpolator()); splashAnims.add(sl);
+        appSplash.addView(col, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, android.view.Gravity.CENTER));
+        appSplash.setVisibility(View.GONE);
+        root.addView(appSplash, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    }
+    void showSplash() {
+        if (appSplash == null) buildSplash();
+        if (appView.getVisibility() != View.VISIBLE && appSplash.getVisibility() != View.VISIBLE) return;
+        appSplash.setAlpha(1f); appSplash.setVisibility(View.VISIBLE); appSplash.bringToFront();
+        for (android.animation.Animator a : splashAnims) if (!a.isStarted()) a.start();
+        h.postDelayed(this::hideSplash, 9000);
+    }
+    void hideSplash() {
+        if (appSplash == null || appSplash.getVisibility() != View.VISIBLE) return;
+        appSplash.animate().alpha(0f).setDuration(220).withEndAction(() -> { appSplash.setVisibility(View.GONE); for (android.animation.Animator a : splashAnims) a.cancel(); }).start();
+    }
     void showShield(String msg) {
         boolean fun = (prefs.getBoolean("fun_emp", false) || prefs.getBoolean("spy_on", false)) && siteView.getVisibility() == View.VISIBLE && mgrView.getVisibility() != View.VISIBLE;
-        if (fun && System.currentTimeMillis() >= peekUntil) { kittyShow(null); return; }
+        if (fun && System.currentTimeMillis() >= peekUntil) { kittyShow(null); if (kittyView != null) kittyView.evaluateJavascript("window.K&&K.loading&&K.loading(true)", null); return; }
         fun = false;
         showLoadBar();
         if (fun && msg != null) msg = FUN_MSG[(int) ((System.currentTimeMillis() / 2000) % FUN_MSG.length)];
@@ -746,6 +803,7 @@ public class MainActivity extends AppCompatActivity {
         @JavascriptInterface public void autoStop() { prefs.edit().putBoolean("autoStockOn", false).putBoolean("cover_mgr", false).apply(); runOnUiThread(() -> { setFull(false); coverMode = false; h.post(uncoverR); }); }
         @JavascriptInterface public void fetchStockUrl(String u) { if ("mgr".equals(who) && prefs.getBoolean("autoStockOn", false)) runOnUiThread(() -> fetchStock(u, "stock.xlsx")); }
         @JavascriptInterface public void kitty(String json) { if (!"emp".equals(who)) return; runOnUiThread(() -> { if (json == null || json.isEmpty()) kittyHide(); else kittyShow(json); }); }
+        @JavascriptInterface public void appReady() { if ("app".equals(who)) runOnUiThread(MainActivity.this::hideSplash); }
         @JavascriptInterface public void setPeek(String until) {
             long u = 0; try { u = Long.parseLong(until == null ? "0" : until.trim()); } catch (Exception ignored) { }
             peekUntil = u;

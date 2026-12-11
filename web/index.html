@@ -669,6 +669,12 @@ textarea{width:100%;border-radius:16px;border:1.5px solid #E2DFEA;padding:12px;f
 .vv{font:800 18px Outfit,system-ui;min-width:46px;text-align:right}.vv.r{color:#C0264A}.vv.b{color:#2C5BD6}.vv.g{color:#8A6A12}.vv.k{color:#1F7A47}
 .fchips .chip{background:#fff;border:1px solid #E4E1EC;padding:7px 12px;font-size:13px}.fchips .chip.on{background:#141414;color:#fff;border-color:#141414}
 .prog2{height:10px;border-radius:99px;background:#EEEAF6;overflow:hidden}.prog2 i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,#B9A7FF,#F6A8EE,#FFC48A)}
+#busy{position:fixed;left:0;right:0;top:0;z-index:96;pointer-events:none;opacity:0;transition:opacity .2s}#busy.on{opacity:1}
+#busy .bzb{height:4px;background:rgba(124,102,224,.12);overflow:hidden;position:relative}#busy .bzb i{position:absolute;top:0;left:-45%;width:45%;height:4px;border-radius:4px;background:linear-gradient(90deg,rgba(185,167,255,0),#B9A7FF,#F6A8EE,#FFC48A,rgba(255,196,138,0));animation:bzs 1.1s ease-in-out infinite}
+@keyframes bzs{to{left:100%}}
+#busy .bzp{position:absolute;left:50%;top:96px;transform:translate(-50%,-6px);display:flex;gap:8px;align-items:center;white-space:nowrap;background:#141414;color:#fff;font:700 13px Outfit,system-ui,sans-serif;padding:8px 14px;border-radius:99px;box-shadow:0 10px 24px rgba(0,0,0,.25);transition:transform .2s}
+#busy.on .bzp{transform:translate(-50%,0)}#busy.np .bzp{display:none}
+#busy .bzp i{width:14px;height:14px;border-radius:50%;border:2px solid #F6A8EE;border-top-color:transparent;animation:bzr .8s linear infinite}@keyframes bzr{to{transform:rotate(360deg)}}
 </style>
 </head>
 <body>
@@ -681,6 +687,6 @@ textarea{width:100%;border-radius:16px;border:1.5px solid #E2DFEA;padding:12px;f
 <input type="file" id="photoIn" accept="image/*" class="hidden">
 <input type="file" id="paperIn" accept="image/*" capture="environment" class="hidden">
 <input type="file" id="empPhotoIn" accept="image/*" class="hidden">
-<script src="app.js?v=35.12.0"></script>
+<script src="app.js?v=35.13.0"></script>
 </body>
 </html>

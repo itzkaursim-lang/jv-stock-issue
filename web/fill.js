@@ -355,7 +355,7 @@
   // ---------- automatic live stock (manager login) ----------
   var AS = (function () { try { var x = JSON.parse(localStorage.getItem('jvAS') || 'null'); return x && AUTO && x.run === AUTO.run ? x : { run: AUTO ? AUTO.run : 0, step: 'start' }; } catch (e) { return { run: 0, step: 'start' }; } })();
   function asSave() { try { localStorage.setItem('jvAS', JSON.stringify(AS)); } catch (e) {} }
-  var ASTEPS = [['login', 'Log in (manager ID)'], ['store', 'Store'], ['fy', 'Financial year']].concat(AUTO && AUTO.nlz ? [['nlz', 'Not less than zero']] : []).concat([['show', 'Show report'], ['loaded', 'Report fully loaded'], ['export', 'Export to Excel'], ['download', 'Bring the file to the app']]);
+  var ASTEPS = [['login', 'Log in (manager ID)'], ['store', 'Store'], ['fy', 'Financial year']].concat(AUTO && AUTO.nlz ? [['nlz', 'Closing greater than zero']] : []).concat([['show', 'Show report'], ['loaded', 'Report fully loaded'], ['export', 'Export to Excel'], ['download', 'Bring the file to the app']]);
   function stepIdx(k) { for (var i = 0; i < ASTEPS.length; i++) if (ASTEPS[i][0] === k) return i; return -1; }
   function autoPanel() {
     var cur = AS.err ? stepIdx(AS.step) : stepIdx(AS.step);
@@ -365,7 +365,7 @@
       var val = st[0] === 'store' ? AUTO.store : st[0] === 'fy' ? AUTO.fy : st[0] === 'nlz' ? (i < cur ? 'ticked' : '') : st[0] === 'loaded' && AS.rows ? AS.rows + ' rows' : '';
       return '<div style="display:flex;align-items:center;gap:12px;padding:9px 0;' + (i < ASTEPS.length - 1 ? 'border-bottom:1px solid ' + C.line : '') + '">' + dot + '<b style="flex:1;font:' + (state === 'now' ? 800 : 600) + ' 15px ' + F + ';color:' + (state === 'next' ? C.faint : C.ink) + '">' + st[1] + '</b><span style="font:600 13px ' + F + ';color:' + C.mute + '">' + esc(val) + '</span></div>';
     }).join('');
-    var msg = AS.err ? statusCard('no', 'Stopped', AS.err) : statusCard('run', AS.note || 'Working…', (AUTO.erp ? 'ERP check · ' : 'Live stock update · ') + AUTO.store + ' · ' + AUTO.fy + (AUTO.nlz ? ' · Not less than zero ✓' : '')) + (AUTO.erp ? '<div style="padding:10px 14px;border-radius:16px;background:#FFF4DE;color:#7A4B00;font:600 13.5px ' + F + '">' + (AUTO.erp === 'hs' ? 'Then: the Issue screen check' : 'Next: <b>Hospitality Store</b> (same steps), then the Issue screen') + '</div>' : '');
+    var msg = AS.err ? statusCard('no', 'Stopped', AS.err) : statusCard('run', AS.note || 'Working…', (AUTO.erp ? 'ERP check · ' : 'Live stock update · ') + AUTO.store + ' · ' + AUTO.fy + (AUTO.nlz ? ' · Closing > 0 ✓' : '')) + (AUTO.erp ? '<div style="padding:10px 14px;border-radius:16px;background:#FFF4DE;color:#7A4B00;font:600 13.5px ' + F + '">' + (AUTO.erp === 'hs' ? 'Then: the Issue screen check' : 'Next: <b>Hospitality Store</b> (same steps), then the Issue screen') + '</div>' : '');
     return hero(AUTO.erp ? 'ERP check · step ' + (AUTO.erp === 'hs' ? 2 : 1) + ' of 3' : 'Live stock · auto update', 'Manager CUIMS', null) + wrap(msg + '<div style="background:' + C.soft + ';border-radius:20px;padding:4px 14px">' + rows + '</div>' +
       ((AS.step === 'loaded' || AS.step === 'export' || AS.err) && AS.step !== 'download' ? '<div style="margin-top:2px">' + btn('asForce', 'Report is loaded · Download Excel now', 'main') + '</div>' : '') +
       row2(AS.err ? btn('asRetry', 'Try again', '') : '', btn('asStop', AS.err ? 'Close' : 'Stop', AS.err ? '' : 'link')) + '<style>@keyframes jvp{50%{transform:scale(.5);opacity:.5}}</style>' + credit());
@@ -444,7 +444,7 @@
   function nlzBox() {
     var bx = [].slice.call(document.querySelectorAll('input[type="checkbox"]')).filter(vis);
     for (var i = 0; i < bx.length; i++) { var b = bx[i], t = (b.id ? ((document.querySelector('label[for="' + b.id + '"]') || {}).textContent || '') : '') + ' ' + ((b.parentElement || {}).textContent || '') + ' ' + ((b.nextSibling || {}).textContent || '') + ' ' + (b.id || '') + ' ' + (b.name || '');
-      if (/less\s*th[ae]n\s*zero|lessthanzero|nlz|LessZero|NotLess/i.test(t)) return b; }
+      if (/greater\s*th[ae]n\s*zero|closing\s*greater|less\s*th[ae]n\s*zero|lessthanzero|greaterthanzero|nlz|LessZero|NotLess|GreaterZero/i.test(t)) return b; }
     return null;
   }
   function asStep() {
@@ -474,9 +474,9 @@
     }
     if (AS.step === 'nlz') {
       var nb = nlzBox();
-      if (!nb) { if (now - (AS.nlzAt || now) > 8000) { AS.err = 'The "Not less than zero" tick box was not found on this report.'; } else AS.note = 'Looking for "Not less than zero"'; asSave(); paint(); return; }
-      if (!nb.checked) { if (!AS.nlzClick || now - AS.nlzClick > 3000) { AS.nlzClick = now; nb.click(); } AS.note = 'Ticking "Not less than zero"'; asSave(); paint(); return; }
-      AS.step = 'show'; AS.note = 'Not less than zero ✓'; asSave(); paint(); return;
+      if (!nb) { if (now - (AS.nlzAt || now) > 8000) { AS.err = 'The "Closing Greater Then ZERO" tick box was not found on this report.'; } else AS.note = 'Looking for "Closing Greater Then ZERO"'; asSave(); paint(); return; }
+      if (!nb.checked) { if (!AS.nlzClick || now - AS.nlzClick > 3000) { AS.nlzClick = now; nb.click(); } AS.note = 'Ticking "Closing Greater Then ZERO"'; asSave(); paint(); return; }
+      AS.step = 'show'; AS.note = 'Closing greater than zero ✓'; asSave(); paint(); return;
     }
     if (AS.step === 'show') {
       var sb = [].slice.call(document.querySelectorAll('input[type="submit"],input[type="button"],button,a')).filter(function (x) { return vis(x) && /^\s*show\s*$/i.test(x.value || x.textContent || ''); })[0];
