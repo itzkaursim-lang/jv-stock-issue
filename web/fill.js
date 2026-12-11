@@ -365,8 +365,8 @@
       var val = st[0] === 'store' ? AUTO.store : st[0] === 'fy' ? AUTO.fy : st[0] === 'nlz' ? (i < cur ? 'ticked' : '') : st[0] === 'loaded' && AS.rows ? AS.rows + ' rows' : '';
       return '<div style="display:flex;align-items:center;gap:12px;padding:9px 0;' + (i < ASTEPS.length - 1 ? 'border-bottom:1px solid ' + C.line : '') + '">' + dot + '<b style="flex:1;font:' + (state === 'now' ? 800 : 600) + ' 15px ' + F + ';color:' + (state === 'next' ? C.faint : C.ink) + '">' + st[1] + '</b><span style="font:600 13px ' + F + ';color:' + C.mute + '">' + esc(val) + '</span></div>';
     }).join('');
-    var msg = AS.err ? statusCard('no', 'Stopped', AS.err) : statusCard('run', AS.note || 'Working…', (AUTO.erp ? 'ERP check · ' : 'Live stock update · ') + AUTO.store + ' · ' + AUTO.fy + (AUTO.nlz ? ' · Closing > 0 ✓' : '')) + (AUTO.erp ? '<div style="padding:10px 14px;border-radius:16px;background:#FFF4DE;color:#7A4B00;font:600 13.5px ' + F + '">' + (AUTO.erp === 'hs' ? 'Then: the Issue screen check' : 'Next: <b>Hospitality Store</b> (same steps), then the Issue screen') + '</div>' : '');
-    return hero(AUTO.erp ? 'ERP check · step ' + (AUTO.erp === 'hs' ? 2 : 1) + ' of 3' : 'Live stock · auto update', 'Manager CUIMS', null) + wrap(msg + '<div style="background:' + C.soft + ';border-radius:20px;padding:4px 14px">' + rows + '</div>' +
+    var msg = AS.err ? statusCard('no', 'Stopped', AS.err) : statusCard('run', AS.note || 'Working…', (AUTO.erp ? 'ERP Variance · ' : 'Live stock update · ') + AUTO.store + ' · ' + AUTO.fy + (AUTO.nlz ? ' · Closing > 0 ✓' : '')) + (AUTO.erp ? '<div style="padding:10px 14px;border-radius:16px;background:#FFF4DE;color:#7A4B00;font:600 13.5px ' + F + '">' + (AUTO.erp === 'hs' ? 'Then: the Issue screen check' : 'Next: <b>Hospitality Store</b> (same steps), then the Issue screen') + '</div>' : '');
+    return hero(AUTO.erp ? 'ERP Variance · step ' + (AUTO.erp === 'hs' ? 2 : 1) + ' of 3' : 'Live stock · auto update', 'Manager CUIMS', null) + wrap(msg + '<div style="background:' + C.soft + ';border-radius:20px;padding:4px 14px">' + rows + '</div>' +
       ((AS.step === 'loaded' || AS.step === 'export' || AS.err) && AS.step !== 'download' ? '<div style="margin-top:2px">' + btn('asForce', 'Report is loaded · Download Excel now', 'main') + '</div>' : '') +
       row2(AS.err ? btn('asRetry', 'Try again', '') : '', btn('asStop', AS.err ? 'Close' : 'Stop', AS.err ? '' : 'link')) + '<style>@keyframes jvp{50%{transform:scale(.5);opacity:.5}}</style>' + credit());
   }
@@ -526,9 +526,15 @@
   function namesPanel(j) { var n = (j.codes || []).length, d = Math.min(j.idx || 0, n);
     return hero('Receiver names · read only', j.title || 'Checking names', j, C.ink) + wrap(statusCard('run', d < n ? 'Checking ' + (/^E/i.test(j.codes[d]) ? j.codes[d] : 'GA' + j.codes[d]) : 'Finished', d + ' of ' + n + ' codes · nothing is selected or saved on CUIMS') +
       '<div style="background:' + C.soft + ';border-radius:20px;padding:2px 16px">' + (j.codes || []).slice(Math.max(0, d - 3), d + 3).map(function (c) { var nm = (j.names || {})[c], miss = (j.missing || []).indexOf(c) >= 0; return '<div style="display:flex;justify-content:space-between;gap:10px;padding:9px 0;border-bottom:1px solid ' + C.line + '"><b style="font:700 14px ' + F + '">' + esc(/^E/i.test(c) ? c : 'GA' + c) + '</b><span style="font:600 13px ' + F + ';color:' + (nm ? C.okInk : miss ? C.noInk : C.mute) + '">' + esc(nm || (miss ? 'not in list' : 'waiting')) + '</span></div>'; }).join('') + '</div>' + row2('', btn('cancel', 'Stop', 'link')) + credit()); }
-  function erpPanel(j) { var n = (j.codes || []).length, d = Math.min(j.idx || 0, n), all = (j.total || n), bef = j.before || 0, R = j.res || {}, nf = 0; for (var k in R) if (R[k].nf) nf++;
+  function erpSetupCard() { var dt = $('ContentPlaceHolder1_ddldoctype'), dep = $('ContentPlaceHolder1_rblIssue_1'), ity = $('ddlIssueType') || $('ContentPlaceHolder1_ddlIssueType'), cb = $('txtFinalCode');
+    var st = [['Transaction Type = Issue', !!dt && dt.value === 'Issue'], ['Issue To = Department', !!dep && dep.checked], ['Issue Type = Offline', !!ity && ity.value === 'Offline'], ['Code and Stock boxes ready', !!cb]];
+    st = st.map(function (x, i) { return [x[0], x[1] && st.slice(0, i).every(function (y) { return y[1]; })]; });
+    return '<div style="background:' + C.soft + ';border-radius:20px;padding:2px 16px">' + st.map(function (x, i) { var now = !x[1] && st.slice(0, i).every(function (y) { return y[1]; });
+      return '<div style="display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid ' + C.line + '"><span style="width:24px;height:24px;border-radius:50%;display:flex;align-items:center;justify-content:center;flex:none;' + (x[1] ? 'background:' + C.ok + '">' + ic('ok', 12, '#fff') : now ? 'background:' + C.ink + ';box-shadow:0 0 0 4px rgba(20,20,20,.12)">' : 'border:2px solid #D8D5E2">') + '</span><b style="font:' + (x[1] || now ? 700 : 600) + ' 14px ' + F + ';color:' + (x[1] || now ? C.ink : C.mute) + '">' + x[0] + '</b></div>'; }).join('') + '</div>'; }
+  function erpPanel(j) { if (!j.ready && active(j)) return hero('ERP Variance · step 3 of 3', 'Issue screen stock', null, C.ink) + wrap(statusCard('run', 'Setting up the Issue screen', 'Issue · Department · Offline, then the Code box appears') + erpSetupCard() + row2(btn(j.paused ? 'resume' : 'pause', j.paused ? 'Resume' : 'Pause', ''), btn('cancel', 'Stop', 'link')) + credit());
+    var n = (j.codes || []).length, d = Math.min(j.idx || 0, n), all = (j.total || n), bef = j.before || 0, R = j.res || {}, nf = 0; for (var k in R) if (R[k].nf) nf++;
     var pct = all ? Math.round((bef + d) / all * 100) : 0;
-    return hero('ERP check · step 3 of 3', 'Issue screen stock', null, C.ink) + wrap(statusCard('run', d < n ? 'Reading ' + j.codes[d] : 'Finished', (bef + d) + ' of ' + all + ' articles · never taps ADD' + (nf ? ' · ' + nf + ' not found' : '')) +
+    return hero('ERP Variance · step 3 of 3', 'Issue screen stock', null, C.ink) + wrap(statusCard('run', d < n ? 'Reading ' + j.codes[d] : 'Finished', (bef + d) + ' of ' + all + ' articles · never taps ADD' + (nf ? ' · ' + nf + ' not found' : '')) +
       '<div style="height:10px;border-radius:99px;background:' + C.soft + ';overflow:hidden"><i style="display:block;height:100%;width:' + pct + '%;border-radius:99px;background:linear-gradient(90deg,#B9A7FF,#F6A8EE,#FFC48A)"></i></div>' +
       '<div style="background:' + C.soft + ';border-radius:20px;padding:2px 16px">' + (j.codes || []).slice(Math.max(0, d - 3), d + 2).map(function (c) { var x = R[c]; return '<div style="display:flex;justify-content:space-between;gap:10px;padding:9px 0;border-bottom:1px solid ' + C.line + '"><b style="font:700 14px ' + F + '">' + esc(c) + '</b><span style="font:600 13px ' + F + ';color:' + (x ? (x.nf ? C.noInk : C.okInk) : C.mute) + '">' + esc(x ? (x.nf ? 'not found' : 'Stock ' + x.s) : c === j.codes[d] ? 'reading…' : 'waiting') + '</span></div>'; }).join('') + '</div>' +
       row2(btn(j.paused ? 'resume' : 'pause', j.paused ? 'Resume' : 'Pause', ''), btn('cancel', 'Stop', 'link')) + credit()); }
@@ -543,7 +549,7 @@
     if (mini) {
       var k0 = j && j.items ? cnt(j) : { done: 0, total: 0 };
       if (j && j.kind === 'verify' && active(j)) k0 = { done: Math.min(j.idx || 0, (j.targets || []).length), total: (j.targets || []).length };
-      var t1 = WHO === 'mgr' ? 'Manager CUIMS' : !active(j) ? 'JV Stock Issue' : j.kind === 'verify' ? 'Verify · ' + k0.done + '/' + k0.total : j.kind === 'erp' ? 'ERP check · ' + ((j.before || 0) + k0.done) + '/' + (j.total || k0.total) : reqOf(j) + ' · ' + k0.done + '/' + k0.total;
+      var t1 = WHO === 'mgr' ? 'Manager CUIMS' : !active(j) ? 'JV Stock Issue' : j.kind === 'verify' ? 'Verify · ' + k0.done + '/' + k0.total : j.kind === 'erp' ? 'ERP Variance · ' + ((j.before || 0) + k0.done) + '/' + (j.total || k0.total) : reqOf(j) + ' · ' + k0.done + '/' + k0.total;
       var kSpy = WHO !== 'mgr' && (spyHold() || (j && j.fun && active(j))); if (kSpy) { t1 = '🐾 Kitty Care'; }
       var t2 = WHO === 'mgr' ? 'Live stock' : kSpy ? (j && active(j) ? (j.paused ? 'Kitty is napping' : 'Kitty is eating') : 'Kitty is free') : !active(j) ? (isLogin ? 'Log in' : 'Ready') : j.kind === 'verify' || j.kind === 'erp' ? (j.paused ? 'Paused' : 'Read only') + ' · ' + (j.kind === 'erp' ? 'reading Stock, never ADD' : j.title) : (j.paused ? 'Paused' : j.phase === 'await' ? 'Ready to submit' : j.phase === 'capture' ? 'Finding Serial' : 'Filling') + ' · ' + j.store;
       bar.innerHTML = '<button type="button" data-jv="expand" aria-label="Show panel" style="display:flex;align-items:center;gap:10px;height:58px;border-radius:99px;background:' + C.ink + ';color:#fff;border:0;padding:0 16px 0 7px;cursor:pointer;box-shadow:0 14px 30px rgba(20,20,20,.3);text-align:left"><img src="' + LOGO + '" alt="" style="width:44px;height:44px;border-radius:50%"><span><b style="display:block;font:800 15px ' + F + '">' + esc(t1) + '</b><span style="display:block;font:500 12px ' + F + ';color:#B9B6C6;max-width:200px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(t2) + '</span></span>' + ic('up', 18, '#fff') + '</button>';
@@ -722,9 +728,18 @@
     j.res = j.res || {}; j.idx = j.idx || 0;
     var code = (j.codes || [])[j.idx];
     if (!code) { j.phase = 'done'; save(j); ev('erp', { run: j.run, res: j.res, done: true }); setTimeout(function () { try { B.showApp(); } catch (e) {} }, 700); return 'stop'; }
-    if (!j.ready) { if ($('DivInsert')) $('DivInsert').click(); var dt = live('ContentPlaceHolder1_ddldoctype'); if (dt && dt.value !== 'Issue') { dt.value = 'Issue'; fire(dt, 'change'); await idle(600); return; } j.ready = true; save(j); }
+    // Issue screen needs: Transaction Type = Issue, Issue To = Department, Issue Type = Offline. Only then the Add Items row (Code, Item Name, Stock) appears.
     autoOk();
-    var cb = $('txtFinalCode'); if (!cb) pauseWith('Code box not found on the Issue screen');
+    if ($('DivInsert') && !$('txtFinalCode')) { $('DivInsert').click(); await idle(600); }
+    var dt = live('ContentPlaceHolder1_ddldoctype');
+    if (dt && dt.value !== 'Issue') { guard(j, 'erpType'); dt.value = 'Issue'; fire(dt, 'change'); log(j, 'Transaction Type = Issue'); save(j); await idle(800); return; }
+    var dep = $('ContentPlaceHolder1_rblIssue_1');
+    if (dep && !dep.checked) { guard(j, 'erpDept'); dep.click(); log(j, 'Issue To = Department'); save(j); await idle(800); return; }
+    var ity = live('ddlIssueType') || live('ContentPlaceHolder1_ddlIssueType');
+    if (ity && ity.value !== 'Offline') { guard(j, 'erpOff'); ity.value = 'Offline'; fire(ity, 'change'); log(j, 'Issue Type = Offline'); save(j); await idle(800); return; }
+    if (!$('txtFinalCode')) { j.tries.erpBox = (j.tries.erpBox || 0) + 1; save(j); if (j.tries.erpBox > 20) pauseWith('The Code box did not appear after Issue · Department · Offline. Check the page, then tap Resume.'); await sleep(600); return; }
+    if (!j.ready) { j.ready = true; j.tries = {}; save(j); log(j, 'Issue screen ready · reading stock'); }
+    var cb = $('txtFinalCode');
     var nm = $('txtItem'), sb = stockBox();
     var prevName = nm ? nm.value : '';
     cb.value = code; fire(cb, 'change');

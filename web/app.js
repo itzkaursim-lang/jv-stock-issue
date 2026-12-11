@@ -1985,13 +1985,13 @@ async function empResultPdf(p, D) {
     pdfSave(doc, D.file + '.pdf');
   } finally { loader(false); }
 }
-/* ---------------- ERP Errors Finder ---------------- */
+/* ---------------- ERP Variance Finder ---------------- */
 // RS report + HS report (Manager CUIMS, Not less than zero) compared with the Stock box on the Issue screen
 function ERP() { S.erp = S.erp || { runs: [] }; return S.erp; }
 function erpRun(id) { return ERP().runs.find(r => r.id === id); }
 function erpLive() { const r = ERP().runs[0]; return r && !['done', 'stopped'].includes(r.status) ? r : null; }
 const ERP_SCOPE = [['stock', 'In stock'], ['all', 'All articles'], ['pick', 'Pick']];
-const ERP_F = [['err', 'Variance'], ['hi', 'Excess'], ['lo', 'Short'], ['nf', 'Not on Issue screen'], ['nc', 'No item code'], ['ok', 'Match'], ['all', 'All']];
+const ERP_F = [['err', 'ERP Variance'], ['hi', 'Excess'], ['lo', 'Short'], ['nf', 'Not on Issue screen'], ['nc', 'No item code'], ['ok', 'Match'], ['all', 'All']];
 // articles are matched by exact item name (default) or by item code; one article can have a GR- code in Ration and a HOS- code in Hospitality
 const erpKey = n => String(n || '').trim().toUpperCase().replace(/\s+/g, ' ');
 function erpGroups(run) {
@@ -1999,12 +1999,14 @@ function erpGroups(run) {
   const add = (c, x, side) => { const k = byName ? erpKey(x.n) || c : c; let g = G[k]; if (!g) { g = G[k] = { key: k, name: x.n || c, uom: x.u || '', rsCodes: [], hsCodes: [], rs: 0, hs: 0 }; order.push(k); }
     if (side === 'rs') { g.rsCodes.push(c); g.rs = r3(g.rs + (Number(x.q) || 0)); } else { g.hsCodes.push(c); g.hs = r3(g.hs + (Number(x.q) || 0)); } if (!g.uom && x.u) g.uom = x.u; };
   Object.keys(A).sort().forEach(c => add(c, A[c], 'rs')); Object.keys(B).sort().forEach(c => add(c, B[c], 'hs'));
-  return order.map(k => { const g = G[k]; g.codes = [...new Set(g.rsCodes.concat(g.hsCodes))].filter(c => !c.startsWith('NC:')); g.read = g.rsCodes.concat(g.hsCodes).find(c => !c.startsWith('NC:')) || null; return g; });
+  return order.map(k => { const g = G[k]; g.codes = [...new Set(g.rsCodes.concat(g.hsCodes))].filter(c => !c.startsWith('NC:')); g.read = (run.for === 'hs' ? g.hsCodes.concat(g.rsCodes) : g.rsCodes.concat(g.hsCodes)).find(c => !c.startsWith('NC:')) || null; return g; });
 }
 function erpCodes(run) { let L = erpGroups(run);
   L = erpScope(run, L);
   return [...new Set(L.map(g => g.read).filter(Boolean))].sort(); }
-function erpScope(run, L) { if (run.scope === 'stock') return L.filter(g => g.rs + g.hs > 0); if (run.scope === 'pick') { const P = new Set(run.pick || []); return L.filter(g => g.codes.some(c => P.has(c))); } return L; }
+const ERP_STORE = { rs: 'Ration Store', hs: 'Hospitality Store' };
+function erpScope(run, L) { if (run.for === 'rs' || run.for === 'hs') { const k = run.for; L = L.filter(g => (k === 'rs' ? g.rsCodes : g.hsCodes).length); if (run.scope === 'stock') return L.filter(g => g[k] > 0); }
+  if (run.scope === 'stock') return L.filter(g => g.rs + g.hs > 0); if (run.scope === 'pick') { const P = new Set(run.pick || []); return L.filter(g => g.codes.some(c => P.has(c))); } return L; }
 function erpRows(run) { const I = run.iss || {}, want = new Set(run.codes || []);
   return erpScope(run, erpGroups(run)).filter(g => g.read ? want.has(g.read) : true).map(g => { const x = g.read ? I[g.read] : null, sum = r3(g.rs + g.hs);
     let k = g.read ? 'wait' : 'nc', v = null; if (x) { if (x.nf) k = 'nf'; else { v = r3(x.s - sum); k = Math.abs(v) < 0.0005 ? 'ok' : v > 0 ? 'hi' : 'lo'; } }
@@ -2014,7 +2016,7 @@ function erpFOk(f, r) { return f === 'all' ? r.k !== 'wait' : f === 'err' ? ['hi
 function erpStart() {
   const f = ui.erpS || {}, c = autoStockCfg();
   if (f.scope === 'pick' && !(f.pick || []).length) { toast('Pick at least one article.'); return; }
-  const run = { id: 'R' + Date.now(), at: new Date().toISOString(), fy: c.fy || curFY(), scope: f.scope || 'stock', pick: (f.pick || []).slice(), match: f.match || 'name', status: 'rs', rs: null, hs: null, codes: [], iss: {} };
+  const run = { id: 'R' + Date.now(), at: new Date().toISOString(), fy: c.fy || curFY(), scope: f.scope || 'stock', pick: (f.pick || []).slice(), match: f.match || 'name', for: f.for || 'rs', status: 'rs', rs: null, hs: null, codes: [], iss: {} };
   ERP().runs.unshift(run); ERP().runs = ERP().runs.slice(0, 12); save(); erpMgr(run);
 }
 function erpMgr(run) { const store = run.status === 'rs' ? 'Ration Store' : 'Hospitality Store'; run.waitAt = Date.now(); save(); ui.view = 'erp'; ui.erp = { run: run.id, f: 'err' }; render();
@@ -2039,7 +2041,7 @@ function erpGotFile2(run, res) {
 function erpIssue(run) { const left = run.codes.filter(c => !(run.iss || {})[c]);
   if (!left.length) { run.status = 'done'; run.doneAt = new Date().toISOString(); save(); render(); return; }
   if (!N || !N.startJob) { toast('Update the app to check on the Issue screen.'); return; }
-  N.startJob(jobJson({ id: 'E' + Date.now(), kind: 'erp', phase: 'erp', slip: 'ERP', store: 'ERP check', title: 'ERP check · Issue screen stock', run: run.id, codes: left, total: run.codes.length, before: run.codes.length - left.length, idx: 0, res: {}, log: [], tries: {}, queue: false, autoSubmit: false, items: [] })); }
+  N.startJob(jobJson({ id: 'E' + Date.now(), kind: 'erp', phase: 'erp', slip: 'ERP', store: 'ERP Variance', title: 'ERP Variance · Issue screen stock', run: run.id, codes: left, total: run.codes.length, before: run.codes.length - left.length, idx: 0, res: {}, log: [], tries: {}, queue: false, autoSubmit: false, items: [] })); }
 function hm12(iso) { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' }); }
 function erpMins(n) { const m = Math.max(1, Math.round(n * 2.1 / 60)); return m < 60 ? 'About ' + m + ' min' : 'About ' + Math.floor(m / 60) + ' h ' + (m % 60) + ' min'; }
 function erpPool() { const A = stockFull(); return A; }
@@ -2049,30 +2051,31 @@ function vErp() {
   const E = ERP(), Z = ui.erp = ui.erp || { f: 'err' }, run = Z.run ? erpRun(Z.run) : null;
   if (run && (run.status === 'done' || Z.peek || run.status === 'stopped' && Object.keys(run.iss || {}).length)) return vErpRes(run);
   if (run && !['done', 'stopped'].includes(run.status)) return vErpRun(run);
-  const f = ui.erpS = ui.erpS || { scope: 'stock', pick: [], match: 'name' }, n = erpScopeCount(f); if (!f.match) f.match = 'name';
-  let h = '<header class="top"><div><button class="btn sm ghost" data-a="back">‹ Back</button><h1 style="margin-top:10px">ERP Errors Finder</h1><div class="sub">Finds articles whose stock is different on CUIMS screens · read only, nothing is changed on CUIMS</div></div></header><main>';
-  h += '<div class="card pad col" style="gap:12px"><h3>How it works</h3>' + erpStep(1, 'Ration Store report', 'Manager CUIMS · Item Stock Statement · ✓ Closing Greater Then ZERO') + erpStep(2, 'Hospitality Store report', 'Same report, same tick') + erpStep(3, 'Issue screen stock', 'Types each code, reads the Stock box. Never taps ADD') + erpStep('=', 'RS + HS = Issue stock → OK', 'Different → ERP error') + '</div>';
+  const f = ui.erpS = ui.erpS || { scope: 'stock', pick: [], match: 'name', for: 'rs' }, n = erpScopeCount(f); if (!f.match) f.match = 'name'; if (!f.for) f.for = 'rs'; const me = ERP_STORE[f.for], other = ERP_STORE[f.for === 'rs' ? 'hs' : 'rs'];
+  let h = '<header class="top"><div><button class="btn sm ghost" data-a="back">‹ Back</button><h1 style="margin-top:10px">ERP Variance Finder</h1><div class="sub">Finds articles whose stock is different on CUIMS screens · read only, nothing is changed on CUIMS</div></div></header><main>';
+  h += '<div class="card pad col" style="gap:12px"><h3>How it works</h3>' + erpStep(1, esc(me) + ' articles', 'Manager CUIMS · Item Stock Statement · ✓ Closing Greater Then ZERO') + erpStep(2, esc(other) + ' stock', 'Same report, only for ' + esc(me) + ' articles') + erpStep(3, 'Issue screen stock', 'Issue · Department · Offline, then types each code and reads the Stock box. Never taps ADD') + erpStep('=', 'Ration + Hospitality = Issue stock → OK', 'Different → ERP Variance for ' + esc(me)) + '</div>';
+  h += '<div class="card pad col" style="gap:10px"><h3>For which store?</h3><div class="seg">' + [['rs', 'Ration Store'], ['hs', 'Hospitality Store']].map(([k, l]) => '<button data-a="erpFor" data-v="' + k + '" class="' + (f.for === k ? 'on' : '') + '">' + l + '</button>').join('') + '</div><div class="note">Only ' + esc(me) + ' articles are checked. ' + esc(other) + ' stock is added for the same articles.</div></div>';
   h += '<div class="card pad col" style="gap:10px"><h3>Check which articles</h3><div class="seg">' + ERP_SCOPE.map(([k, l]) => '<button data-a="erpScope" data-v="' + k + '" class="' + (f.scope === k ? 'on' : '') + '">' + l + (k === 'pick' ? (f.pick.length ? ' · ' + f.pick.length : '') : '') + '</button>').join('') + '</div>' +
     (f.scope === 'pick' ? '<button class="btn" data-a="erpPick">' + (f.pick.length ? 'Change articles · ' + f.pick.length : '+ Pick articles') + '</button>' : '') +
-    '<div class="note">' + (f.scope === 'stock' ? 'Articles with stock in the Ration or Hospitality report.' : f.scope === 'all' ? 'Every article in both reports.' : 'Only the articles you pick.') + ' The exact list is made from the two new reports.</div>' +
+    '<div class="note">' + (f.scope === 'stock' ? esc(me) + ' articles that have stock.' : f.scope === 'all' ? 'Every ' + esc(me) + ' article.' : 'Only the articles you pick.') + ' The exact list is made from the two new reports.</div>' +
     '<b style="font-size:15px;margin-top:4px">Match the two reports by</b><div class="seg">' + [['name', 'Exact item name'], ['code', 'Item code']].map(([k, l]) => '<button data-a="erpMatch" data-v="' + k + '" class="' + (f.match === k ? 'on' : '') + '">' + l + '</button>').join('') + '</div>' +
     '<div class="note">' + (f.match === 'name' ? 'Same name = same article, even if Ration has a GR- code and Hospitality a HOS- code. Both stocks are added together.' : 'Only the same item code counts as the same article.') + '</div>' +
     '<div class="row" style="justify-content:space-between"><span>Financial year</span><b>' + esc(autoStockCfg().fy || curFY()) + '</b></div>' +
     '<div class="row" style="justify-content:space-between"><span>Closing Greater Then ZERO (both reports)</span><span class="xtag" style="background:#E3F5EA;color:#1F7A47">Always ticked</span></div>' +
     '<div class="note">' + (n ? erpMins(n) + ' for about ' + num(n) + ' articles on the Issue screen.' : '') + ' Runs with Kitty mode if it is on. You can pause, and continue later.</div></div>';
-  h += '<button class="btn main full" data-a="erpGo" style="min-height:56px;font-size:16px"' + (f.scope === 'pick' && !f.pick.length ? ' disabled' : '') + '>Start ERP check</button>';
+  h += '<button class="btn main full" data-a="erpGo" style="min-height:56px;font-size:16px"' + (f.scope === 'pick' && !f.pick.length ? ' disabled' : '') + '>Start ERP Variance check</button>';
   if (E.runs.length) { h += '<div class="shead"><div><h2>Past checks</h2></div></div><div class="card" style="overflow:hidden">' + E.runs.map(r => { const R = erpRows(r), e = R.filter(x => erpFOk('err', x)).length, d = R.filter(x => x.k !== 'wait').length;
-    return '<button class="stkrow" data-a="erpOpen" data-v="' + r.id + '"><span class="sn"><b>' + esc(fmtLong(isoOf(new Date(r.at)))) + ' · ' + esc(hm12(r.at)) + '</b><span class="mono">' + (r.status === 'done' ? num(d) + ' checked' : r.status === 'stopped' ? 'Stopped · ' + num(d) + ' of ' + num((r.codes || []).length) : 'Running') + '</span></span>' +
-      (r.status === 'done' || d ? '<span class="chip ' + (e ? 'c-no' : 'c-ok') + '">' + (e ? e + ' error' + (e === 1 ? '' : 's') : 'All OK') + '</span>' : '') + '</button>'; }).join('') + '</div>'; }
+    return '<button class="stkrow" data-a="erpOpen" data-v="' + r.id + '"><span class="sn"><b>' + esc(ERP_STORE[r.for] || 'Both stores') + ' · ' + esc(fmtShort(isoOf(new Date(r.at)))) + ', ' + esc(hm12(r.at)) + '</b><span class="mono">' + (r.status === 'done' ? num(d) + ' checked' : r.status === 'stopped' ? 'Stopped · ' + num(d) + ' of ' + num((r.codes || []).length) : 'Running') + '</span></span>' +
+      (r.status === 'done' || d ? '<span class="chip ' + (e ? 'c-no' : 'c-ok') + '">' + (e ? e + ' ERP Variance' : 'All OK') + '</span>' : '') + '</button>'; }).join('') + '</div>'; }
   return h + '</main>';
 }
 function vErpRun(run) {
   const st = run.status, done = Object.keys(run.iss || {}).length, tot = (run.codes || []).length, err = erpRows(run).filter(x => erpFOk('err', x)).length;
-  let h = '<header class="top"><div><button class="btn sm ghost" data-a="back">‹ Back</button><h1 style="margin-top:10px">ERP check running</h1><div class="sub">Started ' + esc(hm12(run.at)) + ' · FY ' + esc(run.fy) + '</div></div></header><main>';
+  let h = '<header class="top"><div><button class="btn sm ghost" data-a="back">‹ Back</button><h1 style="margin-top:10px">ERP Variance check running</h1><div class="sub">' + esc(ERP_STORE[run.for] || 'Both stores') + ' · started ' + esc(hm12(run.at)) + ' · FY ' + esc(run.fy) + '</div></div></header><main>';
   h += '<div class="card pad col" style="gap:12px">' +
     erpStep(1, 'Ration Store report', run.rs ? num(run.rs.n) + ' articles · ' + esc(hm12(run.rs.at)) + (run.rs.noCode ? ' · no item codes, matched by exact name' + (run.rs.miss ? ' (' + run.rs.miss + ' names not in your stock list)' : '') : '') : st === 'rs' ? 'Manager CUIMS is downloading it now' : '', run.rs ? 'ok' : st === 'rs' ? 'now' : '') +
     erpStep(2, 'Hospitality Store report', run.hs ? num(run.hs.n) + ' articles · ' + esc(hm12(run.hs.at)) + (run.hs.noCode ? ' · no item codes, matched by exact name' + (run.hs.miss ? ' (' + run.hs.miss + ' names not in your stock list)' : '') : '') : st === 'hs' ? 'Manager CUIMS is downloading it now' : 'Next', run.hs ? 'ok' : st === 'hs' ? 'now' : '') +
-    erpStep(3, 'Issue screen stock', st === 'iss' ? num(done) + ' of ' + num(tot) + ' read' + (err ? ' · ' + err + ' error' + (err === 1 ? '' : 's') + ' so far' : '') : 'Then', st === 'iss' ? 'now' : '') + '</div>';
+    erpStep(3, 'Issue screen stock', st === 'iss' ? num(done) + ' of ' + num(tot) + ' read' + (err ? ' · ' + err + ' ERP Variance' + ' so far' : '') : 'Then', st === 'iss' ? 'now' : '') + '</div>';
   if (st === 'iss' && tot) h += '<div class="prog2"><i style="width:' + Math.round(done / tot * 100) + '%"></i></div>';
   if (run.err) h += '<div class="card pad note" style="color:#8E1F3F">' + esc(run.err) + '</div>';
   h += '<div class="grid2">' + (st === 'iss' ? '<button class="btn main" data-a="erpResume">Open Issue CUIMS</button>' : '<button class="btn main" data-a="erpRetry">Open Manager CUIMS</button>') + '<button class="btn danger-t" data-a="erpStop">Stop</button></div>';
@@ -2082,9 +2085,9 @@ function vErpRun(run) {
 function vErpRes(run) {
   const Z = ui.erp, R = erpRows(run), cnt = k => R.filter(r => erpFOk(k, r)).length, e = cnt('err'), f = Z.f || 'err', L = R.filter(r => erpFOk(f, r)).sort((a, b) => (a.k === 'nf') - (b.k === 'nf') || Math.abs(b.v || 0) - Math.abs(a.v || 0) || String(a.name).localeCompare(String(b.name)));
   const tm = x => x ? esc(hm12(x)) : '–';
-  let h = '<header class="top"><div><button class="btn sm ghost" data-a="' + (Z.peek ? 'erpUnpeek' : 'erpHome') + '">‹ Back</button><h1 style="margin-top:10px">ERP check · ' + esc(fmtShort(isoOf(new Date(run.at)))) + '</h1><div class="sub">Matched by ' + (run.match === 'code' ? 'item code' : 'exact item name') + ' · RS report ' + tm((run.rs || {}).at) + ' · HS report ' + tm((run.hs || {}).at) + ' · Issue screen ' + tm(run.issAt) + (run.doneAt ? '–' + tm(run.doneAt) : '') + '</div></div></header><main>';
-  h += e ? '<div class="zs bad"><b>' + e + '</b><span><div class="t">article' + (e === 1 ? '' : 's') + ' with variance</div><div class="note">Ration + Hospitality stock is not equal to the Issue screen stock</div></span></div>'
-    : '<div class="zs good"><b>✓</b><span><div class="t">No ERP errors</div><div class="note">RS + HS matches the Issue screen for every checked article</div></span></div>';
+  let h = '<header class="top"><div><button class="btn sm ghost" data-a="' + (Z.peek ? 'erpUnpeek' : 'erpHome') + '">‹ Back</button><h1 style="margin-top:10px">ERP Variance · ' + esc(fmtShort(isoOf(new Date(run.at)))) + '</h1><div class="sub"><b style="color:#141414">' + esc(ERP_STORE[run.for] || 'Both stores') + '</b> · Matched by ' + (run.match === 'code' ? 'item code' : 'exact item name') + ' · RS report ' + tm((run.rs || {}).at) + ' · HS report ' + tm((run.hs || {}).at) + ' · Issue screen ' + tm(run.issAt) + (run.doneAt ? '–' + tm(run.doneAt) : '') + '</div></div></header><main>';
+  h += e ? '<div class="zs bad"><b>' + e + '</b><span><div class="t">ERP Variance</div><div class="note">Ration + Hospitality stock is not equal to the Issue screen stock</div></span></div>'
+    : '<div class="zs good"><b>✓</b><span><div class="t">No ERP Variance</div><div class="note">RS + HS matches the Issue screen for every checked article</div></span></div>';
   if (run.status === 'stopped') h += '<div class="card pad note">Stopped early · ' + num(R.filter(r => r.k !== 'wait').length) + ' of ' + num(R.length) + ' articles checked. <button class="lnk" data-a="erpResume">Continue</button></div>';
   h += '<div class="grid2"><div class="tile t-ok"><b>' + num(cnt('ok')) + '</b><span>Match</span></div><div class="tile t-in"><b>' + num(cnt('all')) + '</b><span>Checked</span></div></div>';
   h += '<div class="fchips">' + ERP_F.map(([k, l]) => '<button class="chip' + (f === k ? ' on' : '') + '" data-a="erpF" data-v="' + k + '">' + l + ' · ' + num(cnt(k)) + '</button>').join('') + '</div>';
@@ -2093,14 +2096,14 @@ function vErpRes(run) {
     '<span class="vv ' + (r.k === 'hi' ? 'r' : r.k === 'lo' ? 'b' : r.k === 'nf' ? 'g' : 'k') + '">' + (r.k === 'ok' ? '✓' : r.k === 'nf' || r.k === 'nc' ? '?' : (r.v > 0 ? '+' : '−') + num(Math.abs(r.v))) + '</span></div>').join('') +
     (L.length > show.length ? '<div class="zi" style="align-items:center;padding:12px"><button class="lnk" data-a="erpMore">Show all ' + num(L.length) + '</button></div>' : '') + '</div>' : '<div class="card pad note">Nothing here.</div>';
   h += '<div class="rqbtns" style="grid-template-columns:1fr"><button class="btn main" data-a="erpExport">Download PDF or Excel</button></div>';
-  h += '<button class="btn full ghost" data-a="erpNew">New ERP check</button>';
+  h += '<button class="btn full ghost" data-a="erpNew">New ERP Variance check</button>';
   return h + '</main>';
 }
 function erpPdf2(p, D) {
   const doc = pdfDoc(p.orient === 'l'); if (!doc) return;
   const H = doc.internal.pageSize.getHeight(), fs = p.font === 's' ? 7.5 : p.font === 'b' ? 10 : 8.4, run = erpRun((ui.erp || {}).run) || ERP().runs[0], R = erpRows(run);
   const RED = [191, 38, 59], BLU = [41, 84, 191], GRN = [26, 128, 69], AMB = [179, 107, 0];
-  cleanHead(doc, p.title || 'Stock Variance Report', [p.sub, 'FY ' + run.fy, 'Ration Store + Hospitality Store vs Issue Screen'].filter(Boolean).join(' · '), run.doneAt || run.at);
+  cleanHead(doc, p.title || 'ERP Variance Report', [ERP_STORE[run.for] ? ERP_STORE[run.for] + ' articles' : p.sub, 'FY ' + run.fy, 'Ration + Hospitality stock vs Issue Screen'].filter(Boolean).join(' · '), run.doneAt || run.at);
   const y = cleanTiles(doc, 29, [['Checked', R.filter(r => r.k !== 'wait').length], ['Match', R.filter(r => r.k === 'ok').length], ['Excess', R.filter(r => r.k === 'hi').length], ['Short', R.filter(r => r.k === 'lo').length], ['Not on Issue', R.filter(r => r.k === 'nf').length]], { Excess: RED, Short: BLU, 'Not on Issue': AMB });
   const cols = orderedCols(p, D).filter(c => colOn(p, c[0])), AL = { '#': 'center', UOM: 'center', 'Ration Store Stock': 'right', 'Hospitality Store Stock': 'right', 'Issue Screen Stock': 'right', Variance: 'right', Result: 'center' }, CW = { '#': 8, 'Item code': 19, UOM: 12, 'Ration Store Stock': 21, 'Hospitality Store Stock': 23, 'Issue Screen Stock': 21, Variance: 18, Result: 19 };
   doc.autoTable({ startY: y, margin: { left: 12, right: 12, bottom: 16 }, head: [cols.map(c => c[1])], body: D.rows.map(r => cols.map(c => cellText(r[c[0]], '\n'))),
@@ -2111,7 +2114,7 @@ function erpPdf2(p, D) {
       if (k === 'Item') d.cell.styles.fontStyle = 'bold'; if (k === 'Variance' || k === 'Result') { d.cell.styles.fontStyle = 'bold'; d.cell.styles.textColor = c; } } });
   const B = []; if (p.sign) B.push(meBox('Prepared & checked by', '', meSig(p))); if (p.mgr) B.push(mgrBox());
   if (B.length) { let sy = doc.lastAutoTable.finalY + 10; if (sy + 30 > H - 14) { doc.addPage(); sy = 20; } signBoxes(doc, sy, B, true); }
-  cleanFoot(doc); pdfSave(doc, 'Stock-Variance-' + isoOf(new Date(run.at)) + '.pdf');
+  cleanFoot(doc); pdfSave(doc, 'ERP-Variance-' + (ERP_STORE[run.for] || 'Both').replace(/\s+/g, '-') + '-' + isoOf(new Date(run.at)) + '.pdf');
 }
 /* ---------------- Zero-stock watch (order-only articles) ---------------- */
 function zwList() { S.zeroWatch = S.zeroWatch || []; return S.zeroWatch; }
@@ -2470,7 +2473,7 @@ function renderDrawer() {
     item('empOpen', 'Employee Cycle Count', 'Staff count on paper · rounds', '<circle cx="9" cy="8" r="3.2"/><path d="M3.5 19c.6-3 2.8-4.6 5.5-4.6s4.9 1.6 5.5 4.6"/><path d="M16 6.5h5M16 10h5M17 13.5h4"/>') +
     item('dCount', 'Daily Count Cycle', 'Your count list, physical vs system', '<path d="M9 11l3 3 8-8"/><path d="M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9"/>') +
     item('zwOpen', 'Zero-stock watch', 'Order-only articles that should be zero', '<circle cx="12" cy="12" r="8"/><path d="M6.5 17.5l11-11"/>') +
-    item('erpOpen', 'ERP Errors Finder', 'RS + HS reports vs Issue screen stock', '<path d="M12 3l9 16H3z"/><path d="M12 10v4M12 17.2v.3"/>') +
+    item('erpOpen', 'ERP Variance Finder', 'RS + HS reports vs Issue screen stock', '<path d="M12 3l9 16H3z"/><path d="M12 10v4M12 17.2v.3"/>') +
     item('expOpen', 'Expiry Tracker', 'Batches expiring within ' + expDays() + ' days', '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9 2h6"/>') +
     item('doneOpen', 'Done list', 'Slips, serials and articles still left', '<path d="M4 12l5 5L20 6"/>') +
     item('newReq', 'Add store request', 'Type a request directly in the app', '<path d="M12 5v14M5 12h14"/>') +
@@ -2503,7 +2506,7 @@ const REPORTS = {
   pending: { name: 'Pending Report', pdf: true, landscape: true, sorts: true },
   requests: { name: 'Requests Register' }, entries: { name: 'Entries Log' }, items: { name: 'Entry Items' },
   empSheet: { name: 'Employee count sheets', pdf: true, landscape: false }, empResult: { name: 'Employee count result', pdf: true, landscape: false },
-  stock: { name: 'Stock Now' }, returns: { name: 'Returns (all)' }, search: { name: 'Search Results' }, counts: { name: 'Daily Cycle Count', pdf: true, landscape: true }, expiry: { name: 'Expiry Tracker', pdf: true, landscape: false }, erp: { name: 'Stock Variance Report', pdf: true, landscape: false }, zwatch: { name: 'Zero-stock Watch', pdf: true, landscape: false }, done: { name: 'Done List', pdf: true, landscape: false }, cons: { name: 'Store-wise Consumption', pdf: true, landscape: false }, verify: { name: 'CUIMS Verification', pdf: true, landscape: false }, verifyItems: { name: 'CUIMS Verification · Articles', pdf: true, landscape: true }, arts: { name: 'Pending Articles', pdf: true, landscape: false }
+  stock: { name: 'Stock Now' }, returns: { name: 'Returns (all)' }, search: { name: 'Search Results' }, counts: { name: 'Daily Cycle Count', pdf: true, landscape: true }, expiry: { name: 'Expiry Tracker', pdf: true, landscape: false }, erp: { name: 'ERP Variance Report', pdf: true, landscape: false }, zwatch: { name: 'Zero-stock Watch', pdf: true, landscape: false }, done: { name: 'Done List', pdf: true, landscape: false }, cons: { name: 'Store-wise Consumption', pdf: true, landscape: false }, verify: { name: 'CUIMS Verification', pdf: true, landscape: false }, verifyItems: { name: 'CUIMS Verification · Articles', pdf: true, landscape: true }, arts: { name: 'Pending Articles', pdf: true, landscape: false }
 };
 function rptPref(type) {
   S.rp = S.rp || {};
@@ -2512,7 +2515,7 @@ function rptPref(type) {
   const p = S.rp[type] = S.rp[type] || {};
   for (const k in d) if (!(k in p)) p[k] = d[k];
   if (type === 'zwatch' && !p.v2) { p.v2 = 1; p.title = 'Zero-stock Watch'; if (!p.sub) p.sub = S.me.storeName || 'Ration Store'; p.orient = 'p'; p.order = []; p.cols = { 'Pending requests': false }; }
-  if (type === 'erp' && !p.v3) { p.v3 = 1; p.title = 'Stock Variance Report'; if (!p.sub) p.sub = 'Hostel Mess (GA)'; p.orient = 'p'; p.order = []; p.cols = {}; }
+  if (type === 'erp' && !p.v4) { p.v4 = 1; p.title = 'ERP Variance Report'; if (!p.sub) p.sub = 'Hostel Mess (GA)'; p.orient = 'p'; p.order = []; p.cols = {}; }
   if (type === 'expiry' && !p.v2) { p.v2 = 1; p.title = 'Expiry Tracker'; if (!p.sub) p.sub = S.me.storeName || 'Ration Store'; }
   if (type === 'empSheet' && !p.v2) { p.v2 = 1; p.title = EMP().title; p.sub = EMP().store; p.orient = 'p'; p.order = []; p.cols = { UOM: false }; p.sign = true; }
   if (type === 'empResult' && !p.v2) { p.v2 = 1; p.title = EMP().title; p.sub = EMP().store; p.orient = 'p'; p.order = []; p.cols = { 'Mfg. Date': false, 'Expiry Date': false }; p.sign = true; p.photos = true; }
@@ -2548,7 +2551,7 @@ function reportDef(type) {
   if (type === 'erp') { const run = erpRun((ui.erp || {}).run) || ERP().runs[0], f = (ui.erp || {}).f || 'err', RES = { ok: 'Match', hi: 'Excess', lo: 'Short', nf: 'Not on Issue screen', nc: 'No item code' };
     const R = run ? erpRows(run).filter(r => erpFOk(f, r)).sort((a, b) => (a.k === 'nf') - (b.k === 'nf') || Math.abs(b.v || 0) - Math.abs(a.v || 0)) : [];
     const rows = R.map((r, i) => ({ '#': i + 1, 'Item code': r.codes, Item: r.name, UOM: r.uom || '', 'Ration Store Stock': num(r.rs), 'Hospitality Store Stock': num(r.hs), 'Issue Screen Stock': r.k === 'nf' || r.k === 'nc' ? '-' : num(r.iss), Variance: r.k === 'nf' || r.k === 'ok' || r.k === 'nc' ? (r.k === 'ok' ? '0' : '-') : (r.v > 0 ? '+' : '-') + num(Math.abs(r.v)), Result: RES[r.k] || '' }));
-    return { cols: ['#', 'Item code', 'Item', 'UOM', 'Ration Store Stock', 'Hospitality Store Stock', 'Issue Screen Stock', 'Variance', 'Result'].map(k => [k, k]), rows, chips: [['Date', run ? fmtLong(isoOf(new Date(run.at))) : ''], ['Rows', rows.length]], file: 'Stock-Variance-' + (run ? isoOf(new Date(run.at)) : today()), sub2: '' }; }
+    return { cols: ['#', 'Item code', 'Item', 'UOM', 'Ration Store Stock', 'Hospitality Store Stock', 'Issue Screen Stock', 'Variance', 'Result'].map(k => [k, k]), rows, chips: [['Date', run ? fmtLong(isoOf(new Date(run.at))) : ''], ['Rows', rows.length]], file: 'ERP-Variance-' + (run ? isoOf(new Date(run.at)) : today()), sub2: '' }; }
   const objRows = type === 'zwatch' ? zwRows().map(r => ({ 'Item code': r.code, Item: r.name, UOM: r.uom || '', 'Stock now': r.qty == null ? 'Not in report' : r.qty, 'Pending qty': r.need, 'Pending requests': r.W.map(l => l.req + ' ' + l.store + ' (' + num(l.qty) + ')'), 'After all issued': r.after == null ? '–' : r.after, Status: r.acked ? 'Checked · ' + num(r.qty) : ZW_TAG[r.k][0], Note: r.w.note || '–' })) : type === 'pending' ? sortBy(rowsPending(), ['custom', 'az', 'time'].includes(p.sort) ? 'reqdate' : p.sort, r => ({ req: r['Request No'], store: r.Store, date: r['_date'] || '' })) : type === 'requests' ? rowsRequests() : type === 'entries' ? rowsEntries() : type === 'items' ? rowsItems() : type === 'stock' ? rowsStock() : type === 'returns' ? rowsReturns() : type === 'search' ? searchRows() : type === 'arts' ? artsList().sort((a, b) => byStore(a.l.store, b.l.store) || String(a.l.req).localeCompare(String(b.l.req), undefined, { numeric: true })).map(({ l, k }) => ({ Store: l.store, 'Request No': l.req, 'Requested on': fmtLong(l.date), Item: itemName(l.code), 'Item code': l.code, Qty: l.qty, UOM: itemUom(l.code), Status: k === 'issue' ? 'Ready' : k === 'later' ? 'Scheduled' : k === 'hold' ? 'On hold' : k === 'missing' ? 'Not in stock' : 'Short' })) : type === 'verifyItems' ? (() => { const R = (S.verifyReports || []).find(r => r.id === ui.vrep) || (S.verifyReports || [])[0] || {}; const out = []; Object.values(R.details || {}).forEach(D => { D.items.forEach(i => out.push({ Serial: D.serial, Slip: D.slip, 'Project Area': D.pa, 'Received by': D.rcv ? rcvLabel(D.rcv) : '', Code: i.code, Item: i.name, 'CUIMS qty': i.qty, 'App qty': i.app == null ? 'not in app' : i.app, Remarks: i.remark || '' })); D.missing.forEach(m => out.push({ Serial: D.serial, Slip: D.slip, 'Project Area': D.pa, 'Received by': D.rcv ? rcvLabel(D.rcv) : '', Code: m.code, Item: itemName(m.code), 'CUIMS qty': 'missing', 'App qty': m.qty, Remarks: '' })); }); return out; })() : type === 'verify' ? (((S.verifyReports || []).find(r => r.id === ui.vrep) || (S.verifyReports || [])[0] || { findings: [] }).findings.map(f => ({ Entry: f.label || (f.serial ? 'Serial ' + f.serial : ''), Result: { ok: 'All good', notFound: 'Not found on CUIMS', serial: 'Serial missing in app', multi: 'Slip used more than once', store: 'Store differs', rcv: 'Receiver differs', type: 'Not a return', missing: 'Missing on CUIMS', qty: 'Qty differs', remark: 'Remark differs', extra: 'Extra on CUIMS', notInApp: 'On CUIMS, not in app' }[f.kind] || f.kind, Item: f.code ? itemName(f.code) + ' (' + f.code + ')' : '', App: f.app != null ? String(f.app) : (f.qty != null ? String(f.qty) : ''), CUIMS: f.cuims != null ? String(f.cuims) : (f.val || f.serial || ''), Status: f.fixed ? 'Fixed in app' : (f.kind === 'ok' ? '' : 'Open') }))) : type === 'cons' ? consRows() : type === 'done' ? doneRows() : type === 'expiry' ? expiryRows().filter(r => r.left <= expDays()).map(r => ({ Item: r.name, Code: r.code, 'Batch No': r.bno || '–', Qty: r.qty, UOM: r.uom, MFD: r.mfd ? fmtLong(r.mfd) : '', Expiry: fmtLong(r.exp), 'Days left': r.left, Status: r.left < 0 ? 'Expired' : r.left <= 15 ? 'Within 15 days' : 'Within ' + expDays() + ' days', 'Counted on': fmtLong(r.countDate) })) : type === 'counts' ? countRows((S.counts || []).filter(c => !ui.countExportId || String(c.id) === String(ui.countExportId))) : [];
   const keys = objRows.length ? Object.keys(objRows[0]) : [];
   const chips = type === 'pending' ? [['Date', fmtLong(today())], ['Stores', new Set(objRows.map(r => r.Store)).size], ['Articles', objRows.length]] : [['Date', fmtLong(today())], ['Rows', objRows.length]];
@@ -4516,13 +4519,14 @@ document.addEventListener('click', async ev => {
     case 'erpNew': ui.erp = { run: null, f: 'err' }; render(); window.scrollTo(0, 0); break;
     case 'erpScope': ui.erpS.scope = v; render(); break;
     case 'erpMatch': ui.erpS.match = v; render(); break;
+    case 'erpFor': ui.erpS.for = v; render(); break;
     case 'erpGo': erpStart(); break;
     case 'erpF': ui.erp.f = v; ui.erp.more = false; { const y = window.scrollY; render(); window.scrollTo(0, y); } break;
     case 'erpMore': ui.erp.more = true; { const y = window.scrollY; render(); window.scrollTo(0, y); } break;
     case 'erpPeek': { const r = erpRun(ui.erp.run); if (r) { ui.erp.peek = true; } render(); break; }
     case 'erpRetry': { const r = erpRun(ui.erp.run); if (r) { r.err = ''; erpMgr(r); } break; }
     case 'erpResume': { const r = erpRun(ui.erp.run); if (r) { if (r.status === 'stopped') { r.status = r.hs ? 'iss' : r.rs ? 'hs' : 'rs'; save(); } if (r.status === 'iss') { render(); erpIssue(r); } else erpMgr(r); } break; }
-    case 'erpStop': { const r = erpRun(ui.erp.run); if (r && await uiConfirm('Stop this ERP check? What is already checked stays saved.', 'Stop', true)) { r.status = 'stopped'; save(); render(); } break; }
+    case 'erpStop': { const r = erpRun(ui.erp.run); if (r && await uiConfirm('Stop this ERP Variance check? What is already checked stays saved.', 'Stop', true)) { r.status = 'stopped'; save(); render(); } break; }
     case 'erpExport': busy(true, 'Making the report'); setTimeout(() => { try { openExport('erp'); } finally { busy(false); } }, 30); break;
     case 'erpPick': ui.sheet = { kind: 'zwAdd', q: '', by: 'both', sel: (ui.erpS.pick || []).slice(), erp: true }; renderSheet(); setTimeout(() => { const i = document.querySelector('[data-zwadd]'); if (i) i.focus(); }, 60); break;
     case 'zwOpen': ui.drawer = false; ui.view = 'zwatch'; ui.zw = ui.zw || { f: 'above', open: null }; render(); window.scrollTo(0, 0); allLoad().then(() => { if (ui.view === 'zwatch') render(); }); break;
