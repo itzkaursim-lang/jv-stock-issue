@@ -1198,7 +1198,8 @@ const XMIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet
 function saveWb(sheets, name) {
   if (!window.XLSX) { toast('Excel tools not loaded yet. Check internet and try again.'); return; }
   const wb = XLSX.utils.book_new();
-  sheets.forEach(([n, rows]) => XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows.length ? rows : [{ Note: 'No data' }]), n));
+  sheets.forEach(([n, rows]) => { const R = rows.length ? rows : [{ Note: 'No data' }], ws = XLSX.utils.json_to_sheet(R), K = Object.keys(R[0] || {});
+    ws['!cols'] = K.map(k => ({ wch: Math.min(48, Math.max(String(k).length, ...R.slice(0, 400).map(r => String(r[k] == null ? '' : r[k]).length)) + 2) })); XLSX.utils.book_append_sheet(wb, ws, n); });
   saveBlobB64(XLSX.write(wb, { type: 'base64', bookType: 'xlsx' }), name, XMIME);
 }
 function rowsRequests() {
@@ -2529,29 +2530,49 @@ function rptPref(type) {
   return p;
 }
 function sortStores(arr, key, how) { return arr.sort((a, b) => how === 'az' ? String(a[key]).localeCompare(String(b[key])) : byStore(a[key], b[key])); }
+/* date range for Issue / Return register PDF and Excel */
+function rngGet(type) { ui.rng = ui.rng || {}; const R = ui.rng[type] = ui.rng[type] || { mode: 'day', from: '', to: '' }; if (!R.to) R.to = today(); if (!R.from) R.from = addDays(R.to, -6); if (R.from > R.to) { const t = R.from; R.from = R.to; R.to = t; } return R; }
+function rngOn(type) { return (type === 'issue' || type === 'ret') && rngGet(type).mode === 'range'; }
+const RNG_Q = [['today', 'Today'], ['yday', 'Yesterday'], ['7', 'Last 7 days'], ['week', 'This week'], ['month', 'This month'], ['lmonth', 'Last month']];
+function rngQuick(k) { const t = today(), d = new Date(t + 'T00:00:00'); let f = t, to = t;
+  if (k === 'yday') f = to = addDays(t, -1); else if (k === '7') f = addDays(t, -6); else if (k === 'week') f = addDays(t, -((d.getDay() + 6) % 7));
+  else if (k === 'month') f = t.slice(0, 8) + '01'; else if (k === 'lmonth') { const m = new Date(d.getFullYear(), d.getMonth(), 0); to = isoOf(m); f = to.slice(0, 8) + '01'; }
+  return [f, to]; }
+function rngLabel(R) { return R.from === R.to ? fmtLong(R.from) : fmtShort(R.from) + ' – ' + fmtLong(R.to); }
+function rngBlock(type) { const R = rngGet(type), on = R.mode === 'range', D = reportDef(type);
+  let h = '<div class="card pad col" style="gap:10px"><h3>Dates</h3><div class="seg"><button data-a="rngMode" data-v="' + type + '|day" class="' + (on ? '' : 'on') + '">One day</button><button data-a="rngMode" data-v="' + type + '|range" class="' + (on ? 'on' : '') + '">Date range</button></div>';
+  if (!on) h += type === 'issue' ? '<label class="f">Issue date<input type="date" data-flt="reg|id" value="' + esc(fltGet('reg').id || '') + '"></label>' : '<label class="f">Return date<input type="date" data-in="regDate" value="' + esc(ui.reg.date) + '"></label>';
+  else { h += '<div class="grid2"><label class="f">From<input type="date" data-rng="' + type + '|from" value="' + esc(R.from) + '" max="' + esc(R.to) + '"></label><label class="f">To<input type="date" data-rng="' + type + '|to" value="' + esc(R.to) + '" min="' + esc(R.from) + '"></label></div>' +
+      '<div class="fchips" style="flex-wrap:wrap">' + RNG_Q.map(([k, l]) => { const [f, t] = rngQuick(k); return '<button class="chip' + (f === R.from && t === R.to ? ' on' : '') + '" data-a="rngQ" data-v="' + type + '|' + k + '">' + l + '</button>'; }).join('') + '</div>'; }
+  const n = D.rows.length, it = D.rows.reduce((a, r) => a + (Number(r.items) || 0), 0);
+  h += '<div class="rngsum"><b>' + (on ? esc(rngLabel(R)) : esc(fmtLong(type === 'issue' ? (fltGet('reg').id || today()) : ui.reg.date))) + '</b><span>' + n + ' ' + (type === 'issue' ? 'request' : 'return') + (n === 1 ? '' : 's') + ' · ' + it + ' item' + (it === 1 ? '' : 's') + (on ? ' · ' + (Math.round((new Date(R.to) - new Date(R.from)) / 864e5) + 1) + ' days' : '') + '</span></div></div>';
+  return h; }
 function reportDef(type) {
   if (type === 'counts') return countDef();
   if (type === 'empSheet') return empSheetDef();
   if (type === 'empResult') return empResultDef();
   const p = rptPref(type), d = ui.reg.date;
   if (type === 'issue') {
-    const list = regEntries(), F = fltGet('reg');
+    const RG = rngOn('issue') ? rngGet('issue') : null;
+    const list = RG ? S.entries.filter(e => { const x = entryDate(e); return x >= RG.from && x <= RG.to; }) : regEntries(), F = fltGet('reg');
     let G = sortBy(issueGroups(list), ['custom', 'az', 'time'].includes(p.sort) ? 'reqdate' : p.sort, g => ({ req: g.req, store: g.store, date: reqDateOfRaw(g.req), size: g.items.length }));
-    return { cols: [['no', '#'], ['req', 'Request No'], ['rdate', 'Requisition Requested Date'], ['store', 'Store'], ['to', 'Issued to'], ['slips', 'Slip No'], ['serials', 'Serial No'], ['times', 'Time'], ['items', 'Items'], ['remarks', 'Remarks'], ['by', 'Entered by']],
-      rows: G.map((g, i) => ({ no: i + 1, req: g.req || '–', rdate: reqDateOf(g.req), store: g.store, to: [...g.to], slips: g.slips.map(x => x.slip), serials: g.slips.map(x => x.serial || '______'), times: g.slips.map(x => x.time), items: g.count || g.items.length, remarks: [...g.remarks].join(', ') || '–', by: [...g.by] })),
-      chips: [].concat(F.id ? [['Issue date', fmtLong(F.id)]] : []).concat(F.rd ? [['Request date', fmtLong(F.rd)]] : []).concat([['Requests', G.length], ['Items', list.reduce((n, e) => n + e.items.length, 0)]]),
-      detail: G.map(g => ({ head: 'Request ' + (g.req || '–') + '   ·   ' + g.store + '   ·   ' + [...g.to].join(', ') + '   ·   Slips ' + g.slips.map(x => x.slip + (x.serial ? ' #' + x.serial : '')).join(', '),
+    if (RG) { const dOf = g => list.filter(e => e.items.some(i => (i.req || '') === g.req) || (!g.req && g.slips.some(x => x.slip === e.slip))).map(entryDate).sort(); G.forEach(g => { g.idates = [...new Set(dOf(g))]; }); G = G.slice().sort((a, b) => String(a.idates[0] || '').localeCompare(String(b.idates[0] || ''))); }
+    return { cols: [['no', '#']].concat(RG ? [['idate', 'Issue date']] : []).concat([['req', 'Request No'], ['rdate', 'Requisition Requested Date'], ['store', 'Store'], ['to', 'Issued to'], ['slips', 'Slip No'], ['serials', 'Serial No'], ['times', 'Time'], ['items', 'Items'], ['remarks', 'Remarks'], ['by', 'Entered by']]),
+      rows: G.map((g, i) => ({ no: i + 1, idate: (g.idates || []).map(fmtShort), req: g.req || '–', rdate: reqDateOf(g.req), store: g.store, to: [...g.to], slips: g.slips.map(x => x.slip), serials: g.slips.map(x => x.serial || '______'), times: g.slips.map(x => x.time), items: g.count || g.items.length, remarks: [...g.remarks].join(', ') || '–', by: [...g.by] })),
+      chips: (RG ? [['From', fmtLong(RG.from)], ['To', fmtLong(RG.to)]] : [].concat(F.id ? [['Issue date', fmtLong(F.id)]] : []).concat(F.rd ? [['Request date', fmtLong(F.rd)]] : [])).concat([['Requests', G.length], ['Items', list.reduce((n, e) => n + e.items.length, 0)]]),
+      detail: G.map(g => ({ head: (RG && g.idates && g.idates.length ? g.idates.map(fmtShort).join(', ') + '   ·   ' : '') + 'Request ' + (g.req || '–') + '   ·   ' + g.store + '   ·   ' + [...g.to].join(', ') + '   ·   Slips ' + g.slips.map(x => x.slip + (x.serial ? ' #' + x.serial : '')).join(', '),
         cols: ['S.No', 'Slip No', 'Item code', 'Item', 'UOM', 'Qty', 'Item remarks'], rows: g.items.map((x, i) => [i + 1, x.slip, x.code, x.name || itemName(x.code), x.uom || itemUom(x.code), num(x.qty), x.remark || '–']) })),
-      file: 'Issue-Register-' + d, sub2: 'Issue · Department · Offline · HOSTEL MESS (GA)' };
+      file: 'Issue-Register-' + (RG ? RG.from + '_to_' + RG.to : d), sub2: 'Issue · Department · Offline · HOSTEL MESS (GA)' };
   }
   if (type === 'ret') {
-    let list = S.returns.filter(x => x.date === d);
+    const RG = rngOn('ret') ? rngGet('ret') : null;
+    let list = RG ? S.returns.filter(x => x.date >= RG.from && x.date <= RG.to) : S.returns.filter(x => x.date === d);
     list = sortBy(list, ['custom', 'az', 'time'].includes(p.sort) ? 'reqdate' : p.sort, r => ({ req: r.no, store: r.store, date: r.date + ' ' + (r.time || ''), size: r.items.length }));
     return { cols: [['no', '#'], ['rno', 'Return No'], ['store', 'Store'], ['by', 'Returned by'], ['dt', 'Date & time'], ['against', 'Against'], ['serial', 'Serial No'], ['items', 'Items'], ['remarks', 'Remarks'], ['ent', 'Entered by']],
       rows: list.map((r, i) => ({ no: i + 1, rno: r.no, store: r.store, by: [rcvLabel(r.by)].concat(r.byName ? [r.byName] : []), dt: fmtShort(r.date) + ' ' + (r.time || ''), against: r.against, serial: r.serial || '______', items: r.items.length, remarks: r.remarks || '–', ent: [(r.enteredBy || {}).name || ''].concat((r.enteredBy || {}).emp ? [r.enteredBy.emp] : []) })),
-      chips: [['Date', fmtLong(d)], ['Returns', list.length], ['Items', list.reduce((n, r) => n + r.items.length, 0)]],
-      detail: list.map(r => ({ head: r.no + '   ·   ' + r.store + '   ·   Returned by ' + rcvLabel(r.by) + '   ·   Serial ' + (r.serial || '____'), cols: ['S.No', 'Item code', 'Item', 'UOM', 'Qty', 'Item remarks'], rows: r.items.map((x, i) => [i + 1, x.code, x.name || itemName(x.code), x.uom || itemUom(x.code), num(x.qty), x.remark || '–']) })),
-      file: 'Return-Register-' + d, sub2: 'Return · Department · Against Issue No 1111' };
+      chips: (RG ? [['From', fmtLong(RG.from)], ['To', fmtLong(RG.to)]] : [['Date', fmtLong(d)]]).concat([['Returns', list.length]]).concat([ ['Items', list.reduce((n, r) => n + r.items.length, 0)]]),
+      detail: list.map(r => ({ head: (RG ? fmtShort(r.date) + '   ·   ' : '') + r.no + '   ·   ' + r.store + '   ·   Returned by ' + rcvLabel(r.by) + '   ·   Serial ' + (r.serial || '____'), cols: ['S.No', 'Item code', 'Item', 'UOM', 'Qty', 'Item remarks'], rows: r.items.map((x, i) => [i + 1, x.code, x.name || itemName(x.code), x.uom || itemUom(x.code), num(x.qty), x.remark || '–']) })),
+      file: 'Return-Register-' + (RG ? RG.from + '_to_' + RG.to : d), sub2: 'Return · Department · Against Issue No 1111' };
   }
   if (type === 'erp') { const run = erpRun((ui.erp || {}).run) || ERP().runs[0], f = (ui.erp || {}).f || 'err', RES = { ok: 'Match', hi: 'Excess', lo: 'Short', nf: 'Not on Issue screen', nc: 'No item code' };
     const R = run ? erpRows(run).filter(r => erpFOk(f, r)).sort((a, b) => (a.k === 'nf') - (b.k === 'nf') || Math.abs(b.v || 0) - Math.abs(a.v || 0)) : [];
@@ -2579,8 +2600,9 @@ function shExport() {
   let h = '<div class="row"><h2>' + esc(R.name) + '</h2><button class="btn sm ghost" data-a="closeSheet">Close</button></div>';
   h += '<div class="note">Your choices are saved for next time.</div>';
   h += '<div class="card pad col"><h3>Basics</h3><label class="f">Title<input type="text" data-rp="title" value="' + esc(p.title) + '"></label><label class="f">Subtitle (store name)<input type="text" data-rp="sub" value="' + esc(p.sub) + '"></label>' +
-    (R.dated ? '<label class="f">Date<input type="date" data-in="regDate" value="' + esc(ui.reg.date) + '"></label>' : '') +
+
     (R.sorts ? '<label class="f">Order</label>' + pickBtn('rpSort', { title: 'Order', full: true, opts: SORT_OPTS, val: p.sort, set: v => { p.sort = v; save(true); renderSheet(); } }) : '') + '</div>';
+  if (type === 'issue' || type === 'ret') h += rngBlock(type);
   if (R.pdf) {
     h += '<div class="card pad col"><h3>Page</h3><div class="seg">' + [['p', 'A4 Portrait'], ['l', 'A4 Landscape']].map(([v, l]) => '<button data-a="rpSet" data-k="orient" data-v="' + v + '" class="' + (p.orient === v ? 'on' : '') + '">' + l + '</button>').join('') + '</div>' +
       '<div class="seg">' + [['s', 'Small text'], ['n', 'Normal'], ['b', 'Large text']].map(([v, l]) => '<button data-a="rpSet" data-k="font" data-v="' + v + '" class="' + (p.font === v ? 'on' : '') + '">' + l + '</button>').join('') + '</div>' +
@@ -2612,6 +2634,9 @@ function shExport() {
       '<button class="xbtn" data-a="rpMove" data-k="' + esc(k) + '" data-d="-1"' + (i ? '' : ' disabled') + ' aria-label="Move up">' + ico('up', 18) + '</button><button class="xbtn" data-a="rpMove" data-k="' + esc(k) + '" data-d="1"' + (i < all.length - 1 ? '' : ' disabled') + ' aria-label="Move down">' + ico('down', 18) + '</button></div>').join('') + '</div>';
   const okP = D.rows.length && cols.length ? '' : ' disabled';
   if (R.pdf) h += '<button class="btn main full" data-a="pvOpen"' + okP + '>Done & show preview</button>';
+  if (type === 'issue' || type === 'ret') { const xm = p.xl || 'sum', ewN = xm === 'sum' ? 0 : entryWiseRows(type).length;
+    h += '<div class="card pad col" style="gap:10px"><h3>Excel</h3><div class="seg">' + XL_MODES.map(([k, l]) => '<button data-a="rpSet" data-k="xl" data-v="' + k + '" class="' + (xm === k ? 'on' : '') + '">' + l + '</button>').join('') + '</div><div class="note">' +
+      (xm === 'sum' ? 'One row for each ' + (type === 'issue' ? 'request' : 'return') + ', same as the PDF.' : xm === 'entry' ? 'One row for every article on every ' + (type === 'issue' ? 'slip' : 'return') + ' · ' + ewN + ' rows. Date, slip, serial, store, item, qty.' : 'Two sheets in one file: Summary and Entry wise (' + ewN + ' rows).') + '</div></div>'; }
   h += '<div class="grid2">' + '<button class="btn' + (R.pdf ? '' : ' main') + '" data-a="rpXlsx"' + (D.rows.length && cols.length ? '' : ' disabled') + '>Download Excel</button></div>';
   return h;
 }
@@ -2661,11 +2686,11 @@ function rpPdf2(type) {
   const doc = pdfDoc(p.orient === 'l'); if (!doc) return;
   const fs = p.font === 's' ? 7.5 : p.font === 'b' ? 10 : 8.5;
   const cols = orderedCols(p, D).filter(c => colOn(p, c[0]));
-  cleanHead(doc, p.title, [p.sub, D.sub2].filter(Boolean).join(' · '), new Date().toISOString());
+  cleanHead(doc, rngOn(type) ? p.title.replace(/^Daily\s+/i, '') : p.title, [p.sub, D.sub2].filter(Boolean).join(' · '), new Date().toISOString());
   const y0 = D.chips && D.chips.length ? cleanTiles(doc, 29, D.chips) : 30;
   const st = { margin: { left: 12, right: 12, bottom: 16 }, headStyles: { fillColor: [44, 46, 51], textColor: 255, fontStyle: 'bold', fontSize: fs, cellPadding: { top: 2.4, bottom: 2.4, left: 1.8, right: 1.8 }, valign: 'middle' },
     styles: { fontSize: fs, textColor: INK, lineColor: [214, 214, 219], lineWidth: { bottom: 0.2 }, cellPadding: { top: 2, bottom: 2, left: 1.8, right: 1.8 }, valign: 'middle' }, alternateRowStyles: { fillColor: [249, 249, 250] } };
-  const WGT = { no: 3.5, req: 8.5, rdate: 11, store: 15, to: 22, slips: 9, serials: 8, times: 6.5, items: 6, remarks: 12, by: 14, rno: 10, dt: 13, against: 8, serial: 8, ent: 14 };
+  const WGT = { no: 3.5, idate: 8, req: 8.5, rdate: 11, store: 15, to: 22, slips: 9, serials: 8, times: 6.5, items: 6, remarks: 12, by: 14, rno: 10, dt: 13, against: 8, serial: 8, ent: 14 };
   const avail = doc.internal.pageSize.getWidth() - 24, known = cols.every(c => WGT[c[0]]), sumW = cols.reduce((n, c) => n + (WGT[c[0]] || 0), 0);
   const colStyles = {}; if (known) cols.forEach((c, i) => { colStyles[i] = { cellWidth: avail * WGT[c[0]] / sumW }; if (/^(no|items|times)$/.test(c[0])) colStyles[i].halign = 'center'; });
   const meEmp = String(S.me.emp || '').toUpperCase();
@@ -2679,11 +2704,27 @@ function rpPdf2(type) {
   if (p.sign || p.mgr) pdfSign(doc, p.sign, p.mgr, meSig(p));
   cleanFoot(doc); pdfSave(doc, D.file + '.pdf');
 }
+// Excel, entry wise: one row for every article of every slip / return
+function entryWiseRows(type) {
+  if (type === 'issue') { const RG = rngOn('issue') ? rngGet('issue') : null;
+    const list = (RG ? S.entries.filter(e => { const x = entryDate(e); return x >= RG.from && x <= RG.to; }) : regEntries()).slice().sort((a, b) => entryDate(a).localeCompare(entryDate(b)) || entryTime(a).localeCompare(entryTime(b)) || String(a.slip).localeCompare(String(b.slip), undefined, { numeric: true }));
+    const out = []; list.forEach(e => (e.items || []).forEach(i => out.push({ 'S.No': out.length + 1, 'Issue date': fmtShort(entryDate(e)), Time: entryTime(e), 'Slip No': e.slip || '', 'Serial No': e.serial || '', 'Request No': i.req || '', 'Requisition date': i.req ? reqDateOf(i.req) : '', Store: e.store || '', 'Issued to': (rcvLabel(e.rcv) + (e.rname ? ' ' + e.rname : '')).trim(), 'Item code': i.code, Item: i.name || itemName(i.code), UOM: i.uom || itemUom(i.code), Qty: Number(i.qty) || 0, 'Item remarks': i.remark || '', 'Entered by': (e.by || {}).name || '' })));
+    return out; }
+  const RG = rngOn('ret') ? rngGet('ret') : null, d = ui.reg.date;
+  const list = (RG ? S.returns.filter(x => x.date >= RG.from && x.date <= RG.to) : S.returns.filter(x => x.date === d)).slice().sort((a, b) => a.date.localeCompare(b.date) || String(a.time || '').localeCompare(String(b.time || '')));
+  const out = []; list.forEach(r => (r.items || []).forEach(i => out.push({ 'S.No': out.length + 1, 'Return date': fmtShort(r.date), Time: r.time || '', 'Return No': r.no || '', Store: r.store || '', 'Returned by': (rcvLabel(r.by) + (r.byName ? ' ' + r.byName : '')).trim(), Against: r.against || '', 'Serial No': r.serial || '', 'Item code': i.code, Item: i.name || itemName(i.code), UOM: i.uom || itemUom(i.code), Qty: Number(i.qty) || 0, 'Item remarks': i.remark || '', Remarks: r.remarks || '', 'Entered by': (r.enteredBy || {}).name || '' })));
+  return out;
+}
+const XL_MODES = [['sum', 'Summary'], ['entry', 'Entry wise'], ['both', 'Both']];
 function rpXlsx(type) { loader(true, 'Making your Excel file'); setTimeout(() => { try { rpXlsx2(type); } finally { loader(false); } }, 60); }
 function rpXlsx2(type) {
   const p = rptPref(type), D = reportDef(type), R = REPORTS[type];
   const cols = orderedCols(p, D).filter(c => colOn(p, c[0]));
   const rows = D.rows.map(r => { const o = {}; cols.forEach(c => o[c[1]] = cellText(r[c[0]], ', ')); return o; });
+  const xm = (type === 'issue' || type === 'ret') ? (p.xl || 'sum') : 'sum';
+  if (xm === 'entry' || xm === 'both') { const ew = entryWiseRows(type), nm = type === 'issue' ? 'Issue entries' : 'Return entries';
+    if (xm === 'entry') return saveWb([[nm, ew]], D.file.replace('-Register-', '-Entries-') + '.xlsx');
+    return saveWb([[R.name.replace(/^Daily\s+/, '').slice(0, 30), rows], [nm, ew]], D.file + '.xlsx'); }
   const sheets = [[R.name.slice(0, 30), rows]];
   if (p.details && D.detail && D.detail.length) { const dr = []; D.detail.forEach(b => b.rows.forEach(x => { const o = { Group: b.head }; b.cols.forEach((c, i) => o[c] = x[i]); dr.push(o); })); sheets.push(['Item details', dr]); }
   saveWb(sheets, D.file + '.xlsx');
@@ -4522,6 +4563,8 @@ document.addEventListener('click', async ev => {
     case 'erpUnpeek': ui.erp.peek = false; render(); window.scrollTo(0, 0); break;
     case 'erpHome': ui.erp = { run: null, f: 'err' }; render(); window.scrollTo(0, 0); break;
     case 'erpNew': ui.erp = { run: null, f: 'err' }; render(); window.scrollTo(0, 0); break;
+    case 'rngMode': { const [ty, m] = v.split('|'); rngGet(ty).mode = m; renderSheet(); break; }
+    case 'rngQ': { const [ty, k] = v.split('|'); const R = rngGet(ty); [R.from, R.to] = rngQuick(k); R.mode = 'range'; renderSheet(); break; }
     case 'erpScope': ui.erpS.scope = v; render(); break;
     case 'erpMatch': ui.erpS.match = v; render(); break;
     case 'erpFor': ui.erpS.for = v; render(); break;
@@ -4858,7 +4901,8 @@ document.addEventListener('change', async ev => {
   if (el.dataset.bq || el.dataset.bg || el.dataset.corr != null || el.dataset.rcorr != null) { later(() => { const k = focusKey(document.activeElement); renderSheet(); refocus(k); }); return; }
   if (el.dataset.zwp != null || el.dataset.zwg != null) { const y = window.scrollY; render(); window.scrollTo(0, y); return; }
   if (el.dataset.cnt != null || el.dataset.crp != null || el.dataset.crg != null || el.dataset.var || el.dataset.expdays) { later(() => { const k = focusKey(document.activeElement), y = window.scrollY; render(); window.scrollTo(0, y); refocus(k); }); return; }
-  if (el.dataset.flt) { const [k, key] = el.dataset.flt.split('|'); const f = fltGet(k); f[key] = el.value; if ((k === 'done' || k === 'reg') && !f.rd && !f.id) f.id = today(); if (k === 'reg' && key === 'id' && el.value) ui.reg.date = el.value; render(); return; }
+  if (el.dataset.rng) { const [ty, k] = el.dataset.rng.split('|'); const R = rngGet(ty); R[k] = el.value || today(); rngGet(ty); renderSheet(); return; }
+  if (el.dataset.flt) { const [k, key] = el.dataset.flt.split('|'); const f = fltGet(k); f[key] = el.value; if ((k === 'done' || k === 'reg') && !f.rd && !f.id) f.id = today(); if (k === 'reg' && key === 'id' && el.value) ui.reg.date = el.value; render(); if (ui.sheet && ui.sheet.kind === 'export') renderSheet(); return; }
   if (el.dataset.in === 'sRd') { ui.search.rd = el.value; render(); return; }
   if (el.dataset.in === 'doneDate') { ui.doneDate = el.value || today(); render(); return; }
   if (el.dataset.in === 'regDate') { ui.reg.date = el.value || today(); render(); if (ui.sheet && ui.sheet.kind === 'export') renderSheet(); return; }
