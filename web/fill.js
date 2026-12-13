@@ -1,6 +1,7 @@
 /* JV StoreOps – CUIMS fill engine. Injected by the app on every CUIMS page load. */
 (function () {
  var __go = function () {
+  if (window.top !== window) return;
   if (window.JVFill && window.JVFill.loaded) return;
   var B = window.JVS;
   if (!B) return;
@@ -743,80 +744,190 @@
     if (sb && sb.value) { try { sb.value = ''; } catch (e) {} }
     try { document.body.click(); } catch (e) {}
   }
-  /* ---------- ERP fast mode ----------
-     Learns the request the Issue screen sends when an item name is pasted, checks it on 3 articles,
-     then asks CUIMS for the rest in parallel. Read only: it never presses ADD. Falls back to one by one. */
+  /* ---------- ERP direct mode (v2) ----------
+     While the first articles are pasted, JV watches every request the Issue screen makes (XHR, fetch, form post),
+     finds the one that carries the item name or code, and learns where the stock is in the answer.
+     It tests that on 3 articles; only if all match does it ask CUIMS directly, in parallel. Read only: never ADD. */
   var ERPREC = null, ERPPB = null;
+  function fdStr(b) { try { if (typeof b === 'string') return b; if (b instanceof URLSearchParams) return b.toString(); if (b instanceof FormData) { var p = new URLSearchParams(); b.forEach(function (v, k) { if (typeof v === 'string') p.append(k, v); }); return p.toString(); } } catch (e) {} return null; }
   (function () { try { var X = XMLHttpRequest.prototype, o = X.open, sh = X.setRequestHeader, sd = X.send;
-    X.open = function (m, u) { try { this.__jv = { m: m, u: u, h: {} }; } catch (e) {} return o.apply(this, arguments); };
+    X.open = function (m, u) { try { this.__jv = { k: 'xhr', m: String(m || 'GET').toUpperCase(), u: String(u || ''), h: {} }; } catch (e) {} return o.apply(this, arguments); };
     X.setRequestHeader = function (k, v) { try { if (this.__jv) this.__jv.h[k] = v; } catch (e) {} return sh.apply(this, arguments); };
-    X.send = function (b) { try { if (ERPREC && this.__jv && typeof b === 'string') ERPREC.push({ k: 'xhr', m: this.__jv.m || 'POST', u: this.__jv.u, h: this.__jv.h, b: b }); } catch (e) {} return sd.apply(this, arguments); };
+    X.send = function (b) { try { if (ERPREC && this.__jv) { var r = this.__jv, x = this; r.b = fdStr(b); r.at = Date.now(); ERPREC.push(r); x.addEventListener('loadend', function () { try { r.st = x.status; r.resp = typeof x.responseText === 'string' ? x.responseText : ''; } catch (e) {} }); } } catch (e) {} return sd.apply(this, arguments); };
   } catch (e) {} })();
+  (function () { try { var of = window.fetch; if (!of || of.__jv) return; window.fetch = function (inp, init) { var r = null; try { if (ERPREC) { init = init || {}; var h = {}; try { new Headers(init.headers || (inp && inp.headers) || {}).forEach(function (v, k) { h[k] = v; }); } catch (e) {} r = { k: 'fetch', m: String(init.method || (inp && inp.method) || 'GET').toUpperCase(), u: String(inp && inp.url || inp), h: h, b: fdStr(init.body), at: Date.now() }; ERPREC.push(r); } } catch (e) {}
+      var p = of.apply(this, arguments); if (r) p.then(function (res) { try { r.st = res.status; res.clone().text().then(function (t) { r.resp = t; }); } catch (e) {} }).catch(function () {}); return p; }; window.fetch.__jv = 1; } catch (e) {} })();
   function erpHookPB() { try { if (window.__doPostBack && !window.__doPostBack.__jv) { var o = window.__doPostBack; window.__doPostBack = function (t, a) { try { ERPPB = { t: t, a: a || '' }; } catch (e) {} return o.apply(this, arguments); }; window.__doPostBack.__jv = 1; } } catch (e) {} }
+  (function () { try { var FS = HTMLFormElement.prototype.submit; if (FS.__jv) return; HTMLFormElement.prototype.submit = function () { try { if (ERPREC) { var b = fdStr(new FormData(this)); localStorage.setItem('jvErpPB', JSON.stringify({ u: new URL(this.getAttribute('action') || location.href, location.href).href, b: b, at: Date.now(), t: ERPPB })); } } catch (e) {} return FS.apply(this, arguments); }; HTMLFormElement.prototype.submit.__jv = 1; } catch (e) {} })();
   function fastGet() { try { return JSON.parse(localStorage.getItem('jvErpFast') || 'null'); } catch (e) { return null; } }
   function fastPut(t) { try { localStorage.setItem('jvErpFast', JSON.stringify(t)); return true; } catch (e) { return false; } }
-  function fastKey(b, name) { var p = new URLSearchParams(b), want = erpN(name), key = null; p.forEach(function (v, k) { if (!key && erpN(v) === want) key = k; }); return key; }
-  // build a template from what the page sent for this name (XHR / UpdatePanel), or from the form for a full postback
-  function fastLearn(name) {
-    var rec = (ERPREC || []).filter(function (r) { return r.b && fastKey(r.b, name); }).pop(), sb = stockBox(), T = null;
-    if (rec) T = { k: 'xhr', u: new URL(rec.u || location.href, location.href).href, h: rec.h, b: rec.b, key: fastKey(rec.b, name) };
-    else { var ib = $('txtItem'), f = ib && ib.form; if (f && ERPPB) { var fd = new FormData(f), p = new URLSearchParams(); fd.forEach(function (v, k) { if (typeof v === 'string') p.append(k, v); }); p.set('__EVENTTARGET', ERPPB.t); p.set('__EVENTARGUMENT', ERPPB.a); p.set(ib.name, name);
-      T = { k: 'form', u: new URL(f.getAttribute('action') || location.href, location.href).href, h: { 'Content-Type': 'application/x-www-form-urlencoded' }, b: p.toString(), key: ib.name }; } }
-    if (!T || !T.key) return null;
-    T.sb = sb && sb.id || ''; T.at = Date.now(); T.page = location.pathname; return T;
+  function eqv(a, b) { return erpN(a) === erpN(b); }
+  function jsonFind(o, test, path, out) { path = path || []; out = out || []; if (o && typeof o === 'object') Object.keys(o).forEach(function (k) { jsonFind(o[k], test, path.concat(k), out); }); else if (test(o, path)) out.push(path); return out; }
+  function jsonAt(o, p) { for (var i = 0; i < p.length; i++) { if (o == null) return undefined; o = o[p[i]]; } return o; }
+  function jsonSet(o, p, v) { for (var i = 0; i < p.length - 1; i++) o = o[p[i]]; o[p[p.length - 1]] = v; }
+  function jparse(t) { try { var o = JSON.parse(t); if (o && typeof o.d === 'string') { try { return { o: JSON.parse(o.d), d: 1 }; } catch (e) {} } return { o: o, d: 0 }; } catch (e) { return null; } }
+  // where in the request is the name (or code)?
+  function findSlot(r, name, code) {
+    var cands = [['name', name], ['code', code]].filter(function (c) { return c[1]; });
+    for (var i = 0; i < cands.length; i++) { var by = cands[i][0], val = cands[i][1];
+      try { var U = new URL(r.u, location.href), key = null; U.searchParams.forEach(function (v, k) { if (!key && eqv(v, val)) key = k; }); if (key) return { w: 'q', key: key, by: by }; } catch (e) {}
+      if (r.b) { var jb = jparse(r.b); if (jb && jb.o && typeof jb.o === 'object') { var ps = jsonFind(jb.o, function (v) { return typeof v === 'string' && eqv(v, val); }); if (ps.length) return { w: 'json', path: ps[0], by: by }; }
+        try { var P = new URLSearchParams(r.b), fk = null; P.forEach(function (v, k) { if (!fk && eqv(v, val)) fk = k; }); if (fk) return { w: 'form', key: fk, by: by }; } catch (e) {}
+        if (r.b.indexOf(val) >= 0) return { w: 'raw', val: val, by: by }; if (r.b.indexOf(encodeURIComponent(val)) >= 0) return { w: 'rawe', val: encodeURIComponent(val), by: by }; } }
+    return null;
   }
-  function fastBody(T, name) { var p = new URLSearchParams(T.b); p.set(T.key, name); return p.toString(); }
+  // where in the answer is the stock?
+  function findEx(resp, s, sbId) {
+    if (!resp) return null;
+    var d = new DOMParser().parseFromString(resp, 'text/html'), ids = [sbId, 'txtStock', 'txtstock', 'txtAvlStock', 'txtAvailableStock', 'ContentPlaceHolder1_txtStock', 'txtCurrentStock'].filter(Boolean);
+    for (var i = 0; i < ids.length; i++) { var e = d.getElementById(ids[i]); if (e) { var v = numOf(e.getAttribute('value') != null ? e.getAttribute('value') : e.textContent); if (v != null && Math.abs(v - s) < 0.0005) return { t: 'dom', id: ids[i] }; } }
+    var j = jparse(resp); if (j && j.o && typeof j.o === 'object') { var ps = jsonFind(j.o, function (v) { var n = numOf(v); return n != null && Math.abs(n - s) < 0.0005; });
+      if (ps.length) { ps.sort(function (a, b) { var ra = /stock|qty|bal|avl|avail|quantity/i.test(a.join('.')) ? 0 : 1, rb = /stock|qty|bal|avl|avail|quantity/i.test(b.join('.')) ? 0 : 1; return ra - rb; }); return { t: 'json', path: ps[0], d: j.d }; } }
+    var m = null, re = /-?\d[\d,]*(?:\.\d+)?/g, x; while ((x = re.exec(resp))) { var n2 = numOf(x[0]); if (n2 != null && Math.abs(n2 - s) < 0.0005) { m = x; break; } }
+    if (m) { var pre = resp.slice(Math.max(0, m.index - 40), m.index), tail = pre.split(/[>\n|]/).pop(); if (tail.replace(/[^A-Za-z]/g, '').length >= 4) pre = tail; else pre = pre.slice(-24); if (pre.replace(/[\s\d.,]/g, '').length >= 4) return { t: 're', pre: pre }; }
+    return null;
+  }
+  function erpDiag(name, got, why) {
+    var cut = function (s, n) { s = String(s == null ? '' : s); return s.length > n ? s.slice(0, n) + '…(' + s.length + ')' : s; };
+    var L = ['JV direct-mode details · ' + new Date().toISOString(), 'Page: ' + location.pathname, 'Article: ' + name + ' · screen stock ' + (got ? got.s + ' · code ' + (got.c || '-') : 'none'), 'Stock box id: ' + ((stockBox() || {}).id || '-') + ' · jQuery ' + !!window.jQuery + ' · ASP.NET AJAX ' + !!(window.Sys && Sys.WebForms) + ' · postback ' + (ERPPB ? ERPPB.t : '-'), 'Result: ' + why, ''];
+    (ERPREC || []).slice(-12).forEach(function (r, i) { var b = r.b || ''; try { var P = new URLSearchParams(b), q = []; P.forEach(function (v, k) { q.push(k + '=' + cut(v, /VIEWSTATE|EVENTVALIDATION/i.test(k) ? 0 : 60)); }); if (q.length > 1) b = q.join('&'); } catch (e) {}
+      L.push('#' + (i + 1) + ' ' + r.k + ' ' + r.m + ' ' + cut(r.u, 160) + ' · status ' + (r.st || '?'), '  headers: ' + Object.keys(r.h || {}).join(', '), '  body: ' + cut(b, 700), '  answer: ' + cut(String(r.resp || '').replace(/\s+/g, ' '), 900), ''); });
+    if (!(ERPREC || []).length) L.push('No request was seen while the name was pasted. The stock may already be inside the page.');
+    return L.join('\n');
+  }
+  function fastLearn(name, got, j) {
+    var sb = stockBox(), sbId = sb && sb.id || '', code = got && got.c || '', best = null, list = (ERPREC || []).slice();
+    list.forEach(function (r) { if (best) return; var sl = findSlot(r, name, code); if (!sl) return; var ex = findEx(r.resp, got.s, sbId); if (!ex) return;
+      best = { k: r.k, m: r.m, u: new URL(r.u || location.href, location.href).href, h: r.h || {}, b: r.b, slot: sl, ex: ex, sb: sbId, at: Date.now() }; });
+    if (!best) { var pb = null; try { pb = JSON.parse(localStorage.getItem('jvErpPB') || 'null'); } catch (e) {} if (pb && Date.now() - pb.at < 120000 && pb.b) { var sl2 = findSlot({ u: pb.u, b: pb.b }, name, code); if (sl2) best = { k: 'form', m: 'POST', u: pb.u, h: { 'Content-Type': 'application/x-www-form-urlencoded' }, b: pb.b, slot: sl2, ex: { t: 'dom', id: sbId || 'txtStock' }, sb: sbId, at: Date.now() }; } }
+    if (!best) { var ib = $('txtItem'), f = ib && ib.form; if (f && ERPPB && !list.some(function (r) { return r.m === 'POST'; })) { var fd = new FormData(f), p = new URLSearchParams(); fd.forEach(function (v, k) { if (typeof v === 'string') p.append(k, v); }); p.set('__EVENTTARGET', ERPPB.t); p.set('__EVENTARGUMENT', ERPPB.a); p.set(ib.name, name);
+      best = { k: 'form', m: 'POST', u: new URL(f.getAttribute('action') || location.href, location.href).href, h: { 'Content-Type': 'application/x-www-form-urlencoded' }, b: p.toString(), slot: { w: 'form', key: ib.name, by: 'name' }, ex: { t: 'dom', id: sbId || 'txtStock' }, sb: sbId, at: Date.now() }; } }
+    var why = best ? 'Learned: ' + best.k + ' ' + best.m + ' · ' + best.slot.by + ' in ' + best.slot.w + ' · stock in ' + best.ex.t : (list.length ? 'A request was seen but the item name and stock were not both in it' : 'No request was seen while pasting the name');
+    if (j) { j.fdiag = erpDiag(name, got, why); }
+    return best;
+  }
+  function fastReq(T, name, code) {
+    var val = T.slot.by === 'code' ? code : name; if (!val) return null;
+    var u = T.u, b = T.b, sl = T.slot;
+    if (sl.w === 'q') { var U = new URL(u); U.searchParams.set(sl.key, val); u = U.href; }
+    else if (sl.w === 'form') { var P = new URLSearchParams(b); P.set(sl.key, val); b = P.toString(); }
+    else if (sl.w === 'json') { var jb = JSON.parse(b); jsonSet(jb, sl.path, val); b = JSON.stringify(jb); }
+    else if (sl.w === 'raw') b = b.split(sl.val).join(val.replace(/[\\"]/g, '\\$&'));
+    else if (sl.w === 'rawe') b = b.split(sl.val).join(encodeURIComponent(val));
+    var h = {}; Object.keys(T.h || {}).forEach(function (k) { if (!/^(content-length|cookie|host|origin|referer)$/i.test(k)) h[k] = T.h[k]; });
+    return { u: u, o: { method: T.m || 'POST', headers: h, body: (T.m || 'POST') === 'GET' ? undefined : b, credentials: 'include', cache: 'no-store' } };
+  }
   function fastParse(T, tx, name) {
-    var d = new DOMParser().parseFromString(tx, 'text/html'), g = function (id) { return id ? d.getElementById(id) : null; };
-    var nm = g('txtItem'), sb = g(T.sb) || g('txtStock') || g('txtstock') || g('txtAvlStock') || g('txtAvailableStock') || g('ContentPlaceHolder1_txtStock') || g('txtCurrentStock');
-    var val = function (e) { if (!e) return ''; var v = e.getAttribute('value'); return v != null ? v : (e.textContent || ''); };
-    var nv = val(nm).trim(), sv = numOf(val(sb)), want = erpN(name);
-    if (!nm && !sb) return { bad: 1 };
-    if (!nv || sv == null || erpN(nv).indexOf(want) < 0) return { nf: 1 };
-    return { s: sv, n: nv, c: (val(g('txtFinalCode')) || '').trim().toUpperCase(), u: (val(g('txtUOM')) || val(g('txtUnit')) || '').trim() };
+    var ex = T.ex, val = null, nmOk = true;
+    if (ex.t === 'dom') { var d = new DOMParser().parseFromString(tx, 'text/html'), e = d.getElementById(ex.id); if (!e && !/txtItem|txtStock/i.test(tx)) return { bad: 1 }; if (e) val = numOf(e.getAttribute('value') != null ? e.getAttribute('value') : e.textContent);
+      var nm = d.getElementById('txtItem'); if (nm && T.slot.by === 'name') { var nv = (nm.getAttribute('value') || '').trim(); nmOk = !!nv && erpN(nv).indexOf(erpN(name)) >= 0; }
+      if (val == null || !nmOk) return { nf: 1 }; return { s: val, n: nm ? (nm.getAttribute('value') || name).trim() : name, c: ((d.getElementById('txtFinalCode') || {}).getAttribute ? d.getElementById('txtFinalCode').getAttribute('value') || '' : '').trim().toUpperCase() }; }
+    if (ex.t === 'json') { var j = jparse(tx); if (!j) return { bad: 1 }; var v = jsonAt(j.o, ex.path); val = numOf(v); return val == null ? { nf: 1 } : { s: val, n: name }; }
+    if (ex.t === 're') { var i = tx.indexOf(ex.pre); if (i < 0) return { nf: 1 }; var m = /-?\d[\d,]*(?:\.\d+)?/.exec(tx.slice(i + ex.pre.length, i + ex.pre.length + 40)); val = m ? numOf(m[0]) : null; return val == null ? { nf: 1 } : { s: val, n: name }; }
+    return { bad: 1 };
   }
-  async function fastAsk(T, name, ms) {
+  async function fastAsk(T, name, ms, code) {
+    var q = fastReq(T, name, code); if (!q) return { nf: 1, nocode: 1 };
     var ctl = window.AbortController ? new AbortController() : null, tm = setTimeout(function () { try { ctl && ctl.abort(); } catch (e) {} }, ms || 15000);
-    try { var r = await fetch(T.u, { method: 'POST', headers: T.h, body: fastBody(T, name), credentials: 'include', signal: ctl ? ctl.signal : undefined, cache: 'no-store' });
-      var tx = await r.text(); if (!r.ok) throw new Error('HTTP ' + r.status);
+    try { q.o.signal = ctl ? ctl.signal : undefined; var r = await fetch(q.u, q.o); var tx = await r.text(); if (!r.ok) throw new Error('HTTP ' + r.status);
       if (/pageRedirect\|\|[^|]*(login|default)\.aspx/i.test(tx) || (/<form[^>]*login/i.test(tx) && !/txtItem/.test(tx))) throw new Error('logout');
-      var g = fastParse(T, tx, name); if (g.bad) throw new Error('no Issue screen in the answer'); return g;
+      var g = fastParse(T, tx, name); if (g.bad) throw new Error('no stock in the answer'); return g;
     } finally { clearTimeout(tm); }
   }
-  // after 3 articles read the normal way: ask for the same 3 fast and compare
   async function fastTest(j) {
-    var T = fastGet(); if (!T) return { no: 1, why: 'Could not learn the Issue screen request' };
-    var S3 = (j.fastS || []).slice(0, 3); if (S3.length < 3) return null;
-    try { var out = await Promise.all(S3.map(function (n) { return fastAsk(T, n, 20000); }));
-      for (var i = 0; i < S3.length; i++) { var a = j.res[S3[i]] || {}, b = out[i] || {}; if (!!a.nf !== !!b.nf || (!a.nf && Math.abs((a.s || 0) - (b.s || 0)) > 0.0005)) return { no: 1, why: 'Fast answers did not match the screen for ' + S3[i] }; }
+    var T = fastGet(); if (!T) return { no: 1, why: 'Could not learn how the Issue screen gets stock' };
+    var S3 = (j.fastS || []).slice(0, 3); if (S3.length < 3) return null; var NC = j.ncode || {};
+    try { var out = await Promise.all(S3.map(function (n) { return fastAsk(T, n, 20000, (j.res[n] || {}).c || NC[n]); }));
+      for (var i = 0; i < S3.length; i++) { var a = j.res[S3[i]] || {}, b = out[i] || {}; if (!!a.nf !== !!b.nf || (!a.nf && Math.abs((a.s || 0) - (b.s || 0)) > 0.0005)) return { no: 1, why: 'Direct answers did not match the screen for ' + S3[i] }; }
       return { ok: 1, lanes: 8 };
-    } catch (e) { return { no: 1, why: 'CUIMS did not answer the fast way (' + (e && e.message || e) + ')' }; }
+    } catch (e) { return { no: 1, why: 'CUIMS did not answer directly (' + (e && e.message || e) + ')' }; }
   }
   async function erpFastRun(j) {
-    var T = fastGet(), res = j.res = j.res || {}, all = j.codes || [];
+    var T = fastGet(), res = j.res = j.res || {}, all = j.codes || [], NC = j.ncode || {};
     if (!T) { j.fast = { no: 1, why: 'Lost the learned request' }; save(j); return; }
     var q = all.filter(function (n) { return !res[n]; }).map(function (n) { return { n: n, t: 0 }; }), lanes = Math.max(2, Math.min(24, j.fast.lanes || 8)), act = 0, done = 0, win = [], stop = '', lastEv = 0, t0 = Date.now(), lat = [];
-    log(j, 'Fast check · ' + q.length + ' articles · ' + lanes + ' lanes'); save(j);
-    var note = function (ph, nt) { j.fast.lanes = lanes; j.fast.phase = ph || 'fast'; j.fast.note = nt || ''; j.fast.rate = done / Math.max(1, (Date.now() - t0) / 1000); };
+    log(j, 'Direct check · ' + q.length + ' articles · ' + lanes + ' lanes'); save(j);
+    var note = function (nt) { j.fast.lanes = lanes; j.fast.phase = 'fast'; j.fast.mode = 'direct'; j.fast.note = nt || ''; j.fast.rate = done / Math.max(1, (Date.now() - t0) / 1000); };
     await new Promise(function (fin) {
       function pump() {
         if (stop) { if (!act) fin(); return; }
         if (!q.length && !act) return fin();
         while (act < lanes && q.length) { var it = q.shift(); act++; (function (it) { var s0 = Date.now();
-          fastAsk(T, it.n).then(function (g) { res[it.n] = g; done++; win.push(0); lat.push(Date.now() - s0); }).catch(function (e) { win.push(1); var m = String(e && e.message || e); if (m === 'logout') stop = 'CUIMS logged out'; else if (++it.t < 3) q.push(it); })
+          fastAsk(T, it.n, 15000, NC[it.n]).then(function (g) { if (g.nocode) { act; } else { res[it.n] = g; done++; } win.push(0); lat.push(Date.now() - s0); }).catch(function (e) { win.push(1); var m = String(e && e.message || e); if (m === 'logout') stop = 'CUIMS logged out'; else if (++it.t < 3) q.push(it); })
             .then(function () { act--; if (win.length > 60) win = win.slice(-60); if (lat.length > 60) lat = lat.slice(-60);
               var er = win.reduce(function (a, b) { return a + b; }, 0);
-              if (win.length >= 20 && er / win.length > 0.3) { stop = 'Too many errors from CUIMS'; }
+              if (win.length >= 20 && er / win.length > 0.3) stop = 'Too many errors from CUIMS';
               else if (er >= 3 && lanes > 2) { lanes = Math.max(2, Math.floor(lanes / 2)); win = []; }
               else if (win.length >= 40 && er === 0 && lanes < 24) { var avg = lat.reduce(function (a, b) { return a + b; }, 0) / lat.length; if (avg < 2500) { lanes = Math.min(24, lanes + 4); win = []; } }
-              if (Date.now() - lastEv > 1500) { lastEv = Date.now(); var jj = job(); if (!active(jj) || jj.paused) stop = 'Paused'; j.idx = all.filter(function (n) { return res[n]; }).length; note('fast', er ? 'CUIMS is slow · ' + lanes + ' lanes' : 'CUIMS answering well'); save(j); paint(); ev('erp', { run: j.run, res: res, done: false, fast: j.fast }); }
+              if (Date.now() - lastEv > 1500) { lastEv = Date.now(); var jj = job(); if (!active(jj) || jj.paused) stop = 'Paused'; j.idx = all.filter(function (n) { return res[n]; }).length; note(er ? 'CUIMS is slow · ' + lanes + ' lanes' : 'CUIMS answering well'); save(j); paint(); ev('erp', { run: j.run, res: res, done: false, fast: j.fast }); }
               pump(); }); })(it); }
       }
       pump();
     });
     var left = all.filter(function (n) { return !res[n]; });
-    if (stop || left.length) { j.codes = all.filter(function (n) { return res[n]; }).concat(left); j.idx = all.length - left.length; j.fast = { no: 1, why: stop || 'Some articles need the normal way', lanes: lanes }; log(j, 'Fast check stopped: ' + (stop || 'some left') + ' · ' + left.length + ' articles go one by one', !!stop); }
-    else { j.idx = all.length; note('fast', 'Done'); j.fast.ok = 1; j.fast.done = 1; log(j, 'Fast check done · ' + done + ' articles in ' + Math.round((Date.now() - t0) / 1000) + ' s'); }
+    if (stop || left.length) { j.codes = all.filter(function (n) { return res[n]; }).concat(left); j.idx = all.length - left.length; j.fast = { no: 1, why: stop || 'Some articles need the screen', lanes: lanes }; log(j, 'Direct check stopped: ' + (stop || 'some left') + ' · ' + left.length + ' articles left', !!stop); }
+    else { j.idx = all.length; note('Done'); j.fast.ok = 1; j.fast.done = 1; log(j, 'Direct check done · ' + done + ' articles in ' + Math.round((Date.now() - t0) / 1000) + ' s'); }
+    save(j); paint(); ev('erp', { run: j.run, res: res, done: false, fast: j.fast });
+  }
+  /* ---------- parallel Issue screens (fallback) ----------
+     Hidden copies of the Issue screen inside this page. Each sets Issue · Department · Offline, then pastes, reads and clears
+     its own articles. Starts with 8, adds 4 while speed improves, up to 32. */
+  function fStock(d) { var ids = ['txtStock', 'txtstock', 'txtAvlStock', 'txtAvailableStock', 'ContentPlaceHolder1_txtStock', 'txtCurrentStock']; for (var i = 0; i < ids.length; i++) { var e = d.getElementById(ids[i]); if (e) return e; }
+    var cb = d.getElementById('txtFinalCode'), tr = cb && cb.closest('tr'), tb = tr && tr.closest('table'); if (!tb) return null; var hd = [].slice.call(tb.querySelectorAll('td,th')).filter(function (x) { return /^\s*stock\s*\*?\s*:?\s*$/i.test(x.textContent || ''); })[0]; if (!hd) return null;
+    var c = tr.children[[].indexOf.call(hd.parentElement.children, hd)]; return c ? c.querySelector('input,span') : null; }
+  function fFire(el, t) { try { var w = el.ownerDocument.defaultView; el.dispatchEvent(new w.Event(t, { bubbles: true })); if (w.jQuery) w.jQuery(el).trigger(t); } catch (e) {} }
+  function fClear(d) { var c = [].slice.call(d.querySelectorAll('input[type="submit"],input[type="button"],button,a')).filter(function (x) { return /^\s*clear\s*$/i.test(x.value || x.textContent || '') && !/reset/i.test(x.id || ''); }); return c[0] || null; }
+  function fOk(d) { var b = [].slice.call(d.querySelectorAll('.ui-dialog button,.modal button,button,input[type=button]')).filter(function (x) { return /^\s*ok\s*$/i.test(x.value || x.textContent || '') && x.offsetParent; })[0]; if (b) { try { b.click(); } catch (e) {} } }
+  async function erpFrames(j) {
+    var res = j.res = j.res || {}, all = j.codes || [], q = all.filter(function (n) { return !res[n]; }), t0 = Date.now(), done = 0, stop = '', W = [], lastEv = 0, target = 8, best = { n: 8, r: 0 }, lastAdj = Date.now(), doneAtAdj = 0, loadFails = 0;
+    if (!q.length) return;
+    var host = document.getElementById('jvFrames'); if (!host) { host = document.createElement('div'); host.id = 'jvFrames'; host.style.cssText = 'position:fixed;left:-12000px;top:0;width:420px;height:800px;overflow:hidden;pointer-events:none'; document.body.appendChild(host); }
+    j.fast = Object.assign(j.fast || {}, { mode: 'frames', phase: 'frames', lanes: target }); log(j, 'Parallel Issue screens · ' + q.length + ' articles'); save(j);
+    function newWin(i) { var f = document.createElement('iframe'); f.style.cssText = 'width:400px;height:760px;border:0'; f.src = location.href.split('#')[0]; host.appendChild(f); var w = { i: i, f: f, n: '', v: '', st: 'load', at: Date.now(), cur: null, stop: false }; W.push(w); run1(w); return w; }
+    async function wdoc(w, ms) { var t = Date.now(); while (Date.now() - t < (ms || 20000)) { if (stop || w.stop) return null; try { var d = w.f.contentDocument; if (d && d.readyState === 'complete' && d.getElementById && d.body && d.location.href !== 'about:blank') return d; } catch (e) { return null; } await sleep(250); } return null; }
+    async function run1(w) {
+      while (!stop && !w.stop) {
+        var d = await wdoc(w); if (!d) { if (!stop && !w.stop) { loadFails++; w.st = 'fail'; if (loadFails > 6) stop = stop || 'Hidden Issue screens could not open'; } break; }
+        try {
+          fOk(d); if (/login/i.test(d.location.pathname) && !d.getElementById('txtItem')) { stop = 'CUIMS logged out'; break; }
+          if (d.getElementById('DivInsert') && !d.getElementById('txtFinalCode')) { d.getElementById('DivInsert').click(); await sleep(600); continue; }
+          var dt = d.getElementById('ContentPlaceHolder1_ddldoctype'); if (dt && dt.value !== 'Issue') { w.st = 'setup'; dt.value = 'Issue'; fFire(dt, 'change'); await sleep(900); continue; }
+          var dep = d.getElementById('ContentPlaceHolder1_rblIssue_1'); if (dep && !dep.checked) { w.st = 'setup'; dep.click(); await sleep(900); continue; }
+          var ity = d.getElementById('ddlIssueType') || d.getElementById('ContentPlaceHolder1_ddlIssueType'); if (ity && ity.value !== 'Offline') { w.st = 'setup'; ity.value = 'Offline'; fFire(ity, 'change'); await sleep(900); continue; }
+          var ib = d.getElementById('txtItem'); if (!ib || !d.getElementById('txtFinalCode')) { await sleep(600); if (Date.now() - w.at > 40000) { w.at = Date.now(); w.f.src = location.href.split('#')[0]; } continue; }
+          if (!w.cur) { var it = q.shift(); if (!it) break; w.cur = { n: it, t: 0 }; }
+          var name = w.cur.n, want = erpN(name); w.n = name; w.v = 'reading…'; w.st = 'read';
+          ib.focus(); ib.value = name; fFire(ib, 'input'); fFire(ib, 'change'); ib.blur(); fFire(ib, 'blur'); try { d.body.click(); } catch (e) {}
+          var got = null, ts = Date.now();
+          while (Date.now() - ts < 6000 && !stop) { await sleep(200); var d2 = w.f.contentDocument; if (!d2 || d2 !== d) break; var nm = d2.getElementById('txtItem'), sb = fStock(d2), nv = nm ? nm.value.trim() : '', sv = sb ? numOf(sb.value != null ? sb.value : sb.textContent) : null;
+            if (nv && sv != null && erpN(nv).indexOf(want) >= 0) { var cb = d2.getElementById('txtFinalCode'); got = { s: sv, n: nv, c: cb ? cb.value.trim().toUpperCase() : '', u: ((d2.getElementById('txtUOM') || d2.getElementById('txtUnit') || {}).value || '').trim() }; break; } }
+          if (got || Date.now() - ts >= 6000) { res[name] = got || { nf: 1 }; done++; w.v = got ? String(got.s) : 'not found'; w.cur = null; }
+          else if (++w.cur.t >= 3) { res[name] = { nf: 1 }; done++; w.cur = null; }
+          var d3 = w.f.contentDocument; var cl = d3 && fClear(d3); if (cl) { try { cl.click(); } catch (e) {} await sleep(350); } else { var ib3 = d3 && d3.getElementById('txtItem'); if (ib3) { ib3.value = ''; } }
+        } catch (e) { await sleep(500); }
+      }
+      if (w.cur && !res[w.cur.n]) q.unshift(w.cur.n); w.cur = null; w.st = 'off';
+    }
+    for (var i = 0; i < target; i++) newWin(i + 1);
+    while (true) {
+      await sleep(1000);
+      var jj = job(); if (!active(jj) || jj.paused) stop = stop || 'Paused';
+      var live = W.filter(function (w) { return !w.stop && w.st !== 'off' && w.st !== 'fail'; });
+      if (!q.length && !W.some(function (w) { return w.cur; })) break;
+      if (stop && !W.some(function (w) { return w.st === 'read'; })) break;
+      if (!stop && Date.now() - lastAdj > 45000 && q.length > 200) { var rate = (done - doneAtAdj) / ((Date.now() - lastAdj) / 1000);
+        if (rate > best.r * 1.15) { best = { n: live.length, r: rate }; if (live.length < 32) { for (var k = 0; k < 4; k++) newWin(W.length + 1); } }
+        else if (live.length > best.n) { live.slice(best.n).forEach(function (w) { w.stop = true; }); }
+        lastAdj = Date.now(); doneAtAdj = done; }
+      if (Date.now() - lastEv > 1500) { lastEv = Date.now(); j.idx = all.filter(function (n) { return res[n]; }).length;
+        j.fast = Object.assign(j.fast || {}, { mode: 'frames', phase: 'frames', lanes: live.length, best: best.n, rate: done / Math.max(1, (Date.now() - t0) / 1000), wins: live.slice(0, 32).map(function (w) { return { i: w.i, n: w.n, v: w.v, st: w.st }; }), note: stop || '' });
+        save(j); paint(); ev('erp', { run: j.run, res: res, done: false, fast: j.fast }); }
+    }
+    W.forEach(function (w) { w.stop = true; try { w.f.remove(); } catch (e) {} }); try { host.remove(); } catch (e) {}
+    var left = all.filter(function (n) { return !res[n]; });
+    j.codes = all.filter(function (n) { return res[n]; }).concat(left); j.idx = all.length - left.length;
+    if (left.length) { j.frames = 'no'; j.fast = Object.assign(j.fast || {}, { phase: 'slow', mode: 'slow', why: (j.fast && j.fast.why ? j.fast.why + ' · ' : '') + (stop || 'Some articles left') + ' · the rest one by one', wins: [] }); log(j, 'Parallel screens stopped: ' + (stop || 'some left') + ' · ' + left.length + ' one by one', true); }
+    else { j.frames = 'done'; j.fast.wins = []; log(j, 'Parallel screens done · ' + done + ' articles in ' + Math.round((Date.now() - t0) / 1000) + ' s'); }
     save(j); paint(); ev('erp', { run: j.run, res: res, done: false, fast: j.fast });
   }
   // paste the whole item name, click outside, read Stock, tap CLEAR. Never ADD.
@@ -846,7 +957,7 @@
       if (!got && Date.now() - es.at < 9000) return 'wait';
       j = job(); j.res = j.res || {};
       if (got) { j.res[name] = got; log(j, name + ': stock ' + got.s + (got.c ? ' (' + got.c + ')' : '')); } else { j.res[name] = { nf: 1 }; log(j, name + ': no stock shown on the Issue screen', true); }
-      if (!j.fast) { if (!j.fastL && got) { var T = fastLearn(name); if (T && fastPut(T)) { j.fastL = 1; log(j, 'Learned the Issue screen request (' + T.k + ')'); } } if (got && j.fastL) j.fastS = (j.fastS || []).concat(name); }
+      if (!j.fast) { if (!j.fastL && got) { var T = fastLearn(name, got, j); if (T && fastPut(T)) { j.fastL = 1; log(j, 'Learned how the Issue screen gets stock (' + T.k + ' · ' + T.slot.by + ')'); } else log(j, 'Direct mode: ' + String(j.fdiag || '').split('\n')[4], true); } if (got && j.fastL) j.fastS = (j.fastS || []).concat(name); }
       ERPREC = null;
       j.idx = (j.idx || 0) + 1; j.es = { n: name, st: 'clear', at: Date.now() }; save(j);
       if (j.idx % 20 === 0) ev('erp', { run: j.run, res: j.res, done: false });
@@ -873,9 +984,10 @@
     if (!j.ready) { j.ready = true; j.tries = {}; save(j); log(j, 'Issue screen ready · reading stock'); }
     if (j.byName) { if (j.es && j.es.st === 'clear') { j.es = null; save(j); var ibc = $('txtItem'); if (ibc && ibc.value) { var clb = addRowClear(); if (clb) { clb.click(); await idle(400); return; } ibc.value = ''; } }
       if (!j.fast && !j.fastPh) { j.fastPh = 1; save(j); ev('erp', { run: j.run, res: j.res, done: false, fast: { phase: 'learn' } }); }
-      if (!j.fast && (j.fastS || []).length >= 3) { ev('erp', { run: j.run, res: j.res, done: false, fast: { phase: 'test' } }); var ft = await fastTest(j); j = job(); if (ft) { j.fast = ft; save(j); log(j, ft.ok ? 'Fast check works on this screen' : 'Fast check not possible: ' + ft.why, !ft.ok); ev('erp', { run: j.run, res: j.res, done: false, fast: ft.ok ? { phase: 'fast', ok: 1, lanes: ft.lanes } : { phase: 'slow', why: ft.why } }); } }
-      if (!j.fast && !j.fastL && (j.idx || 0) >= 2) { j.fast = { no: 1, why: 'The Issue screen request could not be learned' }; save(j); ev('erp', { run: j.run, res: j.res, done: false, fast: { phase: 'slow', why: j.fast.why } }); }
+      if (!j.fast && (j.fastS || []).length >= 3) { ev('erp', { run: j.run, res: j.res, done: false, fast: { phase: 'test' } }); var ft = await fastTest(j); j = job(); if (ft) { j.fast = ft; if (ft.no) j.fdiag = (j.fdiag || '') + '\nTest: ' + ft.why; save(j); log(j, ft.ok ? 'Direct mode works on this screen' : 'Direct mode not possible: ' + ft.why, !ft.ok); ev('erp', { run: j.run, res: j.res, done: false, fast: ft.ok ? { phase: 'fast', ok: 1, lanes: ft.lanes, mode: 'direct' } : { phase: 'slow', why: ft.why, diag: j.fdiag } }); } }
+      if (!j.fast && !j.fastL && (j.idx || 0) >= 2) { j.fast = { no: 1, why: 'CUIMS did not show how it gets the stock' }; save(j); ev('erp', { run: j.run, res: j.res, done: false, fast: { phase: 'slow', why: j.fast.why, diag: j.fdiag } }); }
       if (j.fast && j.fast.ok && !j.fast.done) { await erpFastRun(j); return; }
+      if (j.fast && j.fast.no && !j.frames && window.top === window && (j.codes || []).length - (j.idx || 0) > 12) { await erpFrames(j); return; }
       return await erpByName(j, code); }
     var cb = $('txtFinalCode');
     var nm = $('txtItem'), sb = stockBox();
