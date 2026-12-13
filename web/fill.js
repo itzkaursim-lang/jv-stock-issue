@@ -1,4 +1,4 @@
-/* JV Stock Issue – CUIMS fill engine. Injected by the app on every CUIMS page load. */
+/* JV StoreOps – CUIMS fill engine. Injected by the app on every CUIMS page load. */
 (function () {
  var __go = function () {
   if (window.JVFill && window.JVFill.loaded) return;
@@ -115,7 +115,7 @@
     var k = j ? cnt(j) : null;
     var collapse = '<button type="button" data-jv="hide" aria-label="Hide panel" style="width:40px;height:40px;border-radius:50%;border:0;background:#fff;display:flex;align-items:center;justify-content:center;cursor:pointer;box-shadow:0 4px 12px rgba(20,20,20,.08);flex-shrink:0">' + ic('down', 20, C.ink) + '</button>';
     var h = '<div style="padding:18px 18px 16px;background:' + (j && j.kind === 'return' ? 'radial-gradient(120% 140% at 0% 0%,#BFD7FF 0%,#E3EEFF 45%,#fff 100%)' : 'radial-gradient(120% 140% at 0% 0%,#D9CEFF 0%,#EDE8FF 45%,#fff 100%)') + '">' +
-      '<div style="display:flex;align-items:center;gap:12px"><img src="' + LOGO + '" alt="JV Stock Issue" style="width:46px;height:46px;border-radius:15px;box-shadow:0 8px 18px rgba(60,40,140,.28);flex-shrink:0">' +
+      '<div style="display:flex;align-items:center;gap:12px"><img src="' + LOGO + '" alt="JV StoreOps" style="width:46px;height:46px;border-radius:15px;box-shadow:0 8px 18px rgba(60,40,140,.28);flex-shrink:0">' +
       '<div style="flex:1;min-width:0"><div style="font:800 11.5px ' + F + ';letter-spacing:.09em;color:' + C.over + ';text-transform:uppercase;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(over) + '</div><div style="font:800 19px ' + F + ';letter-spacing:-.01em;color:' + C.ink + ';white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(title) + '</div></div>' + collapse + '</div>';
     if (j && j.kind === 'verify') { var vn = (j.targets || []).length, vd = Math.min(j.idx || 0, vn), nf = Object.values(j.res || {}).filter(function (r) { return !r.found; }).length; h += '<div style="display:flex;gap:8px;margin-top:14px;align-items:center">' + idTile('Checked', vd + ' of ' + vn, C.lavInk) + idTile('Not found', String(nf), nf ? C.noInk : C.ink) + ring(vd, vn, ringCol) + '</div>'; return h + '</div>'; }
     if (j) h += '<div style="display:flex;gap:8px;margin-top:14px;align-items:center">' + (j.kind === 'return' ? idTile('Return from', j.store, C.lavInk) + idTile('Return No', j.slip, C.ink) : idTile('Request', reqOf(j), C.lavInk) + idTile('Slip', j.slip, C.ink)) + ring(k.done, k.total, ringCol || C.ink) + '</div>';
@@ -143,7 +143,7 @@
   }
   function chip(id, label, on) { return '<button type="button" data-jv="' + id + '" style="display:inline-flex;align-items:center;gap:7px;height:38px;border-radius:99px;padding:0 14px 0 11px;border:0;cursor:pointer;font:700 13px ' + F + ';background:' + (on ? C.ink : '#F2F1F6') + ';color:' + (on ? '#fff' : '#4A4758') + '"><i style="width:8px;height:8px;border-radius:50%;background:' + (on ? '#7CF0B5' : '#C9C5D6') + '"></i>' + label + '</button>'; }
   function chips(j) { var fc = j && j.kind !== 'verify' && j.kind !== 'names' ? chip('tFun', 'Spy mode', !!j.fun) : ''; if (j && j.kind === 'verify') return '<div style="display:flex;gap:8px;flex-wrap:wrap">' + chip('tPortal', 'Big panel', portal) + chip('tFull', 'Full screen', immersive) + '</div>'; return '<div style="display:flex;gap:8px;flex-wrap:wrap">' + (j.adv ? '<span style="display:inline-flex;align-items:center;height:38px;border-radius:99px;padding:0 14px;font:700 13px ' + F + ';background:' + (j.kind === 'return' ? '#E3EEFF;color:#173A7A' : '#FFE7C2;color:#7A4B00') + '">' + (j.kind === 'return' ? 'Return' : 'Advance issue') + ' · manual SUBMIT only</span>' : chip('tQueue', 'Queue', !!j.queue) + chip('tAuto', 'Auto submit', !!j.autoSubmit)) + chip('tPortal', 'Big panel', portal) + chip('tFull', 'Full screen', immersive) + fc + '</div>'; }
-  function credit() { var who = ME.builder || ME.name || 'JV'; return '<div style="display:flex;align-items:center;justify-content:space-between;font:600 11.5px ' + F + ';color:#9A97A8">' + '<span>JV Stock Issue · Built by ' + esc(who) + '</span>' + (ME.photo ? '<img src="' + ME.photo + '" alt="" style="width:28px;height:28px;border-radius:50%;object-fit:cover;border:2px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.2)">' : '') + '</div>'; }
+  function credit() { var who = ME.builder || ME.name || 'JV'; return '<div style="display:flex;align-items:center;justify-content:space-between;font:600 11.5px ' + F + ';color:#9A97A8">' + '<span>JV StoreOps · Built by ' + esc(who) + '</span>' + (ME.photo ? '<img src="' + ME.photo + '" alt="" style="width:28px;height:28px;border-radius:50%;object-fit:cover;border:2px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.2)">' : '') + '</div>'; }
   function row2(a, b) { return '<div style="display:flex;gap:10px;align-items:center">' + a + (b || '') + '</div>'; }
   function wrap(inner) { return '<div style="padding:16px 18px 18px;display:flex;flex-direction:column;gap:14px">' + inner + '</div>'; }
   var autoTimer = null;
@@ -366,7 +366,7 @@
       return '<div style="display:flex;align-items:center;gap:12px;padding:9px 0;' + (i < ASTEPS.length - 1 ? 'border-bottom:1px solid ' + C.line : '') + '">' + dot + '<b style="flex:1;font:' + (state === 'now' ? 800 : 600) + ' 15px ' + F + ';color:' + (state === 'next' ? C.faint : C.ink) + '">' + st[1] + '</b><span style="font:600 13px ' + F + ';color:' + C.mute + '">' + esc(val) + '</span></div>';
     }).join('');
     var msg = AS.err ? statusCard('no', 'Stopped', AS.err) : statusCard('run', AS.note || 'Working…', (AUTO.erp ? 'ERP Variance · ' : 'Live stock update · ') + AUTO.store + ' · ' + AUTO.fy + (AUTO.nlz ? ' · Closing > 0 ✓' : '')) + (AUTO.erp ? '<div style="padding:10px 14px;border-radius:16px;background:#FFF4DE;color:#7A4B00;font:600 13.5px ' + F + '">' + (AUTO.erp === 'hs' ? 'Then: the Issue screen check' : 'Next: <b>Hospitality Store</b> (same steps), then the Issue screen') + '</div>' : '');
-    return hero(AUTO.erp ? 'ERP Variance · step ' + (AUTO.erp === 'hs' ? 2 : 1) + ' of 3' : 'Live stock · auto update', 'Manager CUIMS', null) + wrap(msg + '<div style="background:' + C.soft + ';border-radius:20px;padding:4px 14px">' + rows + '</div>' +
+    return hero(AUTO.erp ? 'ERP Variance · step 1 of 2 · stock report' : 'Live stock · auto update', 'Manager CUIMS', null) + wrap(msg + '<div style="background:' + C.soft + ';border-radius:20px;padding:4px 14px">' + rows + '</div>' +
       ((AS.step === 'loaded' || AS.step === 'export' || AS.err) && AS.step !== 'download' ? '<div style="margin-top:2px">' + btn('asForce', 'Report is loaded · Download Excel now', 'main') + '</div>' : '') +
       row2(AS.err ? btn('asRetry', 'Try again', '') : '', btn('asStop', AS.err ? 'Close' : 'Stop', AS.err ? '' : 'link')) + '<style>@keyframes jvp{50%{transform:scale(.5);opacity:.5}}</style>' + credit());
   }
@@ -553,7 +553,7 @@
     if (mini) {
       var k0 = j && j.items ? cnt(j) : { done: 0, total: 0 };
       if (j && j.kind === 'verify' && active(j)) k0 = { done: Math.min(j.idx || 0, (j.targets || []).length), total: (j.targets || []).length };
-      var t1 = WHO === 'mgr' ? 'Manager CUIMS' : !active(j) ? 'JV Stock Issue' : j.kind === 'verify' ? 'Verify · ' + k0.done + '/' + k0.total : j.kind === 'erp' ? 'ERP Variance · ' + ((j.before || 0) + k0.done) + '/' + (j.total || k0.total) : reqOf(j) + ' · ' + k0.done + '/' + k0.total;
+      var t1 = WHO === 'mgr' ? 'Manager CUIMS' : !active(j) ? 'JV StoreOps' : j.kind === 'verify' ? 'Verify · ' + k0.done + '/' + k0.total : j.kind === 'erp' ? 'ERP Variance · ' + ((j.before || 0) + k0.done) + '/' + (j.total || k0.total) : reqOf(j) + ' · ' + k0.done + '/' + k0.total;
       var kSpy = WHO !== 'mgr' && (spyHold() || (j && j.fun && active(j))); if (kSpy) { t1 = '🐾 Kitty Care'; }
       var t2 = WHO === 'mgr' ? 'Live stock' : kSpy ? (j && active(j) ? (j.paused ? 'Kitty is napping' : 'Kitty is eating') : 'Kitty is free') : !active(j) ? (isLogin ? 'Log in' : 'Ready') : j.kind === 'verify' || j.kind === 'erp' ? (j.paused ? 'Paused' : 'Read only') + ' · ' + (j.kind === 'erp' ? 'reading Stock, never ADD' : j.title) : (j.paused ? 'Paused' : j.phase === 'await' ? 'Ready to submit' : j.phase === 'capture' ? 'Finding Serial' : 'Filling') + ' · ' + j.store;
       bar.innerHTML = '<button type="button" data-jv="expand" aria-label="Show panel" style="display:flex;align-items:center;gap:10px;height:58px;border-radius:99px;background:' + C.ink + ';color:#fff;border:0;padding:0 16px 0 7px;cursor:pointer;box-shadow:0 14px 30px rgba(20,20,20,.3);text-align:left"><img src="' + LOGO + '" alt="" style="width:44px;height:44px;border-radius:50%"><span><b style="display:block;font:800 15px ' + F + '">' + esc(t1) + '</b><span style="display:block;font:500 12px ' + F + ';color:#B9B6C6;max-width:200px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(t2) + '</span></span>' + ic('up', 18, '#fff') + '</button>';
@@ -565,7 +565,7 @@
     if (WHO === 'mgr') { bar.innerHTML = hero('Manager CUIMS', 'Live stock report', null) + wrap(statusCard('run', 'Separate manager login', 'Download the Item Stock Statement, then upload it in the app.') + row2(btn('app', 'Back to app', 'main')) + credit()); return; }
     if (!active(j)) {
       var body0 = j && j.phase === 'done' ? statusCard('ok', 'Saved ' + j.slip, 'Serial ' + (j.serial || '') + ' · ' + j.store) : statusCard('run', isLogin ? 'Please log in' : 'No entry running', isLogin ? 'The app fills your saved login and opens your page.' : 'Start one from the app.');
-      bar.innerHTML = hero('JV Stock Issue', isLogin ? 'Log in to CUIMS' : 'Ready', null) + wrap(body0 + row2(btn('app', 'Back to app', 'main')) + credit()); return;
+      bar.innerHTML = hero('JV StoreOps', isLogin ? 'Log in to CUIMS' : 'Ready', null) + wrap(body0 + row2(btn('app', 'Back to app', 'main')) + credit()); return;
     }
     var k = cnt(j), cur = curItem(j);
     if (ui.confirmCancel) {

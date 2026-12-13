@@ -527,7 +527,7 @@ public class MainActivity extends AppCompatActivity {
         shield.addView(orb, new android.widget.LinearLayout.LayoutParams(dp(160), dp(160)));
         orb.setVisibility(View.GONE);
         android.widget.TextView t1 = new android.widget.TextView(this);
-        shieldTitle = t1; t1.setText("JV Stock Issue"); t1.setTextSize(20); t1.setTypeface(android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD)); t1.setTextColor(0xFF141414);
+        shieldTitle = t1; t1.setText("JV StoreOps"); t1.setTextSize(20); t1.setTypeface(android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD)); t1.setTextColor(0xFF141414);
         t1.setGravity(android.view.Gravity.CENTER); t1.setPadding(0, dp(14), 0, 0);
         shield.addView(t1);
         t1.setVisibility(View.GONE);
@@ -609,7 +609,7 @@ public class MainActivity extends AppCompatActivity {
         android.widget.ImageView lg = new android.widget.ImageView(this); lg.setImageResource(R.mipmap.ic_launcher); lg.setElevation(dp(10));
         orb.addView(lg, new FrameLayout.LayoutParams(dp(84), dp(84), android.view.Gravity.CENTER));
         col.addView(orb, new android.widget.LinearLayout.LayoutParams(dp(140), dp(140)));
-        android.widget.TextView t1 = new android.widget.TextView(this); t1.setText("JV Stock Issue"); t1.setTextSize(22); t1.setTypeface(android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD)); t1.setTextColor(0xFF141414); t1.setGravity(android.view.Gravity.CENTER); t1.setPadding(0, dp(18), 0, 0);
+        android.widget.TextView t1 = new android.widget.TextView(this); t1.setText("JV StoreOps"); t1.setTextSize(22); t1.setTypeface(android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD)); t1.setTextColor(0xFF141414); t1.setGravity(android.view.Gravity.CENTER); t1.setPadding(0, dp(18), 0, 0);
         col.addView(t1);
         android.widget.TextView t2 = new android.widget.TextView(this); t2.setText("Getting your requests ready"); t2.setTextSize(14.5f); t2.setTextColor(0xFF6E6B7B); t2.setGravity(android.view.Gravity.CENTER); t2.setPadding(0, dp(4), 0, dp(16));
         col.addView(t2);
@@ -642,7 +642,7 @@ public class MainActivity extends AppCompatActivity {
         showLoadBar();
         if (fun && msg != null) msg = FUN_MSG[(int) ((System.currentTimeMillis() / 2000) % FUN_MSG.length)];
         if (shieldLogo != null) { shieldLogo.setImageResource(fun ? R.drawable.jv_cat_round : R.mipmap.ic_launcher); android.view.ViewGroup.LayoutParams lp = shieldLogo.getLayoutParams(); int sz = dp(fun ? 112 : 68); if (lp != null && lp.width != sz) { lp.width = sz; lp.height = sz; shieldLogo.setLayoutParams(lp); } }
-        if (shieldTitle != null) shieldTitle.setText(fun ? "Kitty Care" : "JV Stock Issue");
+        if (shieldTitle != null) shieldTitle.setText(fun ? "Kitty Care" : "JV StoreOps");
         if (shieldBg != null) shieldBg.setColors(fun ? new int[]{0xFFE8E0FF, 0xFFF6F2FF, 0xFFFFE6F4} : new int[]{0xFFE4DCFF, 0xFFF3EEFF, 0xFFFFF4E3});
         if (shieldMsg != null && msg != null) shieldMsg.setText(msg);
         if (shield.getVisibility() != View.VISIBLE) {
@@ -701,7 +701,7 @@ public class MainActivity extends AppCompatActivity {
             @Override public void onAuthenticationError(int code, @NonNull CharSequence s) { fail.run(); }
         });
         p.authenticate(new BiometricPrompt.PromptInfo.Builder()
-                .setTitle("JV Stock Issue")
+                .setTitle("JV StoreOps")
                 .setSubtitle("Confirm it's you")
                 .setAllowedAuthenticators(auth)
                 .build());
@@ -957,7 +957,7 @@ public class MainActivity extends AppCompatActivity {
         @JavascriptInterface public void installUpdate(String u) {
             runOnUiThread(() -> {
                 if (Build.VERSION.SDK_INT >= 26 && !getPackageManager().canRequestPackageInstalls()) {
-                    MainActivity.this.toast("Allow 'Install unknown apps' for JV Stock Issue, then tap Update again.");
+                    MainActivity.this.toast("Allow 'Install unknown apps' for JV StoreOps, then tap Update again.");
                     startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName())));
                     return;
                 }
@@ -967,7 +967,7 @@ public class MainActivity extends AppCompatActivity {
                 if (f.exists()) f.delete();
                 DownloadManager dm = (DownloadManager) getSystemService(DOWNLOAD_SERVICE);
                 DownloadManager.Request r = new DownloadManager.Request(Uri.parse(u));
-                r.setTitle("JV Stock Issue update");
+                r.setTitle("JV StoreOps update");
                 r.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE);
                 r.setDestinationUri(Uri.fromFile(f));
                 if (!dlRegistered) {

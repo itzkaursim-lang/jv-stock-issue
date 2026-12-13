@@ -1,4 +1,4 @@
-# JV Stock Issue 3.0
+# JV StoreOps (formerly JV Stock Issue)
 
 Android app that plans stock issues, fills the CUIMS Issue/Return form automatically, logs every slip, and keeps issue/return registers with PDFs.
 

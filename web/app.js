@@ -1,4 +1,4 @@
-/* JV Stock Issue – app logic */
+/* JV StoreOps – app logic */
 'use strict';
 const N = window.JVS || null;
 const WEB_VERSION = '3.0';
@@ -436,13 +436,16 @@ function parseStock(wb) {
 let ui = { picker: null, doneOpen: {}, lastReq: null, locked: true, setPage: null, openStore: {}, sort: { home: 'priority', pend: 'custom', reg: 'time' }, tab: 'home', view: null, req: null, store: null, sheet: null, reg: { type: 'issue', date: today(), items: false }, search: { q: '', type: 'all', from: '', to: '', store: '', open: null }, upload: null, form: null };
 
 const ICON = {
+  iss: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1M9 10h6M9 14h6M9 18h3"/></svg>',
+  ret: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>',
+  stock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8l-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8M12 13v8"/></svg>',
   home: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/></svg>',
   pend: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
   reg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h4"/></svg>',
   find: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></svg>',
   set: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>'
 };
-const TABS = [['home', 'Home'], ['pend', 'Pending'], ['find', 'Search'], ['reg', 'Registers'], ['set', 'Settings']];
+const TABS = [['home', 'Home'], ['iss', 'Issues'], ['ret', 'Returns'], ['stock', 'Stock'], ['reg', 'Reports']];
 
 function slipRow(e, req) {
   const man = e.kind === 'manual', cu = e.kind === 'cuims';
@@ -481,10 +484,10 @@ function appBar() {
   const lk = '<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="5" y="11" width="14" height="10" rx="2.5"/><path d="' + (ui.locked ? 'M8 11V7a4 4 0 0 1 8 0v4' : 'M8 11V7a4 4 0 0 1 7.5-1.8') + '"/></svg>';
   const d = new Date();
   return '<div class="appbar">' +
-    '<button class="avbtn" data-a="goProfile" aria-label="Profile">' + avatar(false) + '</button>' +
-    '<div class="t"><b>' + (S.me.name ? 'Hello, ' + esc(S.me.name.split(' ')[0]) : 'JV Stock Issue') + '</b><span>Today ' + d.getDate() + ' ' + d.toLocaleString('en-GB', { month: 'short' }) + '.</span><button id="syncline" class="sync" data-a="syncTap"><span class="sd"></span><span></span></button></div>' +
+    '<button class="avbtn" data-a="goSet" aria-label="Settings">' + avatar(false) + '</button>' +
+    '<div class="t"><b>' + APP_NAME + '</b><span>' + (S.me.name ? 'Hi ' + esc(S.me.name.split(' ')[0]) + ' · ' : '') + 'Today ' + d.getDate() + ' ' + d.toLocaleString('en-GB', { month: 'short' }) + '.</span><button id="syncline" class="sync" data-a="syncTap"><span class="sd"></span><span></span></button></div>' +
     '<button class="cbtn' + (ui.locked ? '' : ' open') + '" data-a="lockTap" aria-label="' + (ui.locked ? 'Unlock editing' : 'Lock editing') + '">' + lk + '</button>' +
-    '<button class="cbtn" data-a="drawer" aria-label="Open menu"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h10"/></svg></button></div>';
+    '<button class="cbtn bellb" data-a="alerts" aria-label="Alerts">' + SV(NI.bell, 21, 2.2) + (alertNew() ? '<i class="bdot">' + alertNew() + '</i>' : '') + '</button></div>';
 }
 function stockAge() { return S.stockAt ? 'Stock from ' + fmtDT(S.stockAt) : 'No stock uploaded yet'; }
 function stockCard() {
@@ -528,7 +531,7 @@ function vHome() {
     '<div class="hsub">' + (dayReqs.length ? todays.length + ' of ' + dayReqs.length + ' requests still open' : 'No requests on ' + dl) + '</div></div>' +
     '<div class="hstat"><div><b>' + todays.length + '</b><span>open requests</span></div><div><b>' + readyNow + '</b><span>ready to issue</span></div><div><b>' + dayWait.length + '</b><span>articles left</span></div><div><b>' + issuedToday + '</b><span>slips done</span></div></div>' +
     (rg ? '<div class="hrange"><div><span>Slips</span><b>' + esc(rg.slip[0]) + (rg.n > 1 ? '<i>to</i>' + esc(rg.slip[1]) : '') + '</b></div><div><span>Serials</span><b>' + (rg.ser ? esc(rg.ser[0]) + (rg.ser[1] !== rg.ser[0] ? '<i>to</i>' + esc(rg.ser[1]) : '') : '–') + '</b></div><div><span>Requests</span><b>' + esc(rg.req[0] || '–') + (rg.req[1] && rg.req[1] !== rg.req[0] ? '<i>to</i>' + esc(rg.req[1]) : '') + '</b></div></div>' : '<div class="hrange empty">No slips entered on ' + dl + ' yet.</div>') +
-    '<div class="hcredit">JV Stock Issue · Built by ' + esc(S.me.builder || S.me.name || 'JV') + '</div></section>';
+    '<div class="hcredit">JV StoreOps · Built by ' + esc(S.me.builder || S.me.name || 'JV') + '</div></section>';
   const base = new Date(t + 'T12:00');
   h += '<div class="dstrip">';
   for (let k = -3; k <= 3; k++) { const dd = new Date(base); dd.setDate(base.getDate() + k); const iso = isoOf(dd); const has = R.some(r => r.date === iso && r.lines.some(l => l.status === 'waiting'));
@@ -546,11 +549,11 @@ function vHome() {
   }
   const qi = (a, label, d) => '<button class="qc" data-a="' + a + '" aria-label="' + label + '"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + d + '</svg></button>';
   const oldest = pend.reduce((m, l) => Math.max(m, days(l.date)), 0);
-  h += '<div class="shead"><div><h2>Your work</h2></div></div><div class="plan">' +
+  if (!ui._iss) h += '<div class="shead"><div><h2>Your work</h2></div></div><div class="plan">' +
     '<button class="pt orange" data-a="tab" data-v="pend"><span class="ptag">' + (oldest > 2 ? 'Urgent' : 'All days') + '</span><b>Pending</b><span class="pbig">' + pend.length + '</span><span>articles waiting</span><span>' + pendCan + ' can be issued now</span>' + (oldest ? '<span>oldest ' + oldest + (oldest === 1 ? ' day' : ' days') + '</span>' : '') + '<span class="pfoot">Open Pending</span></button>' +
     '<button class="pt blue" data-a="doneOpenDay" data-v="' + t + '"><span class="ptag">' + (isToday ? 'Today' : dl) + '</span><b>Done</b><span class="pbig">' + issuedToday + '</span><span>slips entered</span></button>' +
     '<div class="pt pink">' + qi('upload', 'Upload', '<path d="M12 21V9M7 14l5-5 5 5M4 3h16"/>') + qi('newReq', 'Add request', '<path d="M12 5v14M5 12h14"/>') + qi('batchReq', 'Batch add', '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 3v18"/>') + '</div></div>';
-  h += '<div class="grid2"><button class="btn main" data-a="openSite">Issue CUIMS</button><button class="btn lav" data-a="openMgr">' + (autoStockCfg().on ? 'Update live stock' : 'Live stock') + '</button></div>';
+  if (!ui._iss) h += '<div class="grid2"><button class="btn main" data-a="openSite">Issue CUIMS</button><button class="btn lav" data-a="openMgr">' + (autoStockCfg().on ? 'Update live stock' : 'Live stock') + '</button></div>';
   h += zwHomeCard();
   const ex = expiryRows().filter(r => r.left <= expDays());
   if (ex.length) { const e0 = ex.filter(r => r.left < 0).length; h += '<button class="alertcard" data-a="expOpen"><span class="ai">' + ico('alert', 22) + '</span><span style="flex:1;min-width:0"><b>Expiry Tracker</b><span>' + ex.length + ' batches within ' + expDays() + ' days' + (e0 ? ' · ' + e0 + ' expired' : '') + '</span></span>' + ico('right', 18) + '</button>'; }
@@ -776,7 +779,7 @@ function startJob(store, slip, rcv, lineIds, adv) {
   const nq = S.queue && !adv ? nextQueueJob(lineIds) : null;
   const job = { id: 'J' + Date.now(), fun: !!S.funMode, adv: !!adv, test: !!S.testMode, slip, rcv, store, queue: !!S.queue && !adv, next: nq ? nq.req + ' · ' + nq.store : '', autoSubmit: !!S.autoSubmit && !S.testMode && !adv, phase: 'dup', paused: false, log: [], tries: {},
     items: ls.map(l => ({ lineId: l.id, req: l.req, reqDate: l.date, code: l.code, name: itemName(l.code), uom: itemUom(l.code), qty: l.qty, remark: (adv ? adv.remark : lineRemark(l)).slice(0, RM_MAX), skip: false })) };
-  if (!N) { toast('Open this inside the JV Stock Issue app to fill CUIMS.'); return; }
+  if (!N) { toast('Open this inside the JV StoreOps app to fill CUIMS.'); return; }
   N.startJob(jobJson(job));
 }
 function queueList(skipIds) {
@@ -862,11 +865,10 @@ function shUpload() {
 function entryDate(e) { return e.date || (e.at || '').slice(0, 10); }
 function entryTime(e) { return e.time || (e.at ? pad(new Date(e.at).getHours()) + ':' + pad(new Date(e.at).getMinutes()) : ''); }
 function rname(code) { return (S.rnames || {})[code] || ''; }
-function vReg() {
-  const r = ui.reg;
-  let h = '<header class="top"><div><h1>Registers</h1><div class="sub">Daily issue and return registers, editable, with PDF.</div></div></header><main>';
-  h += '<button class="btn full" data-a="consOpen">Store-wise consumption</button>';
-  h += '<div class="seg"><button data-a="regType" data-v="issue" class="' + (r.type === 'issue' ? 'on' : '') + '">Issue</button><button data-a="regType" data-v="return" class="' + (r.type === 'return' ? 'on' : '') + '">Return</button></div>';
+function vReg(only) {
+  const r = only ? Object.assign({}, ui.reg, { type: only }) : ui.reg;
+  let h = only ? '' : '<header class="top"><div><h1>Reports</h1><div class="sub">Registers, downloads and logs · editable, with PDF</div></div></header><main>';
+  if (!only) h += '<div class="seg"><button data-a="regType" data-v="issue" class="' + (r.type === 'issue' ? 'on' : '') + '">Issue</button><button data-a="regType" data-v="return" class="' + (r.type === 'return' ? 'on' : '') + '">Return</button></div>';
   if (r.type === 'issue') h += fltBar('reg', true); else h += '<label class="f">Return date<input type="date" data-in="regDate" value="' + esc(r.date) + '"></label>';
   if (r.type === 'issue') {
     const G = regGroups();
@@ -967,7 +969,7 @@ function startReturnJob(r) {
   const nx = S.queue ? retQueue(r.id)[0] : null;
   const job = { id: 'J' + Date.now(), fun: !!S.funMode, kind: 'return', retId: r.id, slip: r.no, rcv: normRcv(r.by) || r.by, rname: r.byName || rcvName(r.by), store: r.store, retDateText: cuimsDate(r.recvDate || r.date), test: !!S.testMode, queue: !!S.queue, autoSubmit: !!S.autoSubmit && !S.testMode, phase: 'fill', paused: false, log: [], tries: {}, next: nx ? nx.no + ' · ' + nx.store : '',
     items: r.items.map((i, k) => ({ lineId: 'r' + r.id + '_' + k, req: '', reqDate: '', code: i.code, name: i.name || itemName(i.code), uom: i.uom || itemUom(i.code), qty: Number(i.qty), remark: rem, skip: false })) };
-  if (!N) { toast('Open this inside the JV Stock Issue app to fill CUIMS.'); return; }
+  if (!N) { toast('Open this inside the JV StoreOps app to fill CUIMS.'); return; }
   N.startJob(jobJson(job));
 }
 function retPrefix(iso) { const p = String(iso || today()).split('-'); return 'R-' + p[2] + p[1] + '-'; }
@@ -1077,7 +1079,7 @@ function vSet() {
   const pg = ui.setPage;
   let h = '';
   if (!pg) {
-    h += '<header class="top"><div><h1>Settings</h1></div></header><main>';
+    h += '<header class="top"><div><button class="btn sm ghost" data-a="tab" data-v="home">‹ Back</button><h1 style="margin-top:10px">Settings</h1></div></header><main>';
     h += '<button class="card pad tap" data-a="setPage" data-v="profile" style="display:flex;align-items:center;gap:14px">' + avatar(true) + '<span style="flex:1"><b style="font-size:19px">' + esc(S.me.name || 'Add your name') + '</b><div class="note">' + esc([S.me.desig, S.me.emp].filter(Boolean).join(' · ') || 'Tap to set up your profile') + '</div></span><span class="chev">' + ico('right', 18) + '</span></button>';
     const groups = [['Account', ['profile', 'pdf']], ['Work', ['stores', 'fill', 'cuims']], ['Data', ['cloud', 'data']], ['App', ['security', 'app']]];
     groups.forEach(([g, keys]) => {
@@ -1086,7 +1088,8 @@ function vSet() {
         h += '<button class="srow" data-a="setPage" data-v="' + k + '"><span class="ic" style="background:' + p[3] + ';color:' + p[4] + '">' + '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + p[5] + '</svg></span><span class="tx"><b>' + p[1] + '</b><span>' + p[2] + '</span></span><span class="chev">' + ico('right', 18) + '</span></button>'; });
       h += '</div>';
     });
-    h += '<div class="note" style="text-align:center;padding:8px 0 4px">JV Stock Issue ' + esc(INFO.version || '') + ' · Built by ' + esc(S.me.builder || S.me.name || 'JV') + '</div>';
+    h += '<div class="sect">Data and safety</div><div class="card" style="overflow:hidden">' + [['mgOpen', 'box', 'Manage data', 'Filter, select many, delete or complete'], ['dcOpen', 'shield', 'Data check', 'Find clashes and errors, fix on the spot'], ['dBackup', 'cloud', 'Cloud backups', 'Restore, keep, delete'], ['testToggle', 'flask', S.testMode ? 'Leave Test mode' : 'Test mode', S.testMode ? 'Back to your real data' : 'Try things without touching real data']].map(([a, k, t, sub]) => '<button class="srow" data-a="' + a + '"><span class="ic" style="background:#ECEEF2;color:#3A4254">' + SV(NI[k], 20) + '</span><span class="tx"><b>' + t + '</b><span>' + sub + '</span></span><span class="chev">' + ico('right', 18) + '</span></button>').join('') + '</div>';
+    h += '<div class="note" style="text-align:center;padding:8px 0 4px">' + APP_NAME + ' ' + esc(INFO.version || '') + ' · Built by ' + esc(S.me.builder || S.me.name || 'JV') + '</div>';
     return h + '</main>';
   }
   const P0 = SETPAGES.find(x => x[0] === pg);
@@ -1115,7 +1118,7 @@ function vSet() {
     const cred = (w, title) => { const c = ci[w] || {}; const f = (ui.cred || {})[w] || {};
       return '<div class="card pad col"><h3>' + title + ' login</h3><div class="grid2"><label class="f">User ID<input type="text" data-cr="' + w + '|u" value="' + esc(f.u != null ? f.u : c.u || '') + '" autocomplete="off" autocapitalize="none"></label><label class="f">Password<input type="password" data-cr="' + w + '|p" value="' + esc(f.p || '') + '" placeholder="' + (c.has ? 'saved (type to change)' : '') + '" autocomplete="new-password"></label></div>' +
         '<label class="chk"><input type="checkbox" data-a="credAuto" data-v="' + w + '"' + ((f.auto != null ? f.auto : c.auto !== false) ? ' checked' : '') + '> Log in by itself (fills and taps Login)</label><div class="grid2"><button class="btn main" data-a="credSave" data-v="' + w + '">Save</button><button class="btn" data-a="credDel" data-v="' + w + '"' + (c.has || c.u ? '' : ' disabled') + '>Remove</button></div></div>'; };
-    h += cred('emp', 'Issue CUIMS (your emp ID)') + cred('mgr', 'Manager CUIMS');
+    h += cred('emp', 'Issue CUIMS (your emp ID)') + cred('mgr', 'Manager CUIMS · Ration Store') + '<div class="note" style="margin-top:-4px">After the manager login, the store popup comes. JV picks Ration Store and presses GO by itself.</div>';
     h += '<div class="note">Saved only on this phone (private app storage). Never included in cloud backups or exports. If CUIMS shows a captcha, the app fills ID and password and leaves the Login tap to you.</div>';
     { const c = autoStockCfg();
       h += '<div class="card pad col"><h3>Live stock auto update</h3><label class="chk"><input type="checkbox" data-a="autoStockTog"' + (c.on ? ' checked' : '') + '> When I tap Live stock, fetch the stock report by itself</label>' +
@@ -1164,7 +1167,7 @@ function vSet() {
   }
   if (pg === 'cloud') {
   h += '<div class="card pad col"><h3>Cloud backup (Google Drive + Sheet)</h3><label class="f">Apps Script web app URL<input type="text" data-set="sync.url" value="' + esc(S.sync.url) + '" placeholder="https://script.google.com/macros/s/…/exec"></label>' +
-    '<div class="card pad col" style="gap:8px;background:var(--soft);box-shadow:none"><div class="row"><b>Paper photos</b><span class="note">' + allPaper().filter(x => x.p.cloud).length + ' of ' + allPaper().length + ' backed up</span></div><div class="note">Saved in your Drive folder "JV Stock Issue backups / Paper photos / month", named by date, Request No and store. Full photo quality is kept.</div><button class="btn sm" data-a="photoSync" type="button"' + (S.sync.url ? '' : ' disabled') + '>Back up photos now</button></div>' +
+    '<div class="card pad col" style="gap:8px;background:var(--soft);box-shadow:none"><div class="row"><b>Paper photos</b><span class="note">' + allPaper().filter(x => x.p.cloud).length + ' of ' + allPaper().length + ' backed up</span></div><div class="note">Saved in your Drive folder "JV StoreOps backups / Paper photos / month", named by date, Request No and store. Full photo quality is kept.</div><button class="btn sm" data-a="photoSync" type="button"' + (S.sync.url ? '' : ' disabled') + '>Back up photos now</button></div>' +
     '<label class="f">Upload changes after</label>' + pickBtn('syncDelay', { title: 'Upload changes after', full: true, opts: [['0', 'Right away'], ['1', '1 minute'], ['5', '5 minutes'], ['15', '15 minutes'], ['30', '30 minutes'], ['60', '1 hour']], val: String(S.sync.delay != null ? S.sync.delay : 5), set: v => { S.sync.delay = parseFloat(v); writeLocal(); render(); } }) + '<div class="note">Everything is saved on the phone instantly. Cloud upload waits this long after a change (and always happens when you leave the app).</div>' +
     '<label class="chk"><input type="checkbox" data-a="syncAuto"' + (S.sync.auto ? ' checked' : '') + '> Back up automatically after changes</label>' +
     '<div class="note">' + (S.sync.at ? 'Last backup ' + fmtDT(S.sync.at) : 'Not backed up yet') + '</div>' +
@@ -1344,7 +1347,7 @@ function pdfFoot(doc, label) {
   for (let i = 1; i <= n; i++) {
     doc.setPage(i); doc.setDrawColor(...GOLD); doc.setLineWidth(0.4); doc.line(12, H - 11, W - 12, H - 11);
     doc.setFontSize(7.5); doc.setTextColor(107, 111, 118);
-    doc.text('JV Stock Issue · ' + label + ' · ' + (S.me.storeName || '') + ' · generated ' + fmtDT(new Date().toISOString()), 12, H - 6.5);
+    doc.text('JV StoreOps · ' + label + ' · ' + (S.me.storeName || '') + ' · generated ' + fmtDT(new Date().toISOString()), 12, H - 6.5);
     doc.text('Page ' + i + ' of ' + n, W - 12, H - 6.5, { align: 'right' });
   }
 }
@@ -1780,7 +1783,7 @@ function vEmpEntry(x) {
   h += '<div class="card pad col" style="gap:8px"><div class="row"><b>Signed sheet photos · ' + q.photos.length + '</b><button class="btn sm" data-a="empPhoto" data-v="' + pi + '">+ Add photo</button></div>' +
     (q.photos.length ? '<div class="wrap" style="gap:8px">' + q.photos.map((ph, k) => '<span style="position:relative;display:inline-block"><img src="' + esc(paperSrc(ph.id)) + '" data-a="empZoom" data-v="' + esc(ph.id) + '" style="width:96px;height:128px;object-fit:cover;border-radius:12px;border:1px solid #E4E1EC"><button class="xbtn" data-a="empPhotoDel" data-v="' + pi + '|' + k + '" style="position:absolute;top:4px;right:4px;background:#fff">×</button></span>').join('') + '</div>' : '<div class="note">Add a photo of the signed sheet. It is printed at the end of the result PDF.</div>') + '</div>';
   h += '<div class="card pad col" style="gap:8px"><b>Submitted on the sheet</b><div class="grid2"><label class="f">Date<input type="date" data-empv="' + pi + '|subDate" value="' + esc(q.subDate || '') + '"></label><label class="f">Time (Hrs)<input type="text" inputmode="numeric" maxlength="4" data-empv="' + pi + '|subTime" value="' + esc(q.subTime || '') + '" placeholder="HHMM"></label></div></div>';
-  h += '<div class="card" style="overflow:hidden"><div style="display:grid;grid-template-columns:1fr 78px 96px;gap:6px;padding:10px 14px;background:#2C2E33;color:#fff;font:700 12px Outfit,system-ui"><span>Item</span><span style="text-align:right">Count</span><span>Remarks</span></div>' +
+  h += '<div class="card" style="overflow:hidden"><div style="display:grid;grid-template-columns:1fr 78px 96px;gap:6px;padding:10px 14px;background:#2C2E33;color:#fff;font:700 12px DM Sans,system-ui"><span>Item</span><span style="text-align:right">Count</span><span>Remarks</span></div>' +
     q.codes.map(c => { const v = q.vals[c] || {}, op = ui.empDates && ui.empDates[pi + '|' + c], xl = q.xl && q.xl.codes && q.xl.codes[c], mv = v.vars && v.vars.length > 1;
       return '<div style="padding:8px 14px;border-bottom:1px solid #F0EEF4' + (v.cnt === '' || v.cnt == null ? '' : '') + '"><div style="display:grid;grid-template-columns:1fr 78px 96px;gap:6px;align-items:center"><span><b style="font-size:14px">' + esc(itemName(c)) + '</b><div class="mono note">' + esc(c) + ' · ' + esc(itemUom(c)) + '</div></span>' +
         '<input type="number" inputmode="decimal" data-empc="' + pi + '|' + esc(c) + '|cnt" value="' + esc(v.cnt == null ? '' : v.cnt) + '" style="height:42px;text-align:right"' + (xl && v.cnt !== '' && v.cnt != null ? ' class="xin"' : '') + (mv ? ' readonly' : '') + '>' +
@@ -2024,8 +2027,9 @@ function erpStart() {
   const run = { id: 'R' + Date.now(), at: new Date().toISOString(), fy: c.fy || curFY(), scope: f.scope || 'stock', pick: (f.pick || []).slice(), match: f.match || 'name', for: f.for || 'rs', by: 'name', status: 'rs', rs: null, hs: null, codes: [], iss: {} };
   ERP().runs.unshift(run); ERP().runs = ERP().runs.slice(0, 12); save(); erpMgr(run);
 }
-function erpMgr(run) { const store = run.status === 'rs' ? 'Ration Store' : 'Hospitality Store'; run.waitAt = Date.now(); save(); ui.view = 'erp'; ui.erp = { run: run.id, f: 'err' }; render();
-  if (N && N.openMgrAuto) N.openMgrAuto(JSON.stringify({ run: Date.now(), store, fy: run.fy, nlz: true, erp: run.status })); else toast('Update the app (Settings > App and updates) to use Manager CUIMS.'); }
+function erpHasHs(run) { return !!(run && run.hs && !run.hs.none && run.hs.n); }
+function erpMgr(run) { const store = 'Ration Store'; run.status = 'rs'; run.waitAt = Date.now(); save(); ui.view = 'erp'; ui.erp = { run: run.id, f: 'err' }; render();
+  if (N && N.openMgrAuto) N.openMgrAuto(JSON.stringify({ run: Date.now(), store, fy: run.fy, nlz: false, erp: 'rs' })); else toast('Update the app (Settings > App and updates) to use Manager CUIMS.'); }
 function erpGotFile(run, wb) {
   const res = parseStock(wb); if (res.error) { run.err = res.error; save(); ui.view = 'erp'; render(); toast(run.err); return; }
   if (res.noCode) { busy(true, 'Matching articles by exact name'); allLoad().then(() => erpGotFile2(run, res)).finally(() => busy(false)); return; }
@@ -2040,8 +2044,7 @@ function erpGotFile2(run, res) {
       if (items[k]) items[k].q = r3(items[k].q + q); else { items[k] = { q, n: String(x.name).trim(), u: x.uom }; if (!code) miss++; } }); }
   else Object.entries(res.stock || {}).forEach(([c, x]) => { items[c] = { q: r3(Number(x.qty) || 0), n: x.name, u: x.uom }; });
   const part = { at: new Date().toISOString(), items, n: Object.keys(items).length, noCode: !!res.noCode, miss };
-  if (run.status === 'rs') { run.rs = part; run.status = 'hs'; save(); ui.view = 'erp'; render(); setTimeout(() => erpMgr(run), 900); return; }
-  run.hs = part; run.status = 'iss'; run.codes = erpCodes(run); run.issAt = new Date().toISOString(); save(); ui.view = 'erp'; render(); erpIssue(run);
+  run.rs = part; run.hs = { at: part.at, items: {}, n: 0, none: true }; run.status = 'iss'; run.codes = erpCodes(run); run.issAt = new Date().toISOString(); save(); ui.view = 'erp'; render(); erpIssue(run);
 }
 function erpIssue(run) { const K = erpRk(run), left = run.codes.filter(c => !(run.iss || {})[K(c)]);
   if (!left.length) { run.status = 'done'; run.doneAt = new Date().toISOString(); save(); render(); return; }
@@ -2057,31 +2060,30 @@ function vErp() {
   const E = ERP(), Z = ui.erp = ui.erp || { f: 'err' }, run = Z.run ? erpRun(Z.run) : null;
   if (run && (run.status === 'done' || Z.peek || run.status === 'stopped' && Object.keys(run.iss || {}).length)) return vErpRes(run);
   if (run && !['done', 'stopped'].includes(run.status)) return vErpRun(run);
-  const f = ui.erpS = ui.erpS || { scope: 'stock', pick: [], match: 'name', for: 'rs' }, n = erpScopeCount(f); if (!f.match) f.match = 'name'; if (!f.for) f.for = 'rs'; const me = ERP_STORE[f.for], other = ERP_STORE[f.for === 'rs' ? 'hs' : 'rs'];
+  const f = ui.erpS = ui.erpS || { scope: 'all', pick: [], match: 'name', for: 'rs' }, n = erpScopeCount(f); if (!f.match) f.match = 'name'; f.for = 'rs'; const me = ERP_STORE.rs;
   let h = '<header class="top"><div><button class="btn sm ghost" data-a="back">‹ Back</button><h1 style="margin-top:10px">ERP Variance Finder</h1><div class="sub">Finds articles whose stock is different on CUIMS screens · read only, nothing is changed on CUIMS</div></div></header><main>';
-  h += '<div class="card pad col" style="gap:12px"><h3>How it works</h3>' + erpStep(1, esc(me) + ' articles', 'Manager CUIMS · Item Stock Statement · ✓ Closing Greater Then ZERO') + erpStep(2, esc(other) + ' stock', 'Same report, only for ' + esc(me) + ' articles') + erpStep(3, 'Issue screen stock', 'Issue · Department · Offline, then types the exact item name, picks it from the list, reads Stock and taps CLEAR. Never taps ADD') + erpStep('=', 'Ration + Hospitality = Issue stock → OK', 'Different → ERP Variance for ' + esc(me)) + '</div>';
-  h += '<div class="card pad col" style="gap:10px"><h3>For which store?</h3><div class="seg">' + [['rs', 'Ration Store'], ['hs', 'Hospitality Store']].map(([k, l]) => '<button data-a="erpFor" data-v="' + k + '" class="' + (f.for === k ? 'on' : '') + '">' + l + '</button>').join('') + '</div><div class="note">Only ' + esc(me) + ' articles are checked. ' + esc(other) + ' stock is added for the same articles.</div></div>';
+  h += '<div class="card pad col" style="gap:12px"><h3>How it works</h3>' + erpStep(1, esc(me) + ' stock report', 'Manager CUIMS · Item Stock Statement · all articles, no tick') + erpStep(2, 'Issue screen stock', 'Issue · Department · Offline, then types the exact item name, picks it from the list, reads Stock and taps CLEAR. Never taps ADD') + erpStep('=', 'Report stock = Issue screen stock → OK', 'Different → ERP Variance') + '</div>';
   h += '<div class="card pad col" style="gap:10px"><h3>Check which articles</h3><div class="seg">' + ERP_SCOPE.map(([k, l]) => '<button data-a="erpScope" data-v="' + k + '" class="' + (f.scope === k ? 'on' : '') + '">' + l + (k === 'pick' ? (f.pick.length ? ' · ' + f.pick.length : '') : '') + '</button>').join('') + '</div>' +
     (f.scope === 'pick' ? '<button class="btn" data-a="erpPick">' + (f.pick.length ? 'Change articles · ' + f.pick.length : '+ Pick articles') + '</button>' : '') +
-    '<div class="note">' + (f.scope === 'stock' ? esc(me) + ' articles that have stock.' : f.scope === 'all' ? 'Every ' + esc(me) + ' article.' : 'Only the articles you pick.') + ' The exact list is made from the two new reports.</div>' +
-    '<b style="font-size:15px;margin-top:4px">Match the two reports by</b><div class="seg">' + [['name', 'Exact item name'], ['code', 'Item code']].map(([k, l]) => '<button data-a="erpMatch" data-v="' + k + '" class="' + (f.match === k ? 'on' : '') + '">' + l + '</button>').join('') + '</div>' +
-    '<div class="note">' + (f.match === 'name' ? 'Same name = same article, even if Ration has a GR- code and Hospitality a HOS- code. Both stocks are added together.' : 'Only the same item code counts as the same article.') + '</div>' +
+    '<div class="note">' + (f.scope === 'stock' ? esc(me) + ' articles that have stock.' : f.scope === 'all' ? 'Every ' + esc(me) + ' article.' : 'Only the articles you pick.') + ' The exact list is made from the new stock report.</div>' +
+    '<b style="font-size:15px;margin-top:4px">Match the report and Issue screen by</b><div class="seg">' + [['name', 'Exact item name'], ['code', 'Item code']].map(([k, l]) => '<button data-a="erpMatch" data-v="' + k + '" class="' + (f.match === k ? 'on' : '') + '">' + l + '</button>').join('') + '</div>' +
+    '<div class="note">' + (f.match === 'name' ? 'The exact item name is pasted on the Issue screen.' : 'Only the same item code counts as the same article.') + '</div>' +
     '<div class="row" style="justify-content:space-between"><span>Financial year</span><b>' + esc(autoStockCfg().fy || curFY()) + '</b></div>' +
-    '<div class="row" style="justify-content:space-between"><span>Closing Greater Then ZERO (both reports)</span><span class="xtag" style="background:#E3F5EA;color:#1F7A47">Always ticked</span></div>' +
+    '<div class="row" style="justify-content:space-between"><span>Closing Greater Then ZERO</span><span class="xtag" style="background:#F1F0F6;color:#3A4254">Not ticked · all articles</span></div>' +
     '<div class="note">' + (n ? erpMins(n) + ' for about ' + num(n) + ' articles on the Issue screen.' : '') + ' Runs with Kitty mode if it is on. You can pause, and continue later.</div></div>';
   h += '<button class="btn main full" data-a="erpGo" style="min-height:56px;font-size:16px"' + (f.scope === 'pick' && !f.pick.length ? ' disabled' : '') + '>Start ERP Variance check</button>';
   if (E.runs.length) { h += '<div class="shead"><div><h2>Past checks</h2></div></div><div class="card" style="overflow:hidden">' + E.runs.map(r => { const R = erpRows(r), e = R.filter(x => erpFOk('err', x)).length, d = R.filter(x => x.k !== 'wait').length;
-    return '<button class="stkrow" data-a="erpOpen" data-v="' + r.id + '"><span class="sn"><b>' + esc(ERP_STORE[r.for] || 'Both stores') + ' · ' + esc(fmtShort(isoOf(new Date(r.at)))) + ', ' + esc(hm12(r.at)) + '</b><span class="mono">' + (r.status === 'done' ? num(d) + ' checked' : r.status === 'stopped' ? 'Stopped · ' + num(d) + ' of ' + num((r.codes || []).length) : 'Running') + '</span></span>' +
+    return '<button class="stkrow" data-a="erpOpen" data-v="' + r.id + '"><span class="sn"><b>' + esc(ERP_STORE[r.for] || 'Ration Store') + ' · ' + esc(fmtShort(isoOf(new Date(r.at)))) + ', ' + esc(hm12(r.at)) + '</b><span class="mono">' + (r.status === 'done' ? num(d) + ' checked' : r.status === 'stopped' ? 'Stopped · ' + num(d) + ' of ' + num((r.codes || []).length) : 'Running') + '</span></span>' +
       (r.status === 'done' || d ? '<span class="chip ' + (e ? 'c-no' : 'c-ok') + '">' + (e ? e + ' ERP Variance' : 'All OK') + '</span>' : '') + '</button>'; }).join('') + '</div>'; }
   return h + '</main>';
 }
 function vErpRun(run) {
   const st = run.status, done = Object.keys(run.iss || {}).length, tot = (run.codes || []).length, err = erpRows(run).filter(x => erpFOk('err', x)).length;
-  let h = '<header class="top"><div><button class="btn sm ghost" data-a="back">‹ Back</button><h1 style="margin-top:10px">ERP Variance check running</h1><div class="sub">' + esc(ERP_STORE[run.for] || 'Both stores') + ' · started ' + esc(hm12(run.at)) + ' · FY ' + esc(run.fy) + '</div></div></header><main>';
+  let h = '<header class="top"><div><button class="btn sm ghost" data-a="back">‹ Back</button><h1 style="margin-top:10px">ERP Variance check running</h1><div class="sub">' + esc(ERP_STORE[run.for] || 'Ration Store') + ' · started ' + esc(hm12(run.at)) + ' · FY ' + esc(run.fy) + '</div></div></header><main>';
   h += '<div class="card pad col" style="gap:12px">' +
     erpStep(1, 'Ration Store report', run.rs ? num(run.rs.n) + ' articles · ' + esc(hm12(run.rs.at)) + (run.rs.noCode ? ' · no item codes, matched by exact name' + (run.rs.miss ? ' (' + run.rs.miss + ' names not in your stock list)' : '') : '') : st === 'rs' ? 'Manager CUIMS is downloading it now' : '', run.rs ? 'ok' : st === 'rs' ? 'now' : '') +
-    erpStep(2, 'Hospitality Store report', run.hs ? num(run.hs.n) + ' articles · ' + esc(hm12(run.hs.at)) + (run.hs.noCode ? ' · no item codes, matched by exact name' + (run.hs.miss ? ' (' + run.hs.miss + ' names not in your stock list)' : '') : '') : st === 'hs' ? 'Manager CUIMS is downloading it now' : 'Next', run.hs ? 'ok' : st === 'hs' ? 'now' : '') +
-    erpStep(3, 'Issue screen stock', st === 'iss' ? num(done) + ' of ' + num(tot) + ' read' + (err ? ' · ' + err + ' ERP Variance' + ' so far' : '') : 'Then', st === 'iss' ? 'now' : '') + '</div>';
+    (erpHasHs(run) ? erpStep(2, 'Hospitality Store report', run.hs ? num(run.hs.n) + ' articles · ' + esc(hm12(run.hs.at)) + (run.hs.noCode ? ' · no item codes, matched by exact name' + (run.hs.miss ? ' (' + run.hs.miss + ' names not in your stock list)' : '') : '') : st === 'hs' ? 'Manager CUIMS is downloading it now' : 'Next', run.hs ? 'ok' : st === 'hs' ? 'now' : '') : '') +
+    erpStep(erpHasHs(run) ? 3 : 2, 'Issue screen stock', st === 'iss' ? num(done) + ' of ' + num(tot) + ' read' + (err ? ' · ' + err + ' ERP Variance' + ' so far' : '') : 'Then', st === 'iss' ? 'now' : '') + '</div>';
   if (st === 'iss' && tot) h += '<div class="prog2"><i style="width:' + Math.round(done / tot * 100) + '%"></i></div>';
   if (run.err) h += '<div class="card pad note" style="color:#8E1F3F">' + esc(run.err) + '</div>';
   h += '<div class="grid2">' + (st === 'iss' ? '<button class="btn main" data-a="erpResume">Open Issue CUIMS</button>' : '<button class="btn main" data-a="erpRetry">Open Manager CUIMS</button>') + '<button class="btn danger-t" data-a="erpStop">Stop</button></div>';
@@ -2091,14 +2093,14 @@ function vErpRun(run) {
 function vErpRes(run) {
   const Z = ui.erp, R = erpRows(run), cnt = k => R.filter(r => erpFOk(k, r)).length, e = cnt('err'), f = Z.f || 'err', L = R.filter(r => erpFOk(f, r)).sort((a, b) => (a.k === 'nf') - (b.k === 'nf') || Math.abs(b.v || 0) - Math.abs(a.v || 0) || String(a.name).localeCompare(String(b.name)));
   const tm = x => x ? esc(hm12(x)) : '–';
-  let h = '<header class="top"><div><button class="btn sm ghost" data-a="' + (Z.peek ? 'erpUnpeek' : 'erpHome') + '">‹ Back</button><h1 style="margin-top:10px">ERP Variance · ' + esc(fmtShort(isoOf(new Date(run.at)))) + '</h1><div class="sub"><b style="color:#141414">' + esc(ERP_STORE[run.for] || 'Both stores') + '</b> · Matched by ' + (run.match === 'code' ? 'item code' : 'exact item name') + ' · RS report ' + tm((run.rs || {}).at) + ' · HS report ' + tm((run.hs || {}).at) + ' · Issue screen ' + tm(run.issAt) + (run.doneAt ? '–' + tm(run.doneAt) : '') + '</div></div></header><main>';
-  h += e ? '<div class="zs bad"><b>' + e + '</b><span><div class="t">ERP Variance</div><div class="note">Ration + Hospitality stock is not equal to the Issue screen stock</div></span></div>'
-    : '<div class="zs good"><b>✓</b><span><div class="t">No ERP Variance</div><div class="note">RS + HS matches the Issue screen for every checked article</div></span></div>';
+  let h = '<header class="top"><div><button class="btn sm ghost" data-a="' + (Z.peek ? 'erpUnpeek' : 'erpHome') + '">‹ Back</button><h1 style="margin-top:10px">ERP Variance · ' + esc(fmtShort(isoOf(new Date(run.at)))) + '</h1><div class="sub"><b style="color:#141414">' + esc(ERP_STORE[run.for] || 'Ration Store') + '</b> · Matched by ' + (run.match === 'code' ? 'item code' : 'exact item name') + ' · Report ' + tm((run.rs || {}).at) + (erpHasHs(run) ? ' · HS report ' + tm((run.hs || {}).at) : '') + ' · Issue screen ' + tm(run.issAt) + (run.doneAt ? '–' + tm(run.doneAt) : '') + '</div></div></header><main>';
+  h += e ? '<div class="zs bad"><b>' + e + '</b><span><div class="t">ERP Variance</div><div class="note">' + (erpHasHs(run) ? 'Ration + Hospitality stock' : 'Ration Store report stock') + ' is not equal to the Issue screen stock</div></span></div>'
+    : '<div class="zs good"><b>✓</b><span><div class="t">No ERP Variance</div><div class="note">' + (erpHasHs(run) ? 'RS + HS' : 'The report') + ' matches the Issue screen for every checked article</div></span></div>';
   if (run.status === 'stopped') h += '<div class="card pad note">Stopped early · ' + num(R.filter(r => r.k !== 'wait').length) + ' of ' + num(R.length) + ' articles checked. <button class="lnk" data-a="erpResume">Continue</button></div>';
   h += '<div class="grid2"><div class="tile t-ok"><b>' + num(cnt('ok')) + '</b><span>Match</span></div><div class="tile t-in"><b>' + num(cnt('all')) + '</b><span>Checked</span></div></div>';
   h += '<div class="fchips">' + ERP_F.map(([k, l]) => '<button class="chip' + (f === k ? ' on' : '') + '" data-a="erpF" data-v="' + k + '">' + l + ' · ' + num(cnt(k)) + '</button>').join('') + '</div>';
   const show = Z.more ? L : L.slice(0, 60);
-  h += L.length ? '<div class="zl">' + show.map(r => '<div class="er"><div><b>' + esc(r.name) + '</b><em>' + esc(r.codes.join(' + ')) + (r.uom ? ' · ' + esc(r.uom) : '') + '</em>' + (r.multi ? '<span class="xtag" style="background:#EDE7FB;color:#5B46B0;margin-top:4px;display:inline-block">Same name · ' + r.codes.length + ' codes</span>' : '') + (r.nameDiff ? '<span class="xtag" style="background:#FFF1D6;color:#8A5A00;margin-top:4px;display:inline-block">Issue screen: ' + esc(r.issName) + '</span>' : '') + '<div class="eq"><span>RS ' + num(r.rs) + '</span>+<span>HS ' + num(r.hs) + '</span>=<span>' + num(r.sum) + '</span><span class="vs">' + (r.k === 'nf' ? 'Not on Issue' : r.k === 'nc' ? 'No code to type' : 'Issue ' + num(r.iss)) + '</span></div></div>' +
+  h += L.length ? '<div class="zl">' + show.map(r => '<div class="er"><div><b>' + esc(r.name) + '</b><em>' + esc(r.codes.join(' + ')) + (r.uom ? ' · ' + esc(r.uom) : '') + '</em>' + (r.multi ? '<span class="xtag" style="background:#EDE7FB;color:#5B46B0;margin-top:4px;display:inline-block">Same name · ' + r.codes.length + ' codes</span>' : '') + (r.nameDiff ? '<span class="xtag" style="background:#FFF1D6;color:#8A5A00;margin-top:4px;display:inline-block">Issue screen: ' + esc(r.issName) + '</span>' : '') + '<div class="eq">' + (erpHasHs(run) ? '<span>RS ' + num(r.rs) + '</span>+<span>HS ' + num(r.hs) + '</span>=<span>' + num(r.sum) + '</span>' : '<span>Report ' + num(r.sum) + '</span>') + '<span class="vs">' + (r.k === 'nf' ? 'Not on Issue' : r.k === 'nc' ? 'No code to type' : 'Issue ' + num(r.iss)) + '</span></div></div>' +
     '<span class="vv ' + (r.k === 'hi' ? 'r' : r.k === 'lo' ? 'b' : r.k === 'nf' ? 'g' : 'k') + '">' + (r.k === 'ok' ? '✓' : r.k === 'nf' || r.k === 'nc' ? '?' : (r.v > 0 ? '+' : '−') + num(Math.abs(r.v))) + '</span></div>').join('') +
     (L.length > show.length ? '<div class="zi" style="align-items:center;padding:12px"><button class="lnk" data-a="erpMore">Show all ' + num(L.length) + '</button></div>' : '') + '</div>' : '<div class="card pad note">Nothing here.</div>';
   h += '<div class="rqbtns" style="grid-template-columns:1fr"><button class="btn main" data-a="erpExport">Download PDF or Excel</button></div>';
@@ -2109,7 +2111,7 @@ function erpPdf2(p, D) {
   const doc = pdfDoc(p.orient === 'l'); if (!doc) return;
   const H = doc.internal.pageSize.getHeight(), fs = p.font === 's' ? 7.5 : p.font === 'b' ? 10 : 8.4, run = erpRun((ui.erp || {}).run) || ERP().runs[0], R = erpRows(run);
   const RED = [191, 38, 59], BLU = [41, 84, 191], GRN = [26, 128, 69], AMB = [179, 107, 0];
-  cleanHead(doc, p.title || 'ERP Variance Report', [ERP_STORE[run.for] ? ERP_STORE[run.for] + ' articles' : p.sub, 'FY ' + run.fy, 'Ration + Hospitality stock vs Issue Screen'].filter(Boolean).join(' · '), run.doneAt || run.at);
+  cleanHead(doc, p.title || 'ERP Variance Report', [ERP_STORE[run.for] ? ERP_STORE[run.for] + ' articles' : p.sub, 'FY ' + run.fy, erpHasHs(run) ? 'Ration + Hospitality stock vs Issue Screen' : 'Stock report vs Issue Screen'].filter(Boolean).join(' · '), run.doneAt || run.at);
   const y = cleanTiles(doc, 29, [['Checked', R.filter(r => r.k !== 'wait').length], ['Match', R.filter(r => r.k === 'ok').length], ['Excess', R.filter(r => r.k === 'hi').length], ['Short', R.filter(r => r.k === 'lo').length], ['Not on Issue', R.filter(r => r.k === 'nf').length]], { Excess: RED, Short: BLU, 'Not on Issue': AMB });
   const cols = orderedCols(p, D).filter(c => colOn(p, c[0])), AL = { '#': 'center', UOM: 'center', 'Ration Store Stock': 'right', 'Hospitality Store Stock': 'right', 'Issue Screen Stock': 'right', Variance: 'right', Result: 'center' }, CW = { '#': 8, 'Item code': 19, UOM: 12, 'Ration Store Stock': 21, 'Hospitality Store Stock': 23, 'Issue Screen Stock': 21, Variance: 18, Result: 19 };
   doc.autoTable({ startY: y, margin: { left: 12, right: 12, bottom: 16 }, head: [cols.map(c => c[1])], body: D.rows.map(r => cols.map(c => cellText(r[c[0]], '\n'))),
@@ -2474,7 +2476,7 @@ function renderDrawer() {
   let el = document.getElementById('drawer'); if (!el) { el = document.createElement('div'); el.id = 'drawer'; document.body.appendChild(el); }
   if (!ui.drawer) { el.innerHTML = ''; return; }
   const item = (a, label, sub, d, v) => '<button class="ditem" data-a="' + a + '"' + (v ? ' data-v="' + v + '"' : '') + '><span class="dic"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + d + '</svg></span><span><b>' + label + '</b><span>' + sub + '</span></span></button>';
-  el.innerHTML = '<div class="dbg" data-a="drawerClose"></div><aside class="dpanel" role="dialog" aria-label="Menu"><div class="dhead"><img src="icon.png" alt=""><div><b>JV Stock Issue</b><span>Built by ' + esc(S.me.builder || S.me.name || 'JV') + '</span></div></div>' +
+  el.innerHTML = '<div class="dbg" data-a="drawerClose"></div><aside class="dpanel" role="dialog" aria-label="Menu"><div class="dhead"><img src="icon.png" alt=""><div><b>JV StoreOps</b><span>Built by ' + esc(S.me.builder || S.me.name || 'JV') + '</span></div></div>' +
     '<div class="dsect">Tools</div>' +
     item('empOpen', 'Employee Cycle Count', 'Staff count on paper · rounds', '<circle cx="9" cy="8" r="3.2"/><path d="M3.5 19c.6-3 2.8-4.6 5.5-4.6s4.9 1.6 5.5 4.6"/><path d="M16 6.5h5M16 10h5M17 13.5h4"/>') +
     item('dCount', 'Daily Count Cycle', 'Your count list, physical vs system', '<path d="M9 11l3 3 8-8"/><path d="M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9"/>') +
@@ -2577,7 +2579,7 @@ function reportDef(type) {
   if (type === 'erp') { const run = erpRun((ui.erp || {}).run) || ERP().runs[0], f = (ui.erp || {}).f || 'err', RES = { ok: 'Match', hi: 'Excess', lo: 'Short', nf: 'Not on Issue screen', nc: 'No item code' };
     const R = run ? erpRows(run).filter(r => erpFOk(f, r)).sort((a, b) => (a.k === 'nf') - (b.k === 'nf') || Math.abs(b.v || 0) - Math.abs(a.v || 0)) : [];
     const rows = R.map((r, i) => ({ '#': i + 1, 'Item code': r.codes, Item: r.name, UOM: r.uom || '', 'Ration Store Stock': num(r.rs), 'Hospitality Store Stock': num(r.hs), 'Issue Screen Stock': r.k === 'nf' || r.k === 'nc' ? '-' : num(r.iss), Variance: r.k === 'nf' || r.k === 'ok' || r.k === 'nc' ? (r.k === 'ok' ? '0' : '-') : (r.v > 0 ? '+' : '-') + num(Math.abs(r.v)), Result: RES[r.k] || '' }));
-    return { cols: ['#', 'Item code', 'Item', 'UOM', 'Ration Store Stock', 'Hospitality Store Stock', 'Issue Screen Stock', 'Variance', 'Result'].map(k => [k, k]), rows, chips: [['Date', run ? fmtLong(isoOf(new Date(run.at))) : ''], ['Rows', rows.length]], file: 'ERP-Variance-' + (run ? isoOf(new Date(run.at)) : today()), sub2: '' }; }
+    return { cols: ['#', 'Item code', 'Item', 'UOM', 'Ration Store Stock', 'Hospitality Store Stock', 'Issue Screen Stock', 'Variance', 'Result'].filter(k => k !== 'Hospitality Store Stock' || erpHasHs(run)).map(k => [k, k]), rows, chips: [['Date', run ? fmtLong(isoOf(new Date(run.at))) : ''], ['Rows', rows.length]], file: 'ERP-Variance-' + (run ? isoOf(new Date(run.at)) : today()), sub2: '' }; }
   const objRows = type === 'zwatch' ? zwRows().map(r => ({ 'Item code': r.code, Item: r.name, UOM: r.uom || '', 'Stock now': r.qty == null ? 'Not in report' : r.qty, 'Pending qty': r.need, 'Pending requests': r.W.map(l => l.req + ' ' + l.store + ' (' + num(l.qty) + ')'), 'After all issued': r.after == null ? '–' : r.after, Status: r.acked ? 'Checked · ' + num(r.qty) : ZW_TAG[r.k][0], Note: r.w.note || '–' })) : type === 'pending' ? sortBy(rowsPending(), ['custom', 'az', 'time'].includes(p.sort) ? 'reqdate' : p.sort, r => ({ req: r['Request No'], store: r.Store, date: r['_date'] || '' })) : type === 'requests' ? rowsRequests() : type === 'entries' ? rowsEntries() : type === 'items' ? rowsItems() : type === 'stock' ? rowsStock() : type === 'returns' ? rowsReturns() : type === 'search' ? searchRows() : type === 'arts' ? artsList().sort((a, b) => byStore(a.l.store, b.l.store) || String(a.l.req).localeCompare(String(b.l.req), undefined, { numeric: true })).map(({ l, k }) => ({ Store: l.store, 'Request No': l.req, 'Requested on': fmtLong(l.date), Item: itemName(l.code), 'Item code': l.code, Qty: l.qty, UOM: itemUom(l.code), Status: k === 'issue' ? 'Ready' : k === 'later' ? 'Scheduled' : k === 'hold' ? 'On hold' : k === 'missing' ? 'Not in stock' : 'Short' })) : type === 'verifyItems' ? (() => { const R = (S.verifyReports || []).find(r => r.id === ui.vrep) || (S.verifyReports || [])[0] || {}; const out = []; Object.values(R.details || {}).forEach(D => { D.items.forEach(i => out.push({ Serial: D.serial, Slip: D.slip, 'Project Area': D.pa, 'Received by': D.rcv ? rcvLabel(D.rcv) : '', Code: i.code, Item: i.name, 'CUIMS qty': i.qty, 'App qty': i.app == null ? 'not in app' : i.app, Remarks: i.remark || '' })); D.missing.forEach(m => out.push({ Serial: D.serial, Slip: D.slip, 'Project Area': D.pa, 'Received by': D.rcv ? rcvLabel(D.rcv) : '', Code: m.code, Item: itemName(m.code), 'CUIMS qty': 'missing', 'App qty': m.qty, Remarks: '' })); }); return out; })() : type === 'verify' ? (((S.verifyReports || []).find(r => r.id === ui.vrep) || (S.verifyReports || [])[0] || { findings: [] }).findings.map(f => ({ Entry: f.label || (f.serial ? 'Serial ' + f.serial : ''), Result: { ok: 'All good', notFound: 'Not found on CUIMS', serial: 'Serial missing in app', multi: 'Slip used more than once', store: 'Store differs', rcv: 'Receiver differs', type: 'Not a return', missing: 'Missing on CUIMS', qty: 'Qty differs', remark: 'Remark differs', extra: 'Extra on CUIMS', notInApp: 'On CUIMS, not in app' }[f.kind] || f.kind, Item: f.code ? itemName(f.code) + ' (' + f.code + ')' : '', App: f.app != null ? String(f.app) : (f.qty != null ? String(f.qty) : ''), CUIMS: f.cuims != null ? String(f.cuims) : (f.val || f.serial || ''), Status: f.fixed ? 'Fixed in app' : (f.kind === 'ok' ? '' : 'Open') }))) : type === 'cons' ? consRows() : type === 'done' ? doneRows() : type === 'expiry' ? expiryRows().filter(r => r.left <= expDays()).map(r => ({ Item: r.name, Code: r.code, 'Batch No': r.bno || '–', Qty: r.qty, UOM: r.uom, MFD: r.mfd ? fmtLong(r.mfd) : '', Expiry: fmtLong(r.exp), 'Days left': r.left, Status: r.left < 0 ? 'Expired' : r.left <= 15 ? 'Within 15 days' : 'Within ' + expDays() + ' days', 'Counted on': fmtLong(r.countDate) })) : type === 'counts' ? countRows((S.counts || []).filter(c => !ui.countExportId || String(c.id) === String(ui.countExportId))) : [];
   const keys = objRows.length ? Object.keys(objRows[0]) : [];
   const chips = type === 'pending' ? [['Date', fmtLong(today())], ['Stores', new Set(objRows.map(r => r.Store)).size], ['Articles', objRows.length]] : [['Date', fmtLong(today())], ['Rows', objRows.length]];
@@ -3126,11 +3128,196 @@ window.jvBack = () => {
 };
 
 /* ---------------- render ---------------- */
+/* ---------------- JV StoreOps: dashboard, tabs, returns, stock hub, alerts ---------------- */
+const APP_NAME = 'JV StoreOps';
+const TAB_OF = { pend: 'iss', find: 'stock' };
+const SV = (d, sz, sw) => '<svg viewBox="0 0 24 24" width="' + (sz || 20) + '" height="' + (sz || 20) + '" fill="none" stroke="currentColor" stroke-width="' + (sw || 2) + '" stroke-linecap="round" stroke-linejoin="round">' + d + '</svg>';
+const NI = {
+  issue: '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1M9 10h6M9 14h6M9 18h3"/>', ret: '<path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/>',
+  stock: '<path d="M21 8l-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8M12 13v8"/>', rep: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>', grid: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 3v18"/>', list: '<path d="M8 6h13M8 12h13M8 18h13"/><path d="M3 6l1 1 2-2M3 12l1 1 2-2M3 18l1 1 2-2"/>',
+  done: '<path d="M4 12l5 5L20 6"/>', pen: '<path d="M4 20h4L19 9l-4-4L4 16z"/>', up: '<path d="M12 21V9M7 14l5-5 5 5M4 3h16"/>', scr: '<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/>',
+  pulse: '<path d="M3 12h4l3 7 4-14 3 7h4"/>', link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
+  shield: '<path d="M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7z"/><path d="M8.5 12l2.5 2.5 4.5-5"/>', search: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>', warn: '<path d="M12 3l9 16H3z"/><path d="M12 10v4M12 17.2v.3"/>',
+  zero: '<circle cx="12" cy="12" r="8"/><path d="M6.5 17.5l11-11"/>', clock: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9 2h6"/>', chk: '<path d="M9 11l3 3 8-8"/><path d="M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9"/>',
+  emp: '<circle cx="9" cy="8" r="3.2"/><path d="M3.5 19c.6-3 2.8-4.6 5.5-4.6s4.9 1.6 5.5 4.6"/><path d="M16 6.5h5M16 10h5M17 13.5h4"/>', hist: '<path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 5-6"/>',
+  dl: '<path d="M12 3v12M7 10l5 5 5-5M4 21h16"/>', tasks: '<path d="M8 6h13M8 12h13M8 18h13"/><path d="M3 6h.01M3 12h.01M3 18h.01"/>', box: '<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M7 9l2 2 4-4M7 15h10"/>',
+  cloud: '<path d="M7 18a5 5 0 1 1 1-9.9A6 6 0 0 1 19 10a4 4 0 0 1-1 8z"/>', flask: '<path d="M9 3h6M10 3v6l-5 9a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-9V3"/>', bell: '<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 21h4"/>',
+  gate: '<path d="M3 21V8l9-5 9 5v13"/><path d="M7 21v-8h10v8M7 17h10"/>', cam: '<rect x="3" y="5" width="18" height="15" rx="3"/><circle cx="12" cy="12.5" r="3.5"/><path d="M8 5l1.5-2h5L16 5"/>', right: '<path d="M9 6l6 6-6 6"/>',
+  undo: '<path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>', cal: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>', back: '<path d="M15 6l-6 6 6 6"/>'
+};
+const CAT = { issue: ['#E3ECFF', '#2856D8'], stock: ['#ECE6FF', '#5B3FD0'], count: ['#FFF0D4', '#9A5B00'], rep: ['#FFE3F0', '#B0246A'], cuims: ['#DFF5EA', '#0E7A4B'], data: ['#ECEEF2', '#3A4254'], red: ['#FFE4E8', '#C0264A'] };
+const nic = (k, cat, s, r, is) => '<span class="nic2" style="width:' + (s || 42) + 'px;height:' + (s || 42) + 'px;border-radius:' + (r || 14) + 'px;background:' + CAT[cat][0] + ';color:' + CAT[cat][1] + '">' + SV(NI[k], is || 21) + '</span>';
+const isoAdd = (iso, n) => { const d = new Date(iso + 'T12:00'); d.setDate(d.getDate() + n); return isoOf(d); };
+function dashRange(p) {
+  const t = today(), d = new Date(t + 'T12:00');
+  if (p === 'week') { const k = (d.getDay() + 6) % 7, a = isoAdd(t, -k); return { a, b: t, pa: isoAdd(a, -7), pb: isoAdd(a, -1), lbl: 'This week', vs: 'last week' }; }
+  if (p === 'month') { const a = t.slice(0, 8) + '01', pd = new Date(a + 'T12:00'); pd.setDate(0); const pb = isoOf(pd), pa = pb.slice(0, 8) + '01'; return { a, b: t, pa, pb, lbl: 'This month', vs: 'last month' }; }
+  const y = isoAdd(t, -1); return { a: t, b: t, pa: y, pb: y, lbl: 'Today', vs: 'yesterday' };
+}
+const inR = (iso, a, b) => !!iso && iso >= a && iso <= b;
+const retDay = r => r.recvDate || r.date;
+function dashNums(a, b) {
+  const E = S.entries.filter(e => inR(entryDate(e), a, b)), R = S.returns.filter(r => inR(retDay(r), a, b));
+  return { slips: E.length, iArts: E.reduce((n, e) => n + (e.items.length || Number(e.count) || 0), 0), rets: R.length, rArts: R.reduce((n, r) => n + r.items.length, 0), E, R };
+}
+function delta(cur, prev, vs, goodUp) {
+  const d = cur - prev; if (!d) return '<span class="dl2 eq">Same as ' + vs + '</span>';
+  const up = d > 0, good = goodUp ? up : !up;
+  return '<span class="dl2 ' + (good ? 'up' : 'dn') + '">' + (up ? '▲ ' : '▼ ') + Math.abs(d) + ' vs ' + vs + '</span>';
+}
+function spark(pts, col) {
+  const w = 64, h = 24, mx = Math.max(1, ...pts);
+  const P = pts.map((p, i) => (i * w / Math.max(1, pts.length - 1)).toFixed(1) + ' ' + (h - 2 - p / mx * (h - 4)).toFixed(1));
+  return '<svg class="spk" width="64" height="24" viewBox="0 0 64 24"><path d="M' + P.join(' L') + '" fill="none" stroke="' + col + '" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+}
+function series(days, fn) { const t = today(); return Array.from({ length: days }, (_, i) => fn(isoAdd(t, i - days + 1))); }
+function areaChart(A, B, labels) {
+  const W = 336, H = 120, n = A.length, mx = Math.max(2, ...A, ...B) * 1.15;
+  const X = i => 8 + i * (W - 16) / Math.max(1, n - 1), Y = v => H - 6 - v / mx * (H - 16);
+  const path = s => { let p = 'M' + X(0).toFixed(1) + ' ' + Y(s[0]).toFixed(1); for (let i = 1; i < n; i++) { const cx = ((X(i - 1) + X(i)) / 2).toFixed(1); p += ' C' + cx + ' ' + Y(s[i - 1]).toFixed(1) + ' ' + cx + ' ' + Y(s[i]).toFixed(1) + ' ' + X(i).toFixed(1) + ' ' + Y(s[i]).toFixed(1); } return p; };
+  const fill = (s, id) => '<path d="' + path(s) + ' L' + X(n - 1).toFixed(1) + ' ' + H + ' L' + X(0).toFixed(1) + ' ' + H + ' Z" fill="url(#' + id + ')"/>';
+  let s = '<svg width="100%" viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none" style="display:block"><defs><linearGradient id="gA" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2856D8" stop-opacity=".26"/><stop offset="1" stop-color="#2856D8" stop-opacity="0"/></linearGradient><linearGradient id="gB" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#E0458C" stop-opacity=".2"/><stop offset="1" stop-color="#E0458C" stop-opacity="0"/></linearGradient></defs>';
+  [20, 53, 86, 114].forEach(y => s += '<line x1="0" x2="' + W + '" y1="' + y + '" y2="' + y + '" stroke="#F0EEF6"/>');
+  s += fill(A, 'gA') + '<path d="' + path(A) + '" fill="none" stroke="#2856D8" stroke-width="2.6"/>' + fill(B, 'gB') + '<path d="' + path(B) + '" fill="none" stroke="#E0458C" stroke-width="2.6"/>';
+  s += '<circle cx="' + X(n - 1).toFixed(1) + '" cy="' + Y(A[n - 1]).toFixed(1) + '" r="4.5" fill="#fff" stroke="#2856D8" stroke-width="2.4"/><circle cx="' + X(n - 1).toFixed(1) + '" cy="' + Y(B[n - 1]).toFixed(1) + '" r="4.5" fill="#fff" stroke="#E0458C" stroke-width="2.4"/></svg>';
+  const step = Math.ceil(n / 7);
+  return s + '<div class="chx">' + labels.map((l, i) => i % step === 0 || i === n - 1 ? '<span' + (i === n - 1 ? ' class="on"' : '') + '>' + l + '</span>' : '').join('') + '</div>';
+}
+function kpi(k, cat, label, val, sub, dl, pts, a, v) {
+  return '<button class="kp2" data-a="' + a + '"' + (v ? ' data-v="' + v + '"' : '') + '><span class="kl">' + nic(k, cat, 30, 10, 16) + label + '</span>' + spark(pts, CAT[cat][1]) + '<b class="kv">' + val + '</b><span class="ks">' + sub + '</span>' + (dl || '') + '</button>';
+}
+function vDash() {
+  const per = ui.dper || 'today', rg = dashRange(per), cur = dashNums(rg.a, rg.b), prev = dashNums(rg.pa, rg.pb), PL = plan();
+  const pend = S.lines.filter(isPending), ready = pend.filter(l => PL[l.id] === 'issue').length, oldest = pend.reduce((m, l) => Math.max(m, days(l.date)), 0);
+  const notOn = S.returns.filter(r => !r.serial).length;
+  const s7 = (fn) => series(7, fn);
+  let h = '<main style="padding-top:4px">';
+  if (S.updateInfo && S.updateInfo.newer) h += '<button class="banner t-in tap" data-a="goUpdate" style="border:0"><b>Update ' + esc(S.updateInfo.tag) + ' available.</b> Tap to install.</button>';
+  if (!S.me.name) h += '<button class="banner t-pt tap" data-a="goProfile" style="border:0"><b>Add your name and emp code</b> so entries and PDFs show who made them.</button>';
+  h += '<div class="per2">' + [['today', 'Today'], ['week', 'Week'], ['month', 'Month']].map(([k, l]) => '<button data-a="dPer" data-v="' + k + '" class="' + (per === k ? 'on' : '') + '">' + l + '</button>').join('') + '</div>';
+  h += '<div class="act2"><button class="ab2 dark" data-a="newReq">' + SV(NI.plus, 22, 2.4) + '<b>New issue</b><small>Add a request</small></button><button class="ab2 pink" data-a="newReturn">' + SV(NI.ret, 22, 2.2) + '<b>New return</b><small>' + esc(nextReturnNo(today())) + ' next</small></button><button class="ab2 soon" data-a="gateSoon">' + SV(NI.gate, 22) + '<b>Gate pass</b><small>Coming soon</small></button></div>';
+  h += '<div class="kgrid">' +
+    kpi('issue', 'issue', 'Issued', num(cur.slips), 'slips · ' + num(cur.iArts) + ' articles', delta(cur.slips, prev.slips, rg.vs, true), s7(d => S.entries.filter(e => entryDate(e) === d).length), 'doneOpen') +
+    kpi('ret', 'rep', 'Returns', num(cur.rets), 'entries · ' + num(cur.rArts) + ' articles', delta(cur.rets, prev.rets, rg.vs, false), s7(d => S.returns.filter(r => retDay(r) === d).length), 'tab', 'ret') +
+    kpi('list', 'count', 'Pending', num(pend.length), 'articles' + (oldest ? ' · oldest ' + oldest + (oldest === 1 ? ' day' : ' days') : ''), oldest > 2 ? '<span class="dl2 dn">Needs attention</span>' : '<span class="dl2 up">On time</span>', s7(d => S.lines.filter(l => l.status === 'waiting' && l.date <= d).length), 'tab', 'pend') +
+    kpi('done', 'cuims', 'Ready now', num(ready), 'articles in stock', '<span class="dl2 eq">' + (notOn ? notOn + ' return' + (notOn === 1 ? '' : 's') + ' not on CUIMS' : 'Returns all on CUIMS') + '</span>', s7(() => ready), 'tab', 'iss') + '</div>';
+  { const n = per === 'month' ? Number(today().slice(8, 10)) : 7, ds = series(Math.max(2, n), d => d), A = ds.map(d => S.entries.filter(e => entryDate(e) === d).length), B = ds.map(d => S.returns.filter(r => retDay(r) === d).length);
+    const lab = ds.map(d => per === 'month' ? String(Number(d.slice(8, 10))) : new Date(d + 'T12:00').toLocaleString('en-GB', { weekday: 'short' }));
+    h += '<div class="card chart2"><div class="row" style="justify-content:space-between"><b class="ct">Issues vs returns</b><span class="pill2">' + (per === 'month' ? 'This month' : 'Last 7 days') + '</span></div>' +
+      '<div class="big2"><div><b style="color:#2856D8">' + num(A.reduce((a, b) => a + b, 0)) + '</b><span>slips issued</span></div><div><b style="color:#E0458C">' + num(B.reduce((a, b) => a + b, 0)) + '</b><span>returns</span></div><div><b>' + num(ds.reduce((n, d) => n + S.entries.filter(e => entryDate(e) === d).reduce((m, e) => m + (e.items.length || Number(e.count) || 0), 0), 0)) + '</b><span>articles issued</span></div></div>' +
+      areaChart(A, B, lab) + '<div class="lg3"><span><i style="background:#2856D8"></i>Issues</span><span><i style="background:#E0458C"></i>Returns</span></div></div>'; }
+  h += '<div class="card live2">' + nic('pulse', 'cuims', 42, 14) + '<span class="lt"><b>Live stock · Ration Store</b><span>' + esc(stockAge()) + '</span></span><button class="btn sm main" data-a="openMgr">Update</button></div>';
+  { const t = today(), R = requests().filter(r => r.date === t).map(r => Object.assign(r, reqState(r, PL))).filter(r => r.st !== 'done'), f = ui.dflt || 'all';
+    const fl = { all: R, ready: R.filter(r => r.can.length), wait: R.filter(r => !r.can.length) };
+    h += '<div class="shead"><div><h2>Today\'s requests</h2><span>' + R.length + ' open</span></div><button class="lnk" data-a="tab" data-v="iss">Open Issues</button></div>';
+    if (R.length) {
+      h += '<div class="fch">' + [['all', 'All'], ['ready', 'Ready'], ['wait', 'Waiting for stock']].map(([k, l]) => '<button data-a="dFlt" data-v="' + k + '" class="' + (f === k ? 'on' : '') + '">' + l + '<i>' + fl[k].length + '</i></button>').join('') + '</div>';
+      const L = fl[f].slice(0, 4);
+      h += '<div class="card rql">' + (L.length ? L.map(r => { const tot = r.lines.length, did = r.iss.length, pc = tot ? Math.round(did / tot * 100) : 0;
+        return '<button class="rq2" data-a="openReq" data-v="' + esc(r.req) + '"><span class="rqm"><span class="rn2">' + esc(r.req) + '</span> <b>' + esc(r.store) + '</b><span class="rqs">' + r.w.length + ' left of ' + tot + ' · ' + r.can.length + ' ready now</span><span class="pg2"><i style="width:' + pc + '%"></i></span></span><span class="bd2 ' + (r.st === 'full' ? 'g' : r.can.length ? 'y' : 'r') + '">' + (r.st === 'full' ? 'Ready' : r.can.length ? 'Part ready' : 'No stock') + '</span></button>'; }).join('') : '<div class="note" style="padding:14px">Nothing here.</div>') + '</div>';
+    } else h += '<div class="card pad note">No open requests today.</div>'; }
+  { const top = {}; cur.E.forEach(e => { top[e.store] = (top[e.store] || 0) + (e.items.length || Number(e.count) || 0); });
+    const T = Object.entries(top).sort((a, b) => b[1] - a[1]).slice(0, 5), mx = T.length ? T[0][1] : 1;
+    const L = taskList(), dn = L.filter(t => taskStatus(t[0], today()) === 'done').length, pc = L.length ? Math.round(dn / L.length * 100) : 0;
+    h += '<div class="two2"><button class="card tk2" data-a="taskLog"><span class="ring2" style="background:conic-gradient(#5B3FD0 0 ' + pc + '%,#ECE6FF ' + pc + '% 100%)"><i>' + dn + '/' + L.length + '</i></span><span><b>Today\'s tasks</b><span>' + (L.length - dn ? (L.length - dn) + ' left' : 'All done') + '</span></span></button>' +
+      '<button class="card tp2" data-a="consOpen"><b>Top stores · ' + esc(rg.lbl.toLowerCase()) + '</b>' + (T.length ? T.map(([s, n]) => '<span class="hb2"><span>' + esc(s) + '</span><span class="tr2"><i style="width:' + Math.max(6, Math.round(n / mx * 100)) + '%"></i></span><b>' + n + '</b></span>').join('') : '<span class="note">No issues yet</span>') + '</button></div>'; }
+  { const A = alertList().slice(0, 3);
+    if (A.length) h += '<div class="shead"><div><h2>Needs attention</h2></div><button class="lnk" data-a="alerts">See all</button></div><div class="card rql">' + A.map(alertRow).join('') + '</div>'; }
+  { const F = [];
+    S.entries.slice(-40).forEach(e => F.push({ at: e.at || entryDate(e), k: 'issue', c: 'issue', t: 'Slip ' + e.slip + ' issued', s: e.store + ' · ' + (e.items.length || e.count || 0) + ' articles' + (e.serial ? ' · serial ' + e.serial : '') }));
+    S.returns.slice(-20).forEach(r => F.push({ at: r.cuimsAt || (retDay(r) + 'T' + (r.time || '12:00')), k: 'ret', c: 'rep', t: 'Return ' + r.no + (r.serial ? ' on CUIMS' : ' saved'), s: r.store + ' · ' + r.items.length + ' articles' + (r.serial ? ' · serial ' + r.serial : '') }));
+    if (S.stockAt) F.push({ at: S.stockAt, k: 'pulse', c: 'cuims', t: 'Live stock updated', s: 'Ration Store' });
+    const er = ERP().runs[0]; if (er && er.doneAt) F.push({ at: er.doneAt, k: 'warn', c: 'stock', t: 'ERP Variance finished', s: erpRows(er).filter(x => erpFOk('err', x)).length + ' differences' });
+    const L = F.filter(x => x.at).sort((a, b) => (new Date(b.at).getTime() || 0) - (new Date(a.at).getTime() || 0)).slice(0, 5);
+    if (L.length) h += '<div class="shead"><div><h2>Recent activity</h2></div></div><div class="card feed2">' + L.map(x => '<div class="fi2">' + nic(x.k, x.c, 34, 11, 17) + '<span><b>' + esc(x.t) + '</b><span>' + esc(x.s) + '</span></span><em>' + esc(String(x.at).length > 10 ? hm12(x.at) : fmtShort(x.at)) + '</em></div>').join('') + '</div>'; }
+  h += '<div class="hcredit2">' + APP_NAME + ' · Built by ' + esc(S.me.builder || S.me.name || 'JV') + '</div>';
+  return h + '</main>';
+}
+/* ---- alerts (bell) ---- */
+function alertDays() { return ((S.uiPrefs || {}).alertDays) || 3; }
+function alertList() {
+  const A = [], PL = plan(), t = today(), N = alertDays();
+  const old = requests().map(r => Object.assign(r, reqState(r, PL))).filter(r => r.w.length && days(r.date) >= N);
+  if (old.length) A.push({ id: 'old:' + old.length + ':' + t, k: 'clock', c: 'red', t: old.length + ' request' + (old.length === 1 ? '' : 's') + ' pending ' + N + '+ days', s: old.slice(0, 3).map(r => r.req + ' ' + r.store).join(' · ') + (old.length > 3 ? '…' : ''), a: 'tab', v: 'pend', g: 'iss' });
+  const nr = S.returns.filter(r => !r.serial);
+  if (nr.length) A.push({ id: 'ret:' + nr.map(r => r.id).join(','), k: 'ret', c: 'rep', t: nr.length + ' return' + (nr.length === 1 ? '' : 's') + ' not on CUIMS', s: nr.slice(0, 3).map(r => r.no).join(', ') + (nr.length > 3 ? '…' : '') + ' need a serial', a: 'tab', v: 'ret', g: 'ret' });
+  const er = ERP().runs[0];
+  if (er && er.status === 'done') { const e = erpRows(er).filter(x => erpFOk('err', x)).length; A.push({ id: 'erp:' + er.id, k: 'warn', c: 'stock', t: e ? 'ERP Variance · ' + e + ' differences' : 'ERP Variance · all OK', s: 'Ration Store · ' + fmtShort(isoOf(new Date(er.doneAt || er.at))) + ', ' + hm12(er.doneAt || er.at), a: 'erpOpen', v: er.id, g: 'stock' }); }
+  try { const ex = expiryRows().filter(r => r.left <= expDays()); if (ex.length) A.push({ id: 'exp:' + ex.length + ':' + t, k: 'clock', c: 'count', t: ex.length + ' batch' + (ex.length === 1 ? '' : 'es') + ' expire within ' + expDays() + ' days', s: ex.slice(0, 2).map(r => r.name).join(', ') + (ex.length > 2 ? ' and more' : ''), a: 'expOpen', g: 'stock' }); } catch (e) {}
+  try { const z = zwRows().filter(r => r.alert); if (z.length) A.push({ id: 'zw:' + z.length + ':' + t, k: 'zero', c: 'stock', t: z.length + ' order-only article' + (z.length === 1 ? '' : 's') + ' above zero', s: 'Zero-stock watch', a: 'zwOpen', g: 'stock' }); } catch (e) {}
+  if (!S.stockAt || Date.now() - new Date(S.stockAt).getTime() > 24 * 3600e3) A.push({ id: 'stk:' + (S.stockAt || 'none') + ':' + t, k: 'pulse', c: 'cuims', t: S.stockAt ? 'Live stock is more than a day old' : 'No live stock yet', s: stockAge(), a: 'openMgr', g: 'stock' });
+  try { const L = taskList(), left = L.filter(x => taskStatus(x[0], t) !== 'done'); if (left.length && new Date().getHours() >= 18) A.push({ id: 'task:' + t + ':' + left.length, k: 'tasks', c: 'count', t: left.length + ' of today\'s tasks left', s: left.slice(0, 3).map(x => x[1]).join(', '), a: 'taskLog', g: 'app' }); } catch (e) {}
+  if (S.updateInfo && S.updateInfo.newer) A.push({ id: 'upd:' + S.updateInfo.tag, k: 'up', c: 'data', t: 'Update ' + S.updateInfo.tag + ' available', s: 'Tap to install', a: 'goUpdate', g: 'app' });
+  if (S.testMode) A.push({ id: 'test', k: 'flask', c: 'data', t: 'Test mode is on', s: 'Your real data is hidden', a: 'testToggle', g: 'app' });
+  return A;
+}
+function alertSeen() { S.uiPrefs = S.uiPrefs || {}; S.uiPrefs.seen = S.uiPrefs.seen || {}; return S.uiPrefs.seen; }
+function alertNew() { const s = alertSeen(); return alertList().filter(a => !s[a.id]).length; }
+function alertRow(x) { const s = alertSeen(); return '<button class="al2' + (s[x.id] ? '' : ' un') + '" data-a="alertGo" data-v="' + esc(x.id) + '">' + nic(x.k, x.c, 38, 12, 19) + '<span><b>' + esc(x.t) + '</b><span>' + esc(x.s) + '</span></span>' + ico('right', 18) + '</button>'; }
+function vAlerts() {
+  const A = alertList(), s = alertSeen(), g = ui.alg || 'all', G = [['all', 'All'], ['iss', 'Issues'], ['ret', 'Returns'], ['stock', 'Stock'], ['app', 'App']];
+  const L = A.filter(x => g === 'all' || x.g === g), nw = L.filter(x => !s[x.id]), old = L.filter(x => s[x.id]);
+  let h = '<header class="top"><div><button class="btn sm ghost" data-a="back">‹ Back</button><h1 style="margin-top:10px">Alerts</h1><div class="sub">' + (alertNew() ? alertNew() + ' new' : 'All read') + '</div></div></header><main>';
+  h += '<div class="fch">' + G.map(([k, l]) => { const n = A.filter(x => k === 'all' || x.g === k).length; return '<button data-a="alg" data-v="' + k + '" class="' + (g === k ? 'on' : '') + '">' + l + '<i>' + n + '</i></button>'; }).join('') + '</div>';
+  if (nw.length) h += '<div class="row" style="justify-content:space-between"><div class="sect" style="margin:0">New</div><button class="lnk" data-a="alertsRead">Mark all read</button></div><div class="card rql">' + nw.map(alertRow).join('') + '</div>';
+  if (old.length) h += '<div class="sect">Earlier</div><div class="card rql">' + old.map(alertRow).join('') + '</div>';
+  if (!L.length) h += '<div class="card pad note" style="text-align:center">Nothing needs attention. All good.</div>';
+  h += '<div class="card pad col" style="gap:8px"><b>Pending counts as old after</b><div class="seg">' + [2, 3, 5, 7].map(n => '<button data-a="alDays" data-v="' + n + '" class="' + (alertDays() === n ? 'on' : '') + '">' + n + ' days</button>').join('') + '</div></div>';
+  return h + '</main>';
+}
+/* ---- tab views ---- */
+function injMain(html, extra) { const i = html.indexOf('<main'); if (i < 0) return extra + html; const j = html.indexOf('>', i); return html.slice(0, j + 1) + extra + html.slice(j + 1); }
+function issSeg(on) {
+  const PL = plan(), t = today(), R = requests().filter(r => r.date === t).map(r => Object.assign(r, reqState(r, PL))), open = R.filter(r => r.st !== 'done').length;
+  const pend = S.lines.filter(isPending).length, dn = S.entries.filter(e => entryDate(e) === t).length;
+  return '<div class="seg2"><button data-a="tab" data-v="iss" class="' + (on === 'iss' ? 'on' : '') + '">Today<i>' + open + '</i></button><button data-a="tab" data-v="pend" class="' + (on === 'pend' ? 'on' : '') + '">Pending<i>' + pend + '</i></button><button data-a="doneOpen">Done<i>' + dn + '</i></button></div>';
+}
+const tool = (a, k, cat, l, v) => '<button class="tl2" data-a="' + a + '"' + (v ? ' data-v="' + v + '"' : '') + '>' + nic(k, cat, 40, 13, 20) + '<span>' + l + '</span></button>';
+function issTools() {
+  return '<div class="tools2">' + tool('batchReq', 'grid', 'issue', 'Batch add') + tool('upload', 'up', 'issue', 'Upload') + tool('dBulk', 'pen', 'issue', 'Edit all') + tool('artsOpen', 'list', 'issue', 'Pending articles') +
+    tool('openSite', 'scr', 'cuims', 'Issue CUIMS') + tool('lkOpen', 'link', 'cuims', 'Link serials') + tool('vrList', 'shield', 'cuims', 'Verify on CUIMS') + tool('doneOpen', 'done', 'issue', 'Done list') + '</div>';
+}
+function vIss() {
+  ui._iss = true; let h; try { h = vHome().replace(/<section class="hero">[\s\S]*?<\/section>/, ''); } finally { ui._iss = false; }
+  const head = '<header class="top"><div><h1>Issues</h1><div class="sub">Requests, pending and done</div></div><button class="btn sm main" data-a="newReq">+ New issue</button></header>';
+  return head + injMain(h, issSeg('iss') + issTools());
+}
+function vIssPend() {
+  const h = vPend();
+  return h.indexOf('<main') >= 0 ? injMain(h, issSeg('pend')) : issSeg('pend') + h;
+}
+function vRet() {
+  const t = today(), T = S.returns.filter(r => retDay(r) === t), nr = S.returns.filter(r => !r.serial), wk = S.returns.filter(r => inR(retDay(r), isoAdd(t, -6), t));
+  let h = '<header class="top"><div><h1>Returns</h1><div class="sub">Store returns and the Return Register</div></div></header><main>';
+  h += '<div class="kgrid">' + kpi('ret', 'rep', 'Returned today', num(T.reduce((n, r) => n + r.items.length, 0)), 'articles · ' + T.length + ' entries', '<span class="dl2 eq">' + wk.length + ' this week</span>', series(7, d => S.returns.filter(r => retDay(r) === d).length), 'tab', 'ret') +
+    kpi('scr', 'cuims', 'On CUIMS', S.returns.length ? num(S.returns.length - nr.length) + ' of ' + num(S.returns.length) : '0', 'returns with a serial', nr.length ? '<span class="dl2 dn">' + nr.length + ' still to enter</span>' : '<span class="dl2 up">All entered</span>', series(7, d => S.returns.filter(r => retDay(r) === d && r.serial).length), 'tab', 'ret') + '</div>';
+  return h + vReg('return');
+}
+function vStk() {
+  const er = ERP().runs[0], ee = er && er.status === 'done' ? erpRows(er).filter(x => erpFOk('err', x)).length : null;
+  let zn = 0, xn = 0; try { zn = zwRows().filter(r => r.alert).length; } catch (e) {} try { xn = expiryRows().filter(r => r.left <= expDays()).length; } catch (e) {}
+  const tile = (a, k, cat, t, s, n, bd) => '<button class="tile2" data-a="' + a + '">' + nic(k, cat, 40, 13, 20) + (bd ? '<span class="bd2 ' + bd[0] + '">' + bd[1] + '</span>' : '') + '<b>' + t + '</b>' + (n != null ? '<span class="tn" style="color:' + CAT[cat][1] + '">' + n + '</span>' : '') + '<span class="ts2">' + s + '</span></button>';
+  let h = '<header class="top"><div><h1>Stock</h1><div class="sub">Ration Store · live stock, checks and counts</div></div></header><main>';
+  h += '<button class="srch2" data-a="tab" data-v="find">' + SV(NI.search, 20) + '<span>Search any item, slip or store…</span></button>';
+  h += stockCard();
+  h += '<div class="sect c-stock">Stock checks</div><div class="tgrid">' + tile('erpOpen', 'warn', 'stock', 'ERP Variance', ee == null ? 'Stock report vs Issue screen' : 'Last check · ' + fmtShort(isoOf(new Date(er.doneAt || er.at))), ee, ee ? ['r', 'Variance'] : null) +
+    tile('zwOpen', 'zero', 'stock', 'Zero-stock watch', 'Order-only articles', zn, zn ? ['r', 'Check'] : null) + tile('expOpen', 'clock', 'stock', 'Expiry Tracker', 'Within ' + expDays() + ' days', xn, xn ? ['y', 'Soon'] : null) + tile('stockOpen', 'search', 'stock', 'Live stock search', 'Needed vs free qty', null) + '</div>';
+  h += '<div class="sect c-count">Counting</div><div class="tgrid">' + tile('dCount', 'chk', 'count', 'Daily Count Cycle', 'Physical vs system', null) + tile('empOpen', 'emp', 'count', 'Employee Cycle Count', 'Staff count on paper · rounds', null) + '</div>';
+  h += '<button class="card row2" data-a="countLog">' + nic('hist', 'count', 40, 13, 20) + '<span><b>Count history</b><span>All past counts and differences</span></span>' + ico('right', 18) + '</button>';
+  return h + '</main>';
+}
+function vRep() {
+  const hub = '<div class="tools2" style="grid-template-columns:repeat(3,1fr)">' + tool('dData', 'dl', 'rep', 'Downloads') + tool('consOpen', 'rep', 'rep', 'Consumption') + tool('doneOpen', 'done', 'rep', 'Done list') +
+    tool('taskLog', 'tasks', 'rep', 'Task log') + tool('countLog', 'hist', 'count', 'Count history') + tool('vrList', 'shield', 'cuims', 'Verify on CUIMS') + '</div>';
+  return injMain(vReg(), hub);
+}
+
 function render() {
   const app = document.getElementById('app');
   const y = window.scrollY;
-  app.innerHTML = appBar() + (S.testMode ? '<div class="testbar"><span><b>TEST MODE</b> · your real data is safe and hidden. Cloud backup is paused. Entries submitted on CUIMS are still real.</span><button class="btn sm" data-a="testToggle">Exit</button></div>' : '') + (ui.view === 'linkReview' ? vLinkReview() : ui.view === 'vreport' ? vReport() : ui.view === 'vreports' ? vReportList() : ui.view === 'countList' ? vCountList() : ui.view === 'manage' ? vManage() : ui.view === 'stock' ? vStock() : ui.view === 'cons' ? vCons() : ui.view === 'arts' ? vArts() : ui.view === 'check' ? vCheck() : ui.view === 'done' ? vDone() : ui.view === 'expiry' ? vExpiry() : ui.view === 'zwatch' ? vZeroWatch() : ui.view === 'erp' ? vErp() : ui.view === 'zwRules' ? vZwRules() : ui.view === 'countStart' ? vCountStart() : ui.view === 'emp' ? vEmp() : ui.view === 'empStaff' ? vEmpStaff() : ui.view === 'empIgnore' ? vEmpIgnore() : ui.view === 'empSess' ? vEmpSess() : ui.view === 'empLog' ? vEmpLog() : ui.view === 'count' ? vCount() : ui.view === 'countLog' ? vCountLog() : ui.view === 'taskLog' ? vTaskLog() : ui.view === 'req' ? vReq() : ({ home: vHome, pend: vPend, reg: vReg, find: vFind, set: vSet })[ui.tab]());
-  document.querySelector('#tabs .in').innerHTML = TABS.map(([k, l]) => '<button data-a="tab" data-v="' + k + '" class="' + (ui.tab === k && !ui.view ? 'on' : '') + '" aria-label="' + l + '"><span class="nic">' + ICON[k] + '</span><span class="nl">' + l + '</span></button>').join('');
+  app.innerHTML = appBar() + (S.testMode ? '<div class="testbar"><span><b>TEST MODE</b> · your real data is safe and hidden. Cloud backup is paused. Entries submitted on CUIMS are still real.</span><button class="btn sm" data-a="testToggle">Exit</button></div>' : '') + (ui.view === 'alerts' ? vAlerts() : ui.view === 'linkReview' ? vLinkReview() : ui.view === 'vreport' ? vReport() : ui.view === 'vreports' ? vReportList() : ui.view === 'countList' ? vCountList() : ui.view === 'manage' ? vManage() : ui.view === 'stock' ? vStock() : ui.view === 'cons' ? vCons() : ui.view === 'arts' ? vArts() : ui.view === 'check' ? vCheck() : ui.view === 'done' ? vDone() : ui.view === 'expiry' ? vExpiry() : ui.view === 'zwatch' ? vZeroWatch() : ui.view === 'erp' ? vErp() : ui.view === 'zwRules' ? vZwRules() : ui.view === 'countStart' ? vCountStart() : ui.view === 'emp' ? vEmp() : ui.view === 'empStaff' ? vEmpStaff() : ui.view === 'empIgnore' ? vEmpIgnore() : ui.view === 'empSess' ? vEmpSess() : ui.view === 'empLog' ? vEmpLog() : ui.view === 'count' ? vCount() : ui.view === 'countLog' ? vCountLog() : ui.view === 'taskLog' ? vTaskLog() : ui.view === 'req' ? vReq() : ({ home: vDash, iss: vIss, pend: vIssPend, ret: vRet, stock: vStk, reg: vRep, find: vFind, set: vSet })[ui.tab]());
+  document.querySelector('#tabs .in').innerHTML = TABS.map(([k, l]) => '<button data-a="tab" data-v="' + k + '" class="' + ((ui.tab === k || TAB_OF[ui.tab] === k) && !ui.view ? 'on' : '') + '" aria-label="' + l + '"><span class="nic">' + ICON[k] + '</span><span class="nl">' + l + '</span></button>').join('');
   renderDrawer();
   paintSync();
   enhanceDates(document.getElementById('app'));
@@ -3176,7 +3363,7 @@ function loader(on, msg) {
   let el = document.getElementById('loader'); if (!el) { el = document.createElement('div'); el.id = 'loader'; document.body.appendChild(el); }
   if (!on) { el.className = ''; el.innerHTML = ''; return; }
   el.className = 'show';
-  el.innerHTML = '<div class="ldbox"><div class="ldorb"><span class="o1"></span><span class="o2"></span><span class="o3"></span><i class="sp s1"></i><i class="sp s2"></i><i class="sp s3"></i><img src="icon.png" alt=""></div><b>' + esc(msg || 'Working') + '</b><div class="lddots"><i></i><i></i><i></i></div><div class="ldbar"><i></i></div><small>JV Stock Issue</small></div>';
+  el.innerHTML = '<div class="ldbox"><div class="ldorb"><span class="o1"></span><span class="o2"></span><span class="o3"></span><i class="sp s1"></i><i class="sp s2"></i><i class="sp s3"></i><img src="icon.png" alt=""></div><b>' + esc(msg || 'Working') + '</b><div class="lddots"><i></i><i></i><i></i></div><div class="ldbar"><i></i></div><small>JV StoreOps</small></div>';
 }
 const skel = n => Array.from({ length: n || 3 }, () => '<div class="card pad skel"><i style="width:34%"></i><i style="width:72%"></i><i style="width:55%"></i></div>').join('');
 function uiPrompt(msg, value, okLabel) {
@@ -3500,7 +3687,7 @@ function vTargetsFor(scope) {
   return T;
 }
 async function startVerify(scope) {
-  if (!N) { toast('Open this inside the JV Stock Issue app.'); return; }
+  if (!N) { toast('Open this inside the JV StoreOps app.'); return; }
   const T = vTargetsFor(scope), noSer = scope.type === 'ret' && !T.length;
   if (noSer) { toast('This return has no Serial yet, so there is nothing to check on CUIMS.'); return; }
   const title = scope.type === 'req' ? 'Request ' + scope.id : scope.type === 'ret' ? 'Return ' + ((S.returns.find(r => String(r.id) === String(scope.id)) || {}).no || '') : 'All of ' + fmtLong(scope.id);
@@ -3631,7 +3818,7 @@ function shLink() {
   return h;
 }
 async function startLink(auto) {
-  const f = lkRange(ui.form); if (!N) { toast('Open this inside the JV Stock Issue app.'); return; }
+  const f = lkRange(ui.form); if (!N) { toast('Open this inside the JV StoreOps app.'); return; }
   const map = {}, T = [], seen = new Set();
   if (!auto) Object.entries(f.map || {}).forEach(([req, txt]) => String(txt).split(/[^\d]+/).filter(x => /^\d{3,9}$/.test(x)).forEach(sn => { (map[req] = map[req] || []).push(sn); if (!seen.has(sn)) { seen.add(sn); T.push({ key: 's' + sn, serial: sn, slip: '', from: usOf(f.cFrom), to: usOf(f.cTo) }); } }));
   if (!auto && !T.length) { toast('Type at least one Serial No.'); return; }
@@ -3748,7 +3935,7 @@ function showUndo() {
 window.jvSaved = (name, mime) => {
   let el = document.getElementById('dlg'); if (!el) { el = document.createElement('div'); el.id = 'dlg'; document.body.appendChild(el); }
   const pdf = /pdf/i.test(mime || name), xl = /sheet|excel|xls/i.test(mime || name);
-  el.innerHTML = '<div class="pkbg" data-sv="close"></div><div class="dlgbox savedbox" role="dialog" aria-modal="true"><div class="svhead"><span class="svic ' + (pdf ? 'pdf' : xl ? 'xls' : '') + '">' + (pdf ? 'PDF' : xl ? 'XLS' : 'FILE') + '</span><span><b>Saved</b><span>Downloads / JV Stock Issue</span></span></div>' +
+  el.innerHTML = '<div class="pkbg" data-sv="close"></div><div class="dlgbox savedbox" role="dialog" aria-modal="true"><div class="svhead"><span class="svic ' + (pdf ? 'pdf' : xl ? 'xls' : '') + '">' + (pdf ? 'PDF' : xl ? 'XLS' : 'FILE') + '</span><span><b>Saved</b><span>Downloads / JV StoreOps</span></span></div>' +
     '<div class="svname">' + esc(name) + '</div><div class="grid3"><button class="btn" data-sv="share">Share</button><button class="btn" data-sv="close">Close</button><button class="btn main" data-sv="open">Open</button></div></div>';
   el.querySelectorAll('[data-sv]').forEach(b => b.onclick = e => { e.stopPropagation(); const k = b.dataset.sv; el.innerHTML = ''; if (k === 'open' && N && N.openLastFile) N.openLastFile(); if (k === 'share' && N && N.shareLastFile) N.shareLastFile(); });
 };
@@ -4028,7 +4215,16 @@ document.addEventListener('click', async ev => {
   if (_busy && !(ui.locked && GUARDED.has(a))) { loader(true, _busy); await new Promise(r => setTimeout(r, 40)); }
   try {
   switch (a) {
-    case 'tab': ui.tab = v; ui.view = null; if (v === 'set') ui.setPage = null; render(); window.scrollTo(0, 0); break;
+    case 'tab': if (v === 'reg' && ui.tab !== 'reg') ui.reg.type = 'issue'; ui.tab = v; ui.view = null; if (v === 'set') ui.setPage = null; render(); window.scrollTo(0, 0); break;
+    case 'goSet': ui.tab = 'set'; ui.view = null; ui.setPage = null; render(); window.scrollTo(0, 0); break;
+    case 'dPer': ui.dper = v; render(); break;
+    case 'dFlt': ui.dflt = v; render(); break;
+    case 'gateSoon': toast('Gate pass comes in a future update.'); break;
+    case 'alerts': ui.view = 'alerts'; ui.alg = 'all'; render(); window.scrollTo(0, 0); break;
+    case 'alg': ui.alg = v; render(); break;
+    case 'alertsRead': { const sn = alertSeen(); alertList().forEach(x => sn[x.id] = 1); writeLocal(); render(); break; }
+    case 'alDays': S.uiPrefs = S.uiPrefs || {}; S.uiPrefs.alertDays = Number(v); writeLocal(); render(); break;
+    case 'alertGo': { const x = alertList().find(y => y.id === v); alertSeen()[v] = 1; writeLocal(); if (!x) { render(); break; } ui.view = null; if (x.a === 'tab') { ui.tab = x.v; render(); window.scrollTo(0, 0); } else { render(); const b = document.createElement('button'); b.dataset.a = x.a; if (x.v) b.dataset.v = x.v; b.style.display = 'none'; document.getElementById('app').appendChild(b); b.click(); } break; }
     case 'openSite': if (N) N.openSite(); else toast('Open this inside the app.'); break;
     case 'goUpdate': ui.tab = 'set'; ui.view = null; render(); setTimeout(() => { const u = document.getElementById('upd'); if (u) u.scrollIntoView(); }, 50); break;
     case 'upload': ui.upload = null; ui.sheet = { kind: 'upload' }; renderSheet(); break;
@@ -4126,7 +4322,7 @@ document.addEventListener('click', async ev => {
       undoArm('retBatchSave');
       G.forEach((g, i) => S.returns.push({ id: nid(), no: nextReturnNo(f.recvDate || today()), against: '1111', store: g.store, by: g.by, byName: rcvName(g.by), date: today(), recvDate: f.recvDate || today(), time: timeNow(), serial: '', remarks: '', enteredBy: { name: S.me.name || '', emp: S.me.emp || '' },
         items: g.rows.map(r => ({ code: r.code.toUpperCase(), name: itemName(r.code.toUpperCase()), uom: itemUom(r.code.toUpperCase()), qty: parseFloat(r.qty), remark: '' })) }));
-      ui.reg.type = 'return'; ui.reg.date = today(); save(); ui.sheet = null; renderSheet(); ui.tab = 'reg'; render(); break; }
+      ui.reg.type = 'return'; ui.reg.date = today(); save(); ui.sheet = null; renderSheet(); ui.tab = 'ret'; render(); break; }
     case 'mgOpen': ui.drawer = false; mgInit(); ui.view = 'manage'; render(); window.scrollTo(0, 0); break;
     case 'mgType': ui.mg.type = v; ui.mg.sel = {}; ui.mg.st = {}; render(); break;
     case 'mgF': ui.mg.showF = !ui.mg.showF; render(); break;
@@ -4261,7 +4457,7 @@ document.addEventListener('click', async ev => {
         undoArm('retBatchSave');
         f.groups.forEach(g => { const rec = { id: nid(), no: String(g.req).trim().toUpperCase(), against: '1111', store: g.store.toUpperCase(), by: g.rcv, byName: rcvName(g.rcv), date: today(), recvDate: f.date || today(), time: tm, serial: '', remarks: '', enteredBy: { name: S.me.name || '', emp: S.me.emp || '' },
           items: g.items.map(it => ({ code: it.code, name: it.name || itemName(it.code), uom: it.uom || itemUom(it.code), qty: parseFloat(it.qty), remark: '' })) }; S.returns.push(rec); made.push(rec); });
-        ui.tab = 'reg'; ui.reg.type = 'return'; save(); ui.sheet = null; renderSheet(); render(); if (v === 'cuims' && made[0]) startReturnJob(made[0]); break; }
+        ui.tab = 'ret'; ui.reg.type = 'return'; save(); ui.sheet = null; renderSheet(); render(); if (v === 'cuims' && made[0]) startReturnJob(made[0]); break; }
       { if (!(await consOk(ui.form.groups))) break; const f = ui.form; let n = 0; f.groups.forEach(g => reqFree(g.req));
       f.groups.forEach(g => { const st = g.store.toUpperCase(); g.items.forEach(it => { S.lines.push({ id: nid(), req: g.req.trim(), store: st, date: f.date || today(), code: it.code, qty: parseFloat(it.qty), rcv: g.rcv || '', slip: (g.slip || '').toUpperCase(), cons: (g.cons || []).slice(), irem: String(it.remark || '').trim(), remark: (g.remark || '').trim(), src: 'new', earlier: '', status: 'waiting', issued: [] }); n++; });
         if (!S.stores[st]) S.stores[st] = { rcv: g.rcv || '', rname: '' }; });
@@ -4521,7 +4717,7 @@ document.addEventListener('click', async ev => {
     case 'countDelOld': { if (!(await uiConfirm('Delete this old random count?', 'Delete', true))) { ui.pendUndo = null; break; } S.counts = S.counts.filter(c => String(c.id) !== String(v)); save(); ui.view = 'countLog'; render(); break; }
     case 'taskLog': ui.drawer = false; ui.view = 'taskLog'; render(); window.scrollTo(0, 0); break;
     case 'dUpload': ui.drawer = false; renderDrawer(); ui.upload = null; ui.sheet = { kind: 'upload' }; renderSheet(); break;
-    case 'dBulk': ui.drawer = false; renderDrawer(); document.querySelector('[data-a=bulkEdit]') ? document.querySelector('[data-a=bulkEdit]').click() : (ui.tab = 'home', render()); break;
+    case 'dBulk': ui.drawer = false; renderDrawer(); document.querySelector('[data-a=bulkEdit]') ? document.querySelector('[data-a=bulkEdit]').click() : (ui.tab = 'iss', render()); break;
     case 'dSite': ui.drawer = false; renderDrawer(); if (N) N.openSite(); break;
     case 'dMgr': ui.drawer = false; renderDrawer(); openLiveStock(); break;
     case 'dBackup': ui.drawer = false; renderDrawer(); if (S.sync.url) { ui.sheet = { kind: 'backups' }; loadBackups(); } else { ui.tab = 'set'; ui.setPage = 'cloud'; ui.view = null; render(); } break;
@@ -4573,7 +4769,7 @@ document.addEventListener('click', async ev => {
     case 'erpMore': ui.erp.more = true; { const y = window.scrollY; render(); window.scrollTo(0, y); } break;
     case 'erpPeek': { const r = erpRun(ui.erp.run); if (r) { ui.erp.peek = true; } render(); break; }
     case 'erpRetry': { const r = erpRun(ui.erp.run); if (r) { r.err = ''; erpMgr(r); } break; }
-    case 'erpResume': { const r = erpRun(ui.erp.run); if (r) { if (r.status === 'stopped') { r.status = r.hs ? 'iss' : r.rs ? 'hs' : 'rs'; save(); } if (r.status === 'iss') { render(); erpIssue(r); } else erpMgr(r); } break; }
+    case 'erpResume': { const r = erpRun(ui.erp.run); if (r) { if (r.status === 'stopped') { r.status = r.rs ? 'iss' : 'rs'; if (r.rs && !r.hs) r.hs = { at: r.rs.at, items: {}, n: 0, none: true }; save(); } if (r.status === 'iss') { render(); erpIssue(r); } else erpMgr(r); } break; }
     case 'erpStop': { const r = erpRun(ui.erp.run); if (r && await uiConfirm('Stop this ERP Variance check? What is already checked stays saved.', 'Stop', true)) { r.status = 'stopped'; save(); render(); } break; }
     case 'erpExport': busy(true, 'Making the report'); setTimeout(() => { try { openExport('erp'); } finally { busy(false); } }, 30); break;
     case 'erpPick': ui.sheet = { kind: 'zwAdd', q: '', by: 'both', sel: (ui.erpS.pick || []).slice(), erp: true }; renderSheet(); setTimeout(() => { const i = document.querySelector('[data-zwadd]'); if (i) i.focus(); }, 60); break;
