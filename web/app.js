@@ -1118,7 +1118,7 @@ function vSet() {
     const cred = (w, title) => { const c = ci[w] || {}; const f = (ui.cred || {})[w] || {};
       return '<div class="card pad col"><h3>' + title + ' login</h3><div class="grid2"><label class="f">User ID<input type="text" data-cr="' + w + '|u" value="' + esc(f.u != null ? f.u : c.u || '') + '" autocomplete="off" autocapitalize="none"></label><label class="f">Password<input type="password" data-cr="' + w + '|p" value="' + esc(f.p || '') + '" placeholder="' + (c.has ? 'saved (type to change)' : '') + '" autocomplete="new-password"></label></div>' +
         '<label class="chk"><input type="checkbox" data-a="credAuto" data-v="' + w + '"' + ((f.auto != null ? f.auto : c.auto !== false) ? ' checked' : '') + '> Log in by itself (fills and taps Login)</label><div class="grid2"><button class="btn main" data-a="credSave" data-v="' + w + '">Save</button><button class="btn" data-a="credDel" data-v="' + w + '"' + (c.has || c.u ? '' : ' disabled') + '>Remove</button></div></div>'; };
-    h += cred('emp', 'Issue CUIMS (your emp ID)') + cred('mgr', 'Manager CUIMS · Ration Store') + '<div class="note" style="margin-top:-4px">After the manager login, the store popup comes. JV picks Ration Store and presses GO by itself.</div>';
+    h += cred('emp', 'Issue CUIMS (your emp ID)') + cred('mgr', 'Manager CUIMS · Ration Store') + '<div class="note" style="margin-top:-4px">This ID opens Ration Store directly. If a store popup ever shows, JV picks Ration Store and presses GO.</div>';
     h += '<div class="note">Saved only on this phone (private app storage). Never included in cloud backups or exports. If CUIMS shows a captcha, the app fills ID and password and leaves the Login tap to you.</div>';
     { const c = autoStockCfg();
       h += '<div class="card pad col"><h3>Live stock auto update</h3><label class="chk"><input type="checkbox" data-a="autoStockTog"' + (c.on ? ' checked' : '') + '> When I tap Live stock, fetch the stock report by itself</label>' +
@@ -1198,12 +1198,203 @@ function saveBlobB64(b64, name, mime) {
   const a = document.createElement('a'); a.href = 'data:' + mime + ';base64,' + b64; a.download = name; a.click();
 }
 const XMIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
-function saveWb(sheets, name) {
-  if (!window.XLSX) { toast('Excel tools not loaded yet. Check internet and try again.'); return; }
-  const wb = XLSX.utils.book_new();
-  sheets.forEach(([n, rows]) => { const R = rows.length ? rows : [{ Note: 'No data' }], ws = XLSX.utils.json_to_sheet(R), K = Object.keys(R[0] || {});
-    ws['!cols'] = K.map(k => ({ wch: Math.min(48, Math.max(String(k).length, ...R.slice(0, 400).map(r => String(r[k] == null ? '' : r[k]).length)) + 2) })); XLSX.utils.book_append_sheet(wb, ws, n); });
-  saveBlobB64(XLSX.write(wb, { type: 'base64', bookType: 'xlsx' }), name, XMIME);
+/* ---------------- JV Excel writer: styled .xlsx without any library ---------------- */
+const XLW = (() => {
+  const enc = s => new TextEncoder().encode(s);
+  const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '');
+  let CRCT = null;
+  function crc32(b) { if (!CRCT) { CRCT = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; CRCT[n] = c >>> 0; } }
+    let c = 0xFFFFFFFF; for (let i = 0; i < b.length; i++) c = CRCT[(c ^ b[i]) & 0xFF] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
+  function zip(files) { // store-only zip
+    const parts = [], cen = []; let off = 0;
+    const u16 = n => [n & 255, (n >>> 8) & 255], u32 = n => [n & 255, (n >>> 8) & 255, (n >>> 16) & 255, (n >>> 24) & 255];
+    files.forEach(([name, data]) => { const nb = enc(name), d = typeof data === 'string' ? enc(data) : data, crc = crc32(d);
+      const lh = [0x50, 0x4b, 3, 4, ...u16(20), ...u16(0x0800), ...u16(0), ...u16(0), ...u16(0x21), ...u32(crc), ...u32(d.length), ...u32(d.length), ...u16(nb.length), ...u16(0)];
+      parts.push(new Uint8Array(lh), nb, d);
+      cen.push(new Uint8Array([0x50, 0x4b, 1, 2, ...u16(20), ...u16(20), ...u16(0x0800), ...u16(0), ...u16(0), ...u16(0x21), ...u32(crc), ...u32(d.length), ...u32(d.length), ...u16(nb.length), ...u16(0), ...u16(0), ...u16(0), ...u16(0), ...u32(0), ...u32(off)]), nb);
+      off += lh.length + nb.length + d.length; });
+    const cs = cen.reduce((n, a) => n + a.length, 0);
+    const end = new Uint8Array([0x50, 0x4b, 5, 6, 0, 0, 0, 0, ...u16(files.length), ...u16(files.length), ...u32(cs), ...u32(off), 0, 0]);
+    const all = parts.concat(cen, [end]), out = new Uint8Array(all.reduce((n, a) => n + a.length, 0)); let p = 0; all.forEach(a => { out.set(a, p); p += a.length; }); return out;
+  }
+  function colL(i) { let s = ''; i++; while (i) { const r = (i - 1) % 26; s = String.fromCharCode(65 + r) + s; i = Math.floor((i - 1) / 26); } return s; }
+  /* style registry */
+  function Styles() {
+    const fonts = ['<font><sz val="10"/><name val="Arial"/><family val="2"/></font>'], fills = ['<fill><patternFill patternType="none"/></fill>', '<fill><patternFill patternType="gray125"/></fill>'], borders = ['<border><left/><right/><top/><bottom/><diagonal/></border>'], fmts = [], xfs = ['<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'], keys = {};
+    const idx = (arr, x) => { let i = arr.indexOf(x); if (i < 0) { arr.push(x); i = arr.length - 1; } return i; };
+    const hex = c => 'FF' + String(c || '000000').replace('#', '').toUpperCase();
+    function id(s) { s = s || {}; const k = JSON.stringify(s); if (k in keys) return keys[k];
+      const f = '<font>' + (s.b ? '<b/>' : '') + (s.i ? '<i/>' : '') + '<sz val="' + (s.sz || 10) + '"/><color rgb="' + hex(s.c || '14161A') + '"/><name val="Arial"/><family val="2"/></font>';
+      const fi = s.bg ? '<fill><patternFill patternType="solid"><fgColor rgb="' + hex(s.bg) + '"/><bgColor indexed="64"/></patternFill></fill>' : null;
+      const bd = s.bd ? '<border>' + ['left', 'right', 'top', 'bottom'].map(k => s.bd[k] ? '<' + k + ' style="' + s.bd[k][0] + '"><color rgb="' + hex(s.bd[k][1]) + '"/></' + k + '>' : '<' + k + '/>').join('') + '<diagonal/></border>' : null;
+      let nf = 0; if (s.nf) { const j = fmts.indexOf(s.nf); nf = 164 + (j < 0 ? (fmts.push(s.nf) - 1) : j); }
+      const al = s.h || s.v || s.wrap || s.ind ? '<alignment' + (s.h ? ' horizontal="' + s.h + '"' : '') + ' vertical="' + (s.v || 'center') + '"' + (s.wrap ? ' wrapText="1"' : '') + (s.ind ? ' indent="' + s.ind + '"' : '') + '/>' : '<alignment vertical="center"/>';
+      const x = '<xf numFmtId="' + nf + '" fontId="' + idx(fonts, f) + '" fillId="' + (fi ? idx(fills, fi) : 0) + '" borderId="' + (bd ? idx(borders, bd) : 0) + '" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"' + (nf ? ' applyNumberFormat="1"' : '') + '>' + al + '</xf>';
+      xfs.push(x); return keys[k] = xfs.length - 1; }
+    function xml() { return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
+      (fmts.length ? '<numFmts count="' + fmts.length + '">' + fmts.map((f, i) => '<numFmt numFmtId="' + (164 + i) + '" formatCode="' + esc(f) + '"/>').join('') + '</numFmts>' : '') +
+      '<fonts count="' + fonts.length + '">' + fonts.join('') + '</fonts><fills count="' + fills.length + '">' + fills.join('') + '</fills><borders count="' + borders.length + '">' + borders.join('') + '</borders>' +
+      '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="' + xfs.length + '">' + xfs.join('') + '</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>'; }
+    return { id, xml };
+  }
+  /* sheet: { name, widths:[chars], rows:[{h, cells:[{v,f,s}|null]}], merges:['A1:C1'], freeze: rowNumber (rows above stay), filter:'A9:H40', printTitle: rowNumber, landscape } */
+  function sheetXml(sh, st) {
+    let x = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">';
+    x += '<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>';
+    x += '<sheetViews><sheetView workbookViewId="0" showGridLines="0">' + (sh.freeze ? '<pane ySplit="' + sh.freeze + '" topLeftCell="A' + (sh.freeze + 1) + '" activePane="bottomLeft" state="frozen"/><selection pane="bottomLeft" activeCell="A' + (sh.freeze + 1) + '" sqref="A' + (sh.freeze + 1) + '"/>' : '') + '</sheetView></sheetViews>';
+    x += '<sheetFormatPr defaultRowHeight="15"/><cols>' + sh.widths.map((w, i) => '<col min="' + (i + 1) + '" max="' + (i + 1) + '" width="' + Math.round(w * 100) / 100 + '" customWidth="1"/>').join('') + '</cols><sheetData>';
+    sh.rows.forEach((r, ri) => { x += '<row r="' + (ri + 1) + '"' + (r.h ? ' ht="' + r.h + '" customHeight="1"' : '') + '>';
+      (r.cells || []).forEach((c, ci) => { if (!c) return; const ref = colL(ci) + (ri + 1), s = c.s ? ' s="' + st.id(c.s) + '"' : '';
+        if (c.f) x += '<c r="' + ref + '"' + s + '><f>' + esc(c.f) + '</f></c>';
+        else if (c.v === '' || c.v == null) x += '<c r="' + ref + '"' + s + '/>';
+        else if (typeof c.v === 'number' && isFinite(c.v)) x += '<c r="' + ref + '"' + s + '><v>' + c.v + '</v></c>';
+        else x += '<c r="' + ref + '"' + s + ' t="inlineStr"><is><t xml:space="preserve">' + esc(c.v) + '</t></is></c>'; });
+      x += '</row>'; });
+    x += '</sheetData>';
+    if (sh.filter) x += '<autoFilter ref="' + sh.filter + '"/>';
+    if (sh.merges && sh.merges.length) x += '<mergeCells count="' + sh.merges.length + '">' + sh.merges.map(m => '<mergeCell ref="' + m + '"/>').join('') + '</mergeCells>';
+    x += '<pageMargins left="0.4" right="0.4" top="0.5" bottom="0.6" header="0.3" footer="0.3"/><pageSetup paperSize="9" orientation="' + (sh.landscape ? 'landscape' : 'portrait') + '" fitToWidth="1" fitToHeight="0"/>';
+    x += '<headerFooter><oddFooter>&amp;R&amp;8Page &amp;P of &amp;N</oddFooter></headerFooter></worksheet>';
+    return x;
+  }
+  function book(sheets) {
+    const st = Styles(), used = {};
+    sheets.forEach(sh => { let n = String(sh.name || 'Sheet').replace(/[\\\/\?\*\[\]:]/g, ' ').slice(0, 31).trim() || 'Sheet', k = 2; while (used[n.toLowerCase()]) n = n.slice(0, 28) + ' ' + k++; used[n.toLowerCase()] = 1; sh.name = n; });
+    const ws = sheets.map(sh => sheetXml(sh, st));
+    const dn = []; sheets.forEach((sh, i) => { const q = "'" + sh.name.replace(/'/g, "''") + "'"; if (sh.filter) { const [a, b] = sh.filter.split(':'); dn.push('<definedName name="_xlnm._FilterDatabase" localSheetId="' + i + '" hidden="1">' + esc(q + '!$' + a.replace(/(\d+)/, '\$$1') + ':$' + b.replace(/(\d+)/, '\$$1')) + '</definedName>'); }
+      if (sh.printTitle) dn.push('<definedName name="_xlnm.Print_Titles" localSheetId="' + i + '">' + esc(q + '!$' + sh.printTitle + ':$' + sh.printTitle) + '</definedName>'); });
+    const files = [
+      ['[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>' + sheets.map((s, i) => '<Override PartName="/xl/worksheets/sheet' + (i + 1) + '.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>').join('') + '</Types>'],
+      ['_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>'],
+      ['xl/workbook.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><bookViews><workbookView/></bookViews><sheets>' + sheets.map((s, i) => '<sheet name="' + esc(s.name) + '" sheetId="' + (i + 1) + '" r:id="rId' + (i + 1) + '"/>').join('') + '</sheets>' + (dn.length ? '<definedNames>' + dn.join('') + '</definedNames>' : '') + '<calcPr calcId="191029" fullCalcOnLoad="1"/></workbook>'],
+      ['xl/_rels/workbook.xml.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' + sheets.map((s, i) => '<Relationship Id="rId' + (i + 1) + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet' + (i + 1) + '.xml"/>').join('') + '<Relationship Id="rId' + (sheets.length + 1) + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>'],
+      ['xl/styles.xml', st.xml()]].concat(ws.map((x, i) => ['xl/worksheets/sheet' + (i + 1) + '.xml', x]));
+    return zip(files);
+  }
+  function b64(u8) { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); }
+  /* ---------- report sheet in the JV look ----------
+     spec: { name, title, sub, when:[date, hrs], pills:[[label, value, color]], cols:[{head, align, num, w, total}], rows:[[values]], colorOf(rowIdx, colIdx, value) -> {c, b}, total:true, freeze:true, filter:true, stripe:true, bare:false, landscape } */
+  const INK = '14161A', GR = '6B6F76', LN = 'D6D6DB', HD = '2C2E33', ALT = 'F9F9FA';
+  function textLen(v) { return String(v == null ? '' : v).split('\n').reduce((m, l) => Math.max(m, l.length), 0); }
+  function report(sp) {
+    const C = sp.cols, n = C.length, rows = [], merges = [], R = sp.rows || [];
+    const widths = C.map((c, i) => c.w || Math.min(46, Math.max(5, Math.ceil(c.head.length > 14 ? Math.max(c.head.length * 0.62, ...c.head.split(' ').map(w => w.length * 1.3)) : textLen(c.head) * 1.3) + 3, ...R.slice(0, 500).map(r => Math.ceil(textLen(r[i]) * (c.bold ? 1.18 : 1.05)) + 2))));
+    const row = (cells, h) => { rows.push({ cells, h }); return rows.length; };
+    if (!sp.bare) {
+      const dc = n >= 3 ? 2 : 1, tc = Math.max(1, n - dc);
+      row([{ v: sp.title || '', s: { b: 1, sz: 18 } }].concat(Array(tc - 1).fill(null), [{ v: (sp.when || [])[0] || '', s: { b: 1, sz: 12, h: 'right' } }]), 30);
+      row([{ v: sp.sub || '', s: { sz: 10, c: GR } }].concat(Array(tc - 1).fill(null), [{ v: (sp.when || [])[1] || '', s: { sz: 10, c: GR, h: 'right' } }]), 17);
+      if (tc > 1) { merges.push('A1:' + colL(tc - 1) + '1', 'A2:' + colL(tc - 1) + '2'); }
+      if (dc > 1) { merges.push(colL(tc) + '1:' + colL(n - 1) + '1', colL(tc) + '2:' + colL(n - 1) + '2'); }
+      row(Array.from({ length: n }, () => ({ v: '', s: { bd: { bottom: ['medium', INK] } } })), 6);
+      const P = (sp.pills || []).filter(p => p);
+      if (P.length) {
+        row([], 8);
+        const cum = [0]; widths.forEach(w => cum.push(cum[cum.length - 1] + w)); const tot = cum[n], np = Math.min(P.length, n), cuts = [0];
+        for (let k = 1; k < np; k++) { const tgt = tot * k / np; let best = -1, bd = 1e9; for (let j = cuts[k - 1] + 1; j <= n - (np - k); j++) { const d = Math.abs(cum[j] - tgt); if (d < bd) { bd = d; best = j; } } cuts.push(best); }
+        cuts.push(n); const G = []; for (let k = 0; k < np; k++) G.push(Array.from({ length: cuts[k + 1] - cuts[k] }, (_, q) => cuts[k] + q)); P.length = np;
+        const lab = Array(n).fill(null), val = Array(n).fill(null), r1 = rows.length + 1, r2 = r1 + 1;
+        G.forEach((g, k) => { const a = g[0], b = g[g.length - 1], p = P[k];
+          g.forEach(ci => { const L = ci === a, Rr = ci === b; lab[ci] = { v: ci === a ? String(p[0]).toUpperCase() : '', s: { sz: 8, c: GR, ind: 1, v: 'bottom', bd: { top: ['thin', LN], left: L ? ['thin', LN] : 0, right: Rr ? ['thin', LN] : 0 } } };
+            val[ci] = { v: ci === a ? (typeof p[1] === 'number' ? p[1] : String(p[1])) : '', s: { b: 1, sz: 14, c: p[2] || INK, ind: 1, h: 'left', nf: typeof p[1] === 'number' ? '#,##0' : 0, bd: { bottom: ['thin', LN], left: L ? ['thin', LN] : 0, right: Rr ? ['thin', LN] : 0 } } }; });
+          if (b > a) merges.push(colL(a) + r1 + ':' + colL(b) + r1, colL(a) + r2 + ':' + colL(b) + r2); });
+        row(lab, 17); row(val, 26);
+      }
+      row([], 10);
+    }
+    const hr = row(C.map(c => ({ v: c.head, s: { b: 1, c: 'FFFFFF', bg: HD, h: c.align || 'left', wrap: 1 } })), sp.bare ? 22 : 30);
+    R.forEach((r, ri) => { const alt = sp.stripe !== false && ri % 2 === 1;
+      row(C.map((c, ci) => { let v = r[ci]; if (v == null) v = ''; const k = sp.colorOf ? sp.colorOf(ri, ci, v) || {} : {};
+        if (c.num && typeof v === 'string' && /^[+\-]?[\d,]+(\.\d+)?$/.test(v.trim()) && v.trim() !== '') v = Number(v.replace(/,/g, ''));
+        const s = { c: k.c || INK, b: k.b || c.bold ? 1 : 0, h: c.align || (typeof v === 'number' ? 'right' : 'left'), bd: { bottom: ['thin', LN] }, wrap: String(v).indexOf('\n') >= 0 ? 1 : 0 };
+        if (alt) s.bg = ALT; if (typeof v === 'number') { const dec = !Number.isInteger(v); s.nf = c.signed ? (dec ? '+#,##0.00;-#,##0.00;0' : '+#,##0;-#,##0;0') : dec ? '#,##0.00' : '#,##0'; }
+        return { v, s }; })); });
+    const last = rows.length;
+    if (sp.total && R.length && C.some(c => c.total)) {
+      const fi = C.findIndex(c => c.total), lab = Math.max(0, fi - 1);
+      row(C.map((c, ci) => c.total ? { f: 'SUBTOTAL(9,' + colL(ci) + (hr + 1) + ':' + colL(ci) + last + ')', s: { b: 1, h: 'right', nf: R.some(r => { const x = Number(String(r[ci]).replace(/,/g, '')); return isFinite(x) && !Number.isInteger(x); }) ? '#,##0.00' : '#,##0', bd: { top: ['medium', INK] } } } : { v: ci === lab && fi > 0 ? 'Total' : '', s: { b: 1, h: 'right', bd: { top: ['medium', INK] } } }), 20);
+    }
+    return { name: sp.name || sp.title || 'Sheet', widths, rows, merges, freeze: sp.freeze !== false ? hr : 0, filter: sp.filter !== false && R.length ? 'A' + hr + ':' + colL(n - 1) + last : '', printTitle: hr, landscape: !!sp.landscape };
+  }
+  return { book, b64, report, colL };
+})();
+
+/* ---------- Excel look for every report (title, top boxes, columns, renames) ---------- */
+const XL_PC = { Match: '1A8045', Excess: 'BF263B', Short: '2954BF', 'Not on Issue': 'B36B00', Ready: '1A8045' };
+const XL_TOT = /^(Items|Qty|Articles|Times|Issued|Pending|Rows)$/;
+function xlNowWhen() { const n = new Date().toISOString(); return [mdy(n), hrs(n)]; }
+function xlCols(p, D) {
+  let L; if (p.xsame !== false) L = orderedCols(p, D).filter(c => colOn(p, c[0]));
+  else { const q = { order: p.xorder || [], cols: p.xcols || {} }; L = orderedCols(q, D).filter(c => q.cols[c[0]] !== false); }
+  const base = {}; D.cols.forEach(([k, l]) => base[k] = l);
+  return L.map(([k]) => [k, (p.ren && p.ren[k] && p.ren[k].n) || base[k], base[k]]);
+}
+function xlPillsAll(type, D) {
+  const A = (D.chips || []).map(([k, v]) => ({ id: k, l: k, v }));
+  const by = {}; D.cols.forEach(([k, l]) => by[l] = k); const vals = k => D.rows.map(r => cellText(r[k], ', '));
+  const has = l => A.some(a => a.l === l);
+  if (by.Store && !has('Stores')) A.push({ id: 'Stores', l: 'Stores', v: new Set(vals(by.Store).filter(Boolean)).size, x: 1 });
+  const sk = by['Slip No'] || by.Slips; if (sk && !has('Slips')) A.push({ id: 'Slips', l: 'Slips', v: vals(sk).flatMap(s => s.split(/,\s*|\n/)).filter(s => s && s !== '–').length, x: 1 });
+  const rk = by['Serial No'] || by.Serials; if (rk) { const n = vals(rk).flatMap(s => s.split(/,\s*|\n/)).map(Number).filter(x => x > 0); if (n.length) A.push({ id: 'Serial range', l: 'Serial range', v: Math.min(...n) + '–' + Math.max(...n), x: 1 }); }
+  const qk = by.Qty; if (qk && !has('Total qty')) A.push({ id: 'Total qty', l: 'Total qty', v: Math.round(D.rows.reduce((s, r) => s + (Number(r[qk]) || 0), 0) * 1000) / 1000, x: 1 });
+  const xp = rptPref(type).xp || {}, o = xp.order || [], off = xp.off || {}, on = xp.on || {};
+  return A.sort((a, b) => { const i = o.indexOf(a.id), j = o.indexOf(b.id); return (i < 0 ? 99 + A.indexOf(a) : i) - (j < 0 ? 99 + A.indexOf(b) : j); }).map(a => Object.assign(a, { on: a.x ? !!on[a.id] : !off[a.id] }));
+}
+function xlNumLike(v) { return typeof v === 'number' || (typeof v === 'string' && /^[+\-]?[\d,]*\d(\.\d+)?$/.test(v.trim())); }
+function xlSpecFor(name, title, sub, pills, cols, rows, opt) {
+  opt = opt || {};
+  const C = cols.map(([k, l, orig], ci) => { const vals = rows.map(r => r[ci]).filter(v => v !== '' && v != null && v !== '–' && v !== '-'), num = vals.length > 0 && vals.every(xlNumLike) && !/^(#|Request No|Slip No|Serial No|Serials|Slips|Return No|Against|Against Issue No|Emp code|Request No\.|Item code|Code)$/i.test(orig || l);
+    const ol = orig || l; return { head: l, num, align: ol === '#' ? 'center' : /^(UOM|Time|Result|Status|Times)$/.test(ol) ? 'center' : num ? 'right' : 'left', bold: /^(Store|Item|Item Name)$/.test(ol), signed: /^(Variance|Difference)$/.test(ol), total: num && XL_TOT.test(ol) }; });
+  const ri = cols.findIndex(c => /^(Result|Status)$/.test(c[2] || c[1])), vi = cols.findIndex(c => /^(Variance|Difference)$/.test(c[2] || c[1]));
+  const colorOf = (r, ci, v) => { if (ci !== ri && ci !== vi) return null; const res = ri >= 0 ? String(rows[r][ri]) : ''; let k = Object.keys(XL_PC).find(x => res.indexOf(x) === 0);
+    if (!k && ci === vi) { const s = String(v).trim(); k = /^\+/.test(s) ? 'Excess' : /^-/.test(s) && s !== '-' ? 'Short' : null; } return k ? { c: XL_PC[k], b: 1 } : null; };
+  return { name, title, sub, when: xlNowWhen(), pills: pills.map(a => [a.l, a.v, XL_PC[a.l] || null]), cols: C, rows, colorOf, total: opt.total !== false, freeze: opt.freeze !== false, filter: opt.filter !== false, stripe: opt.stripe !== false, landscape: !!opt.landscape, bare: !!opt.bare };
+}
+function xlPlainSheet(name, objs, opt) {
+  opt = opt || {}; const R = objs.length ? objs : [{ Note: 'No data' }], K = Object.keys(R[0] || {});
+  return XLW.report(xlSpecFor(name, opt.title || name, opt.sub == null ? (S.me.storeName || '') : opt.sub, [], K.map(k => [k, k, k]), R.map(r => K.map(k => cellText(r[k], ', '))), opt));
+}
+function xlSave(sheets, name) { saveBlobB64(XLW.b64(XLW.book(sheets)), name, XMIME); }
+function xlReport(type) {
+  const p = rptPref(type), D = reportDef(type), cols = xlCols(p, D), pills = xlPillsAll(type, D).filter(a => a.on);
+  const title = p.xt || (rngOn(type) ? p.title.replace(/^Daily\s+/i, '') : p.title), sub = p.xs != null && p.xs !== '' ? p.xs : [p.sub, D.sub2].filter(Boolean).join(' · ');
+  return XLW.report(xlSpecFor(REPORTS[type].name, title, sub, pills, cols, D.rows.map(r => cols.map(c => cellText(r[c[0]], ', '))), { total: p.xtot !== false, freeze: p.xfrz !== false, filter: p.xflt !== false, stripe: p.xstr !== false, landscape: p.orient === 'l' }));
+}
+function xlPreview(type) {
+  const p = rptPref(type), D = reportDef(type), cols = xlCols(p, D), pills = xlPillsAll(type, D).filter(a => a.on), title = p.xt || p.title, sub = p.xs != null && p.xs !== '' ? p.xs : [p.sub, D.sub2].filter(Boolean).join(' · ');
+  const rows = D.rows.slice(0, 6).map(r => cols.map(c => cellText(r[c[0]], ', ')));
+  let h = '<div class="xlpv"><div class="xt"><b>' + esc(title) + '</b><span>' + esc(xlNowWhen()[0]) + '</span></div><div class="xs">' + esc(sub) + '</div><div class="xl"></div>';
+  if (pills.length) h += '<div class="xp">' + pills.map(a => '<div><span>' + esc(String(a.l).toUpperCase()) + '</span><b style="color:#' + (XL_PC[a.l] || '14161A') + '">' + esc(String(typeof a.v === 'number' ? num(a.v) : a.v)) + '</b></div>').join('') + '</div>';
+  h += '<div class="xw"><table><tr>' + cols.map(c => '<th>' + esc(c[1]) + '</th>').join('') + '</tr>' + rows.map((r, i) => '<tr' + (i % 2 && p.xstr !== false ? ' class="a"' : '') + '>' + r.map(v => '<td>' + esc(v) + '</td>').join('') + '</tr>').join('') + '</table></div>';
+  return h + (D.rows.length > 6 ? '<div class="xm">… ' + D.rows.length + ' rows in all</div>' : '') + '</div>';
+}
+function shExcel(type) {
+  const p = rptPref(type), D = reportDef(type), A = xlPillsAll(type, D), same = p.xsame !== false, cols = xlCols(p, D), ed = ui.sheet.ren;
+  const allX = same ? orderedCols(p, D).filter(c => colOn(p, c[0])) : orderedCols({ order: p.xorder || [], cols: p.xcols || {} }, D), xc = p.xcols || {};
+  const base = {}; D.cols.forEach(([k, l]) => base[k] = l); const nm = k => (p.ren && p.ren[k] && p.ren[k].n) || base[k];
+  let h = '<div class="card pad col"><h3>Title</h3><label class="f">Title<input type="text" data-rp="xt" placeholder="' + esc(p.title) + '" value="' + esc(p.xt || '') + '"></label><label class="f">Subtitle<input type="text" data-rp="xs" placeholder="' + esc([p.sub, D.sub2].filter(Boolean).join(' · ')) + '" value="' + esc(p.xs || '') + '"></label><div class="note">Leave empty to use the same as the PDF.</div></div>';
+  h += '<div class="card pad col" style="gap:8px"><div class="row"><h3>Top boxes</h3><span class="note">' + A.filter(a => a.on).length + ' of ' + A.length + ' on</span></div>' + (A.length ? A.map((a, i) => '<div class="xpl' + (a.on ? ' on' : '') + '"><label class="chk" style="flex:1;min-height:40px"><input type="checkbox" data-a="xPill" data-k="' + esc(a.id) + '"' + (a.on ? ' checked' : '') + '> <b>' + esc(a.l) + '</b></label><span class="note">' + esc(String(typeof a.v === 'number' ? num(a.v) : a.v)) + '</span>' +
+    '<button class="xbtn" data-a="xPillMv" data-k="' + esc(a.id) + '" data-d="-1"' + (i ? '' : ' disabled') + ' aria-label="Move up">' + ico('up', 18) + '</button><button class="xbtn" data-a="xPillMv" data-k="' + esc(a.id) + '" data-d="1"' + (i < A.length - 1 ? '' : ' disabled') + ' aria-label="Move down">' + ico('down', 18) + '</button></div>').join('') : '<div class="note">This report has no boxes.</div>') + '</div>';
+  h += '<div class="card" style="overflow:hidden"><div class="pad row"><h3>Columns</h3><span class="note">Tap a name to rename</span></div>' +
+    '<label class="chk" style="padding:0 14px 8px"><input type="checkbox" data-a="xSame"' + (same ? ' checked' : '') + '> Same columns as PDF' + '</label>' +
+    (same ? '<div class="note" style="padding:0 14px 8px">Tick and order them in the PDF tab, or turn this off to choose Excel columns on their own.</div>' : '') +
+    allX.map(([k], i) => { const on = same || xc[k] !== false, rn = p.ren && p.ren[k];
+      return '<div class="line" style="flex-direction:row;align-items:center;gap:8px;padding:8px 14px">' + (same ? '' : '<input type="checkbox" class="xck" data-a="xCol" data-k="' + esc(k) + '"' + (on ? ' checked' : '') + ' aria-label="Include">') +
+        '<button class="xnm' + (on ? '' : ' off') + '" data-a="xRen" data-k="' + esc(k) + '"><b>' + esc(nm(k)) + ' ' + SV(NI.pen, 14) + '</b>' + (rn ? '<span>was “' + esc(base[k]) + '”' + (rn.pdf ? ' · PDF too' : '') + '</span>' : '') + '</button>' +
+        (same ? '' : '<button class="xbtn" data-a="xColMv" data-k="' + esc(k) + '" data-d="-1"' + (i ? '' : ' disabled') + ' aria-label="Move up">' + ico('up', 18) + '</button><button class="xbtn" data-a="xColMv" data-k="' + esc(k) + '" data-d="1"' + (i < allX.length - 1 ? '' : ' disabled') + ' aria-label="Move down">' + ico('down', 18) + '</button>') + '</div>' +
+        (ed === k ? '<div class="xren"><label class="f">Header in Excel<input type="text" id="xrenin" value="' + esc(nm(k)) + '"></label><label class="chk"><input type="checkbox" id="xrenpdf"' + (rn && rn.pdf ? ' checked' : '') + '> Use the same name in the PDF</label><div class="grid2"><button class="btn sm" data-a="xRenBack" data-k="' + esc(k) + '">Back to “' + esc(base[k]) + '”</button><button class="btn sm main" data-a="xRenSave" data-k="' + esc(k) + '">Save</button></div></div>' : ''); }).join('') + '</div>';
+  const tg = (k, l, s) => '<label class="chk"><input type="checkbox" data-a="xTog" data-k="' + k + '"' + (p[k] !== false ? ' checked' : '') + '> ' + l + (s ? ' <span class="note">' + s + '</span>' : '') + '</label>';
+  h += '<div class="card pad col" style="gap:4px"><h3>Sheet</h3>' + tg('xtot', 'Total row', cols.some(c => XL_TOT.test(c[2])) ? 'adds up ' + cols.filter(c => XL_TOT.test(c[2])).map(c => c[1]).join(', ') : '') + tg('xfrz', 'Keep header in view') + tg('xflt', 'Filter buttons') + tg('xstr', 'Shaded rows');
+  if (type === 'issue' || type === 'ret') { const xm = p.xl || 'sum', ewN = xm === 'sum' ? 0 : entryWiseRows(type).length;
+    h += '<div class="seg" style="margin-top:8px">' + XL_MODES.map(([k, l]) => '<button data-a="rpSet" data-k="xl" data-v="' + k + '" class="' + (xm === k ? 'on' : '') + '">' + l + '</button>').join('') + '</div><div class="note">' +
+      (xm === 'sum' ? 'One row for each ' + (type === 'issue' ? 'request' : 'return') + '.' : xm === 'entry' ? 'One row for every article on every ' + (type === 'issue' ? 'slip' : 'return') + ' · ' + ewN + ' rows.' : 'Two sheets in one file: Summary and Entry wise (' + ewN + ' rows).') + '</div>'; }
+  h += '</div><div class="card pad col" style="gap:8px"><h3>Preview</h3>' + (D.rows.length && cols.length ? xlPreview(type) : '<div class="note">Nothing to show yet.</div>') + '</div>';
+  h += '<div class="grid2"><button class="btn" data-a="xReset">Reset Excel layout</button><button class="btn main" data-a="rpXlsx"' + (D.rows.length && cols.length ? '' : ' disabled') + '>Download Excel</button></div>';
+  return h;
+}
+
+function saveWb(sheets, name, opt) {
+  try { xlSave(sheets.map(([n, rows]) => xlPlainSheet(n, rows, opt)), name); } catch (e) { toast('Could not make the Excel file.'); throw e; }
 }
 function rowsRequests() {
   return requests().map(r => {
@@ -1235,7 +1426,7 @@ function rowsReturns() {
 function rowsAllLines() { return S.lines.map(l => ({ 'Request No': l.req, Store: l.store, 'Request date': fmtLong(l.date), 'Item code': l.code, Item: itemName(l.code), Qty: l.qty, Status: l.status, Source: l.src, Receiver: l.rcv || '', 'Issued in': l.issued.map(x => x.slip + (x.serial ? ' #' + x.serial : '')).join(', '), 'Earlier slips': l.earlier || '' })); }
 function template() {
   saveWb([['New Requests', [{ 'Request No': 'EX-1201', Store: 'LC MESS', 'Request date': '12-10-2026', 'Item code': 'KM-187', Qty: 50, 'Receiver (optional)': '', 'Slip No (optional)': 'JV/920' }]],
-    ['Old Pending', [{ 'Request No': 'EX-1150', Store: 'LC MESS', 'Request date': '09-10-2026', 'Item code': 'GR-887', 'Qty pending': 5, 'Earlier Slip Nos (optional)': 'JV/880' }]]], 'JV-Stock-Issue-template.xlsx');
+    ['Old Pending', [{ 'Request No': 'EX-1150', Store: 'LC MESS', 'Request date': '09-10-2026', 'Item code': 'GR-887', 'Qty pending': 5, 'Earlier Slip Nos (optional)': 'JV/880' }]]], 'JV-Stock-Issue-template.xlsx', { bare: true, total: false });
 }
 
 /* ---------------- PDFs ---------------- */
@@ -2056,56 +2247,88 @@ function erpMins(n) { const m = Math.max(1, Math.round(n * 2.1 / 60)); return m 
 function erpPool() { const A = stockFull(); return A; }
 function erpScopeCount(f) { const A = erpPool(); if (f.scope === 'pick') return (f.pick || []).length; return Object.keys(A).filter(c => f.scope === 'all' || (Number(A[c].qty) || 0) > 0).length; }
 function erpStep(i, t, sub, st) { return '<div class="es ' + (st || '') + '"><i>' + (st === 'ok' ? '✓' : i) + '</i><span><b>' + t + '</b><em>' + sub + '</em></span></div>'; }
+function erpStp(st, n, t, s) { return '<div class="estp"><span class="en ' + st + '">' + (st === 'ok' ? '✓' : n) + '</span><span class="et"><b>' + t + '</b><em>' + s + '</em></span></div>'; }
+function erpBk(title, sub, back, right) { return '<header class="top"><div style="display:flex;gap:10px;align-items:center;width:100%"><button class="cbk" data-a="' + back + '" aria-label="Back">' + SV(NI.back, 20, 2.4) + '</button><div style="flex:1;min-width:0"><h1 style="font-size:23px">' + title + '</h1><div class="sub">' + sub + '</div></div>' + (right || '') + '</div></header>'; }
+function erpCnt(R) { const c = k => R.filter(r => erpFOk(k, r)).length; return { hi: c('hi'), lo: c('lo'), nf: c('nf'), ok: c('ok'), all: c('all'), err: c('err') }; }
+function erpSpeed(run) { const d = Object.keys(run.iss || {}).length, t0 = new Date(run.issAt || run.at).getTime(), sec = Math.max(1, (Date.now() - t0) / 1000); return { d, rate: d / sec, sec }; }
+function erpDur(s) { s = Math.max(0, Math.round(s)); return s < 60 ? s + ' s' : s < 3600 ? Math.floor(s / 60) + ' min ' + String(s % 60).padStart(2, '0') + ' s' : Math.floor(s / 3600) + ' h ' + Math.floor(s % 3600 / 60) + ' min'; }
 function vErp() {
   const E = ERP(), Z = ui.erp = ui.erp || { f: 'err' }, run = Z.run ? erpRun(Z.run) : null;
   if (run && (run.status === 'done' || Z.peek || run.status === 'stopped' && Object.keys(run.iss || {}).length)) return vErpRes(run);
   if (run && !['done', 'stopped'].includes(run.status)) return vErpRun(run);
-  const f = ui.erpS = ui.erpS || { scope: 'all', pick: [], match: 'name', for: 'rs' }, n = erpScopeCount(f); if (!f.match) f.match = 'name'; f.for = 'rs'; const me = ERP_STORE.rs;
-  let h = '<header class="top"><div><button class="btn sm ghost" data-a="back">‹ Back</button><h1 style="margin-top:10px">ERP Variance Finder</h1><div class="sub">Finds articles whose stock is different on CUIMS screens · read only, nothing is changed on CUIMS</div></div></header><main>';
-  h += '<div class="card pad col" style="gap:12px"><h3>How it works</h3>' + erpStep(1, esc(me) + ' stock report', 'Manager CUIMS · Item Stock Statement · all articles, no tick') + erpStep(2, 'Issue screen stock', 'Issue · Department · Offline, then types the exact item name, picks it from the list, reads Stock and taps CLEAR. Never taps ADD') + erpStep('=', 'Report stock = Issue screen stock → OK', 'Different → ERP Variance') + '</div>';
-  h += '<div class="card pad col" style="gap:10px"><h3>Check which articles</h3><div class="seg">' + ERP_SCOPE.map(([k, l]) => '<button data-a="erpScope" data-v="' + k + '" class="' + (f.scope === k ? 'on' : '') + '">' + l + (k === 'pick' ? (f.pick.length ? ' · ' + f.pick.length : '') : '') + '</button>').join('') + '</div>' +
-    (f.scope === 'pick' ? '<button class="btn" data-a="erpPick">' + (f.pick.length ? 'Change articles · ' + f.pick.length : '+ Pick articles') + '</button>' : '') +
-    '<div class="note">' + (f.scope === 'stock' ? esc(me) + ' articles that have stock.' : f.scope === 'all' ? 'Every ' + esc(me) + ' article.' : 'Only the articles you pick.') + ' The exact list is made from the new stock report.</div>' +
-    '<b style="font-size:15px;margin-top:4px">Match the report and Issue screen by</b><div class="seg">' + [['name', 'Exact item name'], ['code', 'Item code']].map(([k, l]) => '<button data-a="erpMatch" data-v="' + k + '" class="' + (f.match === k ? 'on' : '') + '">' + l + '</button>').join('') + '</div>' +
-    '<div class="note">' + (f.match === 'name' ? 'The exact item name is pasted on the Issue screen.' : 'Only the same item code counts as the same article.') + '</div>' +
-    '<div class="row" style="justify-content:space-between"><span>Financial year</span><b>' + esc(autoStockCfg().fy || curFY()) + '</b></div>' +
-    '<div class="row" style="justify-content:space-between"><span>Closing Greater Then ZERO</span><span class="xtag" style="background:#F1F0F6;color:#3A4254">Not ticked · all articles</span></div>' +
-    '<div class="note">' + (n ? erpMins(n) + ' for about ' + num(n) + ' articles on the Issue screen.' : '') + ' Runs with Kitty mode if it is on. You can pause, and continue later.</div></div>';
-  h += '<button class="btn main full" data-a="erpGo" style="min-height:56px;font-size:16px"' + (f.scope === 'pick' && !f.pick.length ? ' disabled' : '') + '>Start ERP Variance check</button>';
-  if (E.runs.length) { h += '<div class="shead"><div><h2>Past checks</h2></div></div><div class="card" style="overflow:hidden">' + E.runs.map(r => { const R = erpRows(r), e = R.filter(x => erpFOk('err', x)).length, d = R.filter(x => x.k !== 'wait').length;
-    return '<button class="stkrow" data-a="erpOpen" data-v="' + r.id + '"><span class="sn"><b>' + esc(ERP_STORE[r.for] || 'Ration Store') + ' · ' + esc(fmtShort(isoOf(new Date(r.at)))) + ', ' + esc(hm12(r.at)) + '</b><span class="mono">' + (r.status === 'done' ? num(d) + ' checked' : r.status === 'stopped' ? 'Stopped · ' + num(d) + ' of ' + num((r.codes || []).length) : 'Running') + '</span></span>' +
-      (r.status === 'done' || d ? '<span class="chip ' + (e ? 'c-no' : 'c-ok') + '">' + (e ? e + ' ERP Variance' : 'All OK') + '</span>' : '') + '</button>'; }).join('') + '</div>'; }
+  const f = ui.erpS = ui.erpS || { scope: 'all', pick: [], match: 'name', for: 'rs' }; if (!f.match) f.match = 'name'; f.for = 'rs';
+  const last = E.runs.find(r => r.status === 'done'), LR = last ? erpRows(last) : [], LC = erpCnt(LR), lastCodes = [...new Set(LR.filter(r => erpFOk('err', r)).flatMap(r => r.codes.filter(c => c !== 'No code')))];
+  const nAll = erpScopeCount({ scope: 'all' }), nStock = erpScopeCount({ scope: 'stock' }), n = f.scope === 'pick' ? (f.pick || []).length : f.scope === 'stock' ? nStock : nAll;
+  const fast = S.erpFast && S.erpFast.ok, est = n ? (fast ? 'About ' + Math.max(1, Math.round(n / Math.max(40, S.erpFast.rate || 120) / 60)) + ' min' : erpMins(n)) : '–';
+  let h = erpBk('ERP Variance', 'Ration Store · stock report vs Issue screen', 'back') + '<main>';
+  if (last) h += '<button class="ehero" data-a="erpOpen" data-v="' + last.id + '"><span class="k">Last check · ' + esc(fmtShort(isoOf(new Date(last.doneAt || last.at)))) + ', ' + esc(hm12(last.doneAt || last.at)) + '</span><b class="hh">' + (LC.err ? num(LC.err) + ' article' + (LC.err === 1 ? '' : 's') + ' differ' : 'No ERP Variance') + '</b><span class="hs">Out of ' + num(LC.all) + ' Ration Store articles' + (last.doneAt && last.issAt ? ' · took ' + erpDur((new Date(last.doneAt) - new Date(last.issAt)) / 1000) : '') + '</span>' +
+    '<span class="h3"><span><b>' + num(LC.hi) + '</b>Excess on Issue screen</span><span><b>' + num(LC.lo) + '</b>Short on Issue screen</span><span><b>' + num(LC.nf) + '</b>Not on Issue screen</span></span></button>';
+  h += '<div class="card pad"><h3>What JV does</h3>' + erpStp('w', 1, 'Log in as Ration Store manager', esc((() => { try { return (JSON.parse(N && N.credInfo ? N.credInfo() : '{}').mgr || {}).user || 'Manager CUIMS'; } catch (e) { return 'Manager CUIMS'; } })()) + ' · opens Ration Store directly') + erpStp('w', 2, 'Download the stock report', 'Item Stock Statement · all articles · no tick') + erpStp('w', 3, 'Read the Issue screen stock', 'Learns one article, then checks the rest in parallel') + erpStp('w', '=', 'Compare', 'Same → OK · different → ERP Variance') + '</div>';
+  const opt = (k, t, s, on, a, v) => '<button class="eopt' + (on ? ' on' : '') + '" data-a="' + a + '" data-v="' + v + '"><span><b>' + t + '</b><em>' + s + '</em></span><i></i></button>';
+  h += '<div class="card pad"><h3>Which articles</h3>' + opt('all', 'All articles', 'Every Ration Store article · about ' + num(nAll), f.scope === 'all', 'erpScope', 'all') + opt('stock', 'Only articles in stock', 'Skips zero-stock articles · about ' + num(nStock), f.scope === 'stock', 'erpScope', 'stock') +
+    (lastCodes.length ? opt('last', "Only last check's variance", 'Recheck the ' + num(lastCodes.length) + ' from ' + esc(fmtShort(isoOf(new Date(last.at)))), f.scope === 'pick' && f.last, 'erpLastVar', '') : '') +
+    opt('pick', 'Pick articles', f.scope === 'pick' && !f.last && f.pick.length ? num(f.pick.length) + ' picked · tap to change' : 'Choose a few articles', f.scope === 'pick' && !f.last, 'erpPick2', '') + '</div>';
+  h += '<div class="card pad"><div class="kvr"><span>Speed</span><b>' + (fast ? 'Fast · ' + (S.erpFast.lanes || 16) + ' lanes in parallel' : 'Fast, in parallel · learns on the first run') + '</b></div><div class="kvr"><span>Expected time</span><b>' + est + '</b></div><div class="kvr"><span>Financial year</span><b>' + esc(autoStockCfg().fy || curFY()) + '</b></div>' +
+    '<div class="kvr"><span>Match by</span><span class="seg sm2">' + [['name', 'Item name'], ['code', 'Item code']].map(([k, l]) => '<button data-a="erpMatch" data-v="' + k + '" class="' + (f.match === k ? 'on' : '') + '">' + l + '</button>').join('') + '</span></div><div class="kvr"><span>Changes on CUIMS</span><b style="color:#0E7A4B">None · read only</b></div></div>';
+  h += '<button class="ego" data-a="erpGo"' + (f.scope === 'pick' && !f.pick.length ? ' disabled' : '') + '>' + SV(NI.pulse, 22, 2.4) + 'Start check' + (f.scope === 'pick' ? ' · ' + num(f.pick.length) : '') + '</button>';
+  if (E.runs.length) h += '<div class="shead"><div><h2>Earlier checks</h2></div></div><div class="card rql">' + E.runs.map(r => { const R = erpRows(r), c = erpCnt(R);
+    return '<button class="row2" data-a="erpOpen" data-v="' + r.id + '">' + nic('warn', 'stock', 38, 12, 19) + '<span><b>' + esc(fmtShort(isoOf(new Date(r.at)))) + ' · ' + esc(hm12(r.at)) + '</b><span>' + (r.status === 'done' ? num(c.all) + ' articles' + (r.doneAt && r.issAt ? ' · ' + erpDur((new Date(r.doneAt) - new Date(r.issAt)) / 1000) : '') : r.status === 'stopped' ? 'Stopped · ' + num(c.all) + ' of ' + num((r.codes || []).length) : 'Running') + '</span></span>' +
+      (r.status === 'done' || c.all ? '<span class="vv2 ' + (c.err ? 'sh' : 'okk') + '">' + (c.err ? num(c.err) : '✓') + '</span>' : '') + '</button>'; }).join('') + '</div>';
   return h + '</main>';
 }
 function vErpRun(run) {
-  const st = run.status, done = Object.keys(run.iss || {}).length, tot = (run.codes || []).length, err = erpRows(run).filter(x => erpFOk('err', x)).length;
-  let h = '<header class="top"><div><button class="btn sm ghost" data-a="back">‹ Back</button><h1 style="margin-top:10px">ERP Variance check running</h1><div class="sub">' + esc(ERP_STORE[run.for] || 'Ration Store') + ' · started ' + esc(hm12(run.at)) + ' · FY ' + esc(run.fy) + '</div></div></header><main>';
-  h += '<div class="card pad col" style="gap:12px">' +
-    erpStep(1, 'Ration Store report', run.rs ? num(run.rs.n) + ' articles · ' + esc(hm12(run.rs.at)) + (run.rs.noCode ? ' · no item codes, matched by exact name' + (run.rs.miss ? ' (' + run.rs.miss + ' names not in your stock list)' : '') : '') : st === 'rs' ? 'Manager CUIMS is downloading it now' : '', run.rs ? 'ok' : st === 'rs' ? 'now' : '') +
-    (erpHasHs(run) ? erpStep(2, 'Hospitality Store report', run.hs ? num(run.hs.n) + ' articles · ' + esc(hm12(run.hs.at)) + (run.hs.noCode ? ' · no item codes, matched by exact name' + (run.hs.miss ? ' (' + run.hs.miss + ' names not in your stock list)' : '') : '') : st === 'hs' ? 'Manager CUIMS is downloading it now' : 'Next', run.hs ? 'ok' : st === 'hs' ? 'now' : '') : '') +
-    erpStep(erpHasHs(run) ? 3 : 2, 'Issue screen stock', st === 'iss' ? num(done) + ' of ' + num(tot) + ' read' + (err ? ' · ' + err + ' ERP Variance' + ' so far' : '') : 'Then', st === 'iss' ? 'now' : '') + '</div>';
-  if (st === 'iss' && tot) h += '<div class="prog2"><i style="width:' + Math.round(done / tot * 100) + '%"></i></div>';
+  const st = run.status, tot = (run.codes || []).length, R = erpRows(run), C = erpCnt(R), sp = erpSpeed(run), pc = tot ? Math.min(100, Math.round(sp.d / tot * 100)) : 0, F = run.fast || {};
+  const left = st === 'iss' && sp.rate > 0 ? (tot - sp.d) / sp.rate : null, lanes = F.lanes || 0;
+  let h = erpBk(st === 'iss' ? 'Checking…' : 'Getting ready…', 'Ration Store · started ' + esc(hm12(run.at)), 'back', '<button class="btn sm" data-a="erpStop">Stop</button>') + '<main>';
+  h += '<div class="card pad" style="text-align:center"><div class="ering" style="background:conic-gradient(#5B3FD0 0 ' + pc + '%,#ECE6FF ' + pc + '% 100%)"><i><b>' + num(sp.d) + '</b><small>of ' + num(tot || (run.rs ? run.rs.n : 0)) + ' articles</small><small class="pc">' + pc + '%</small></i></div>' +
+    '<div class="espd"><span><b>' + (st === 'iss' && sp.d ? (sp.rate >= 10 ? Math.round(sp.rate) : sp.rate.toFixed(1)) + '/s' : '–') + '</b>speed</span><span><b>' + (left != null ? erpDur(left) : '–') + '</b>left</span><span><b>' + erpDur((Date.now() - new Date(run.at)) / 1000) + '</b>running</span></div>';
+  if (lanes) h += '<div class="elh"><b>' + lanes + ' lanes working</b><span>' + esc(F.note || 'CUIMS answering well') + '</span></div><div class="elanes">' + Array.from({ length: lanes }, (_, i) => '<i style="--t:' + ((i * 37) % 70) + '%"></i>').join('') + '</div>';
+  else if (st === 'iss') h += '<div class="elh"><span>' + esc(F.phase === 'learn' ? 'Learning the Issue screen on the first article…' : F.phase === 'test' ? 'Testing fast mode on 3 articles…' : F.phase === 'slow' ? 'One by one · fast mode is not possible on this screen' : 'Starting the Issue screen…') + '</span></div>';
+  h += '</div><div class="card pad">' + erpStp(run.rs ? 'ok' : st === 'rs' ? 'now' : 'w', 1, run.rs ? 'Stock report' : 'Downloading the stock report', run.rs ? num(run.rs.n) + ' articles · ' + esc(hm12(run.rs.at)) : 'Ration Store manager · Item Stock Statement') +
+    erpStp(F.ok || F.phase === 'slow' ? 'ok' : st === 'iss' ? 'now' : 'w', 2, F.ok ? 'Issue screen learned' : F.phase === 'slow' ? 'Issue screen · one by one' : 'Learning the Issue screen', F.ok ? 'Tested on 3 articles, all correct' : F.phase === 'slow' ? esc(F.why || 'Fast mode not possible here') : 'Issue · Department · Offline') +
+    erpStp(st === 'iss' && (F.ok || F.phase === 'slow') ? 'now' : 'w', 3, F.ok ? 'Fast check' : 'Check all articles', num(sp.d) + ' done' + (tot ? ' · ' + num(Math.max(0, tot - sp.d)) + ' left' : '')) + '</div>';
   if (run.err) h += '<div class="card pad note" style="color:#8E1F3F">' + esc(run.err) + '</div>';
-  h += '<div class="grid2">' + (st === 'iss' ? '<button class="btn main" data-a="erpResume">Open Issue CUIMS</button>' : '<button class="btn main" data-a="erpRetry">Open Manager CUIMS</button>') + '<button class="btn danger-t" data-a="erpStop">Stop</button></div>';
-  if (done) h += '<button class="btn full" data-a="erpPeek">See results so far</button>';
+  if (sp.d) { const L = R.filter(r => erpFOk('err', r)).slice(-4).reverse();
+    h += '<div class="shead"><div><h2>Found so far · ' + num(C.err) + '</h2></div><button class="lnk" data-a="erpPeek">See all</button></div><div class="evc"><span class="e-ex"><b>' + num(C.hi) + '</b>Excess</span><span class="e-sh"><b>' + num(C.lo) + '</b>Short</span><span class="e-nf"><b>' + num(C.nf) + '</b>Not on Issue</span></div>' +
+      (L.length ? '<div class="card rql" style="margin-top:10px">' + L.map(r => '<div class="elf"><b>' + esc(r.name) + '</b><em>' + num(r.sum) + ' → ' + (r.k === 'nf' ? 'not found' : num(r.iss)) + '</em><span class="vv2 ' + (r.k === 'hi' ? 'ex' : r.k === 'lo' ? 'sh' : 'nf') + '">' + (r.k === 'nf' ? '?' : (r.v > 0 ? '+' : '−') + num(Math.abs(r.v))) + '</span></div>').join('') + '</div>' : ''); }
+  h += '<div class="grid2" style="margin-top:12px">' + (st === 'iss' ? '<button class="btn" data-a="erpResume">Open Issue CUIMS</button>' : '<button class="btn" data-a="erpRetry">Open Manager CUIMS</button>') + '<button class="btn danger-t" data-a="erpStop">Stop</button></div>';
+  h += '<div class="note" style="text-align:center">You can leave this screen or lock the phone. JV keeps going and rings the bell when done.</div>';
   return h + '</main>';
 }
 function vErpRes(run) {
-  const Z = ui.erp, R = erpRows(run), cnt = k => R.filter(r => erpFOk(k, r)).length, e = cnt('err'), f = Z.f || 'err', L = R.filter(r => erpFOk(f, r)).sort((a, b) => (a.k === 'nf') - (b.k === 'nf') || Math.abs(b.v || 0) - Math.abs(a.v || 0) || String(a.name).localeCompare(String(b.name)));
-  const tm = x => x ? esc(hm12(x)) : '–';
-  let h = '<header class="top"><div><button class="btn sm ghost" data-a="' + (Z.peek ? 'erpUnpeek' : 'erpHome') + '">‹ Back</button><h1 style="margin-top:10px">ERP Variance · ' + esc(fmtShort(isoOf(new Date(run.at)))) + '</h1><div class="sub"><b style="color:#141414">' + esc(ERP_STORE[run.for] || 'Ration Store') + '</b> · Matched by ' + (run.match === 'code' ? 'item code' : 'exact item name') + ' · Report ' + tm((run.rs || {}).at) + (erpHasHs(run) ? ' · HS report ' + tm((run.hs || {}).at) : '') + ' · Issue screen ' + tm(run.issAt) + (run.doneAt ? '–' + tm(run.doneAt) : '') + '</div></div></header><main>';
-  h += e ? '<div class="zs bad"><b>' + e + '</b><span><div class="t">ERP Variance</div><div class="note">' + (erpHasHs(run) ? 'Ration + Hospitality stock' : 'Ration Store report stock') + ' is not equal to the Issue screen stock</div></span></div>'
-    : '<div class="zs good"><b>✓</b><span><div class="t">No ERP Variance</div><div class="note">' + (erpHasHs(run) ? 'RS + HS' : 'The report') + ' matches the Issue screen for every checked article</div></span></div>';
-  if (run.status === 'stopped') h += '<div class="card pad note">Stopped early · ' + num(R.filter(r => r.k !== 'wait').length) + ' of ' + num(R.length) + ' articles checked. <button class="lnk" data-a="erpResume">Continue</button></div>';
-  h += '<div class="grid2"><div class="tile t-ok"><b>' + num(cnt('ok')) + '</b><span>Match</span></div><div class="tile t-in"><b>' + num(cnt('all')) + '</b><span>Checked</span></div></div>';
-  h += '<div class="fchips">' + ERP_F.map(([k, l]) => '<button class="chip' + (f === k ? ' on' : '') + '" data-a="erpF" data-v="' + k + '">' + l + ' · ' + num(cnt(k)) + '</button>').join('') + '</div>';
-  const show = Z.more ? L : L.slice(0, 60);
-  h += L.length ? '<div class="zl">' + show.map(r => '<div class="er"><div><b>' + esc(r.name) + '</b><em>' + esc(r.codes.join(' + ')) + (r.uom ? ' · ' + esc(r.uom) : '') + '</em>' + (r.multi ? '<span class="xtag" style="background:#EDE7FB;color:#5B46B0;margin-top:4px;display:inline-block">Same name · ' + r.codes.length + ' codes</span>' : '') + (r.nameDiff ? '<span class="xtag" style="background:#FFF1D6;color:#8A5A00;margin-top:4px;display:inline-block">Issue screen: ' + esc(r.issName) + '</span>' : '') + '<div class="eq">' + (erpHasHs(run) ? '<span>RS ' + num(r.rs) + '</span>+<span>HS ' + num(r.hs) + '</span>=<span>' + num(r.sum) + '</span>' : '<span>Report ' + num(r.sum) + '</span>') + '<span class="vs">' + (r.k === 'nf' ? 'Not on Issue' : r.k === 'nc' ? 'No code to type' : 'Issue ' + num(r.iss)) + '</span></div></div>' +
-    '<span class="vv ' + (r.k === 'hi' ? 'r' : r.k === 'lo' ? 'b' : r.k === 'nf' ? 'g' : 'k') + '">' + (r.k === 'ok' ? '✓' : r.k === 'nf' || r.k === 'nc' ? '?' : (r.v > 0 ? '+' : '−') + num(Math.abs(r.v))) + '</span></div>').join('') +
-    (L.length > show.length ? '<div class="zi" style="align-items:center;padding:12px"><button class="lnk" data-a="erpMore">Show all ' + num(L.length) + '</button></div>' : '') + '</div>' : '<div class="card pad note">Nothing here.</div>';
-  h += '<div class="rqbtns" style="grid-template-columns:1fr"><button class="btn main" data-a="erpExport">Download PDF or Excel</button></div>';
-  h += '<button class="btn full ghost" data-a="erpNew">New ERP Variance check</button>';
+  const Z = ui.erp, R = erpRows(run), C = erpCnt(R), f = Z.f || 'err', q = String(Z.q || '').trim().toUpperCase(), mk = run.marked || {};
+  let L = R.filter(r => erpFOk(f, r)); if (q) L = L.filter(r => (r.name + ' ' + r.codes.join(' ')).toUpperCase().includes(q));
+  L.sort((a, b) => (a.k === 'nf') - (b.k === 'nf') || Math.abs(b.v || 0) - Math.abs(a.v || 0) || String(a.name).localeCompare(String(b.name)));
+  const tot = Math.max(1, C.all), okP = C.ok / tot * 100, hiP = C.hi / tot * 100, loP = C.lo / tot * 100;
+  let h = erpBk('ERP Variance · ' + esc(fmtShort(isoOf(new Date(run.at)))), num(C.all) + ' checked' + (run.doneAt && run.issAt ? ' in ' + erpDur((new Date(run.doneAt) - new Date(run.issAt)) / 1000) : '') + (run.status === 'stopped' ? ' · stopped early' : !run.doneAt && Z.peek ? ' · still running' : ''), Z.peek ? 'erpUnpeek' : 'erpHome') + '<main>';
+  if (run.status === 'stopped') h += '<div class="card pad note">Stopped early · ' + num(C.all) + ' of ' + num(R.length) + ' articles checked. <button class="lnk" data-a="erpResume">Continue</button></div>';
+  h += '<div class="card pad"><div class="esum"><div class="edon" style="background:conic-gradient(#0E7A4B 0 ' + okP + '%,#F2B43C ' + okP + '% ' + (okP + hiP) + '%,#E0458C ' + (okP + hiP) + '% ' + (okP + hiP + loP) + '%,#8B8FA8 ' + (okP + hiP + loP) + '% 100%)"><i><b>' + num(C.err) + '</b><small>differ</small></i></div>' +
+    '<div class="elg"><span><i style="background:#0E7A4B"></i>Match<b>' + num(C.ok) + '</b></span><span><i style="background:#F2B43C"></i>Excess<b>' + num(C.hi) + '</b></span><span><i style="background:#E0458C"></i>Short<b>' + num(C.lo) + '</b></span><span><i style="background:#8B8FA8"></i>Not on Issue<b>' + num(C.nf) + '</b></span></div></div>' +
+    '<div class="ebtns"><button class="btn sm main" data-a="erpPdf">PDF</button><button class="btn sm" data-a="erpXl">Excel</button>' + (C.err && run.status === 'done' ? '<button class="btn sm" data-a="erpRecheck">Recheck ' + num(C.err) + '</button>' : '') + '</div></div>';
+  h += '<label class="esr">' + SV(NI.search, 20) + '<input type="search" data-in="erpQ" placeholder="Search article or code…" value="' + esc(Z.q || '') + '"></label>';
+  h += '<div class="fch">' + [['err', 'Variance', C.err], ['hi', 'Excess', C.hi], ['lo', 'Short', C.lo], ['nf', 'Not on Issue', C.nf], ['ok', 'Match', C.ok], ['all', 'All', C.all]].map(([k, l, n]) => '<button data-a="erpF" data-v="' + k + '" class="' + (f === k ? 'on' : '') + '">' + l + '<i>' + num(n) + '</i></button>').join('') + '</div>';
+  h += '<div class="esort">' + (f === 'ok' || f === 'all' ? 'A to Z after the differences' : 'Biggest difference first') + '</div>';
+  const show = Z.more ? L : L.slice(0, 80);
+  h += L.length ? '<div class="card rql">' + show.map(r => { const mx = Math.max(r.sum || 0, r.iss || 0, 1), key = erpKey(r.name);
+    return '<button class="ear" data-a="erpArt" data-v="' + esc(key) + '"><span class="eat"><b>' + esc(r.name) + '</b>' + (mk[key] ? '<span class="vv2 okk">✓ Checked</span>' : '') + '<span class="vv2 ' + (r.k === 'hi' ? 'ex' : r.k === 'lo' ? 'sh' : r.k === 'nf' ? 'nf' : 'okk') + '">' + (r.k === 'ok' ? '✓' : r.k === 'nf' ? 'Not found' : r.k === 'nc' ? '?' : (r.v > 0 ? '+' : '−') + num(Math.abs(r.v))) + '</span></span><em>' + esc(r.codes.join(' + ')) + (r.uom ? ' · ' + esc(r.uom) : '') + (r.nameDiff ? ' · Issue screen: ' + esc(r.issName) : '') + '</em>' +
+      '<span class="ecmp"><span>Report</span><span class="br"><i style="width:' + Math.round((r.sum || 0) / mx * 100) + '%;background:#8FB0FF"></i></span><b>' + num(r.sum) + '</b><span>Issue</span><span class="br"><i style="width:' + Math.round((r.iss || 0) / mx * 100) + '%;background:' + (r.k === 'hi' ? '#F2B43C' : r.k === 'lo' ? '#E0458C' : '#7CC9A0') + '"></i></span><b>' + (r.k === 'nf' ? '—' : num(r.iss)) + '</b></span></button>'; }).join('') +
+    (L.length > show.length ? '<div class="pad" style="text-align:center"><button class="lnk" data-a="erpMore">Show all ' + num(L.length) + '</button></div>' : '') + '</div>' : '<div class="card pad note">Nothing here.</div>';
+  h += '<button class="btn full ghost" data-a="erpNew" style="margin-top:12px">New ERP Variance check</button>';
   return h + '</main>';
+}
+function shErpArt() {
+  const run = erpRun(ui.erp.run), key = ui.sheet.key; if (!run) return '';
+  const r = erpRows(run).find(x => erpKey(x.name) === key); if (!r) return '<div class="note">Article not found.</div>';
+  const codes = r.codes.filter(c => c !== 'No code'), t = today();
+  const issT = S.entries.filter(e => entryDate(e) === t).flatMap(e => e.items.filter(i => codes.includes(i.code)).map(i => ({ q: Number(i.qty) || 0, slip: e.slip }))), issQ = issT.reduce((n, x) => n + x.q, 0);
+  const pend = S.lines.filter(l => l.status === 'waiting' && codes.includes(l.code)), pendQ = pend.reduce((n, l) => n + (Number(l.qty) || 0), 0), mk = (run.marked || {})[key];
+  let h = '<div class="eah">' + nic('warn', 'stock', 46, 15, 22) + '<div style="flex:1;min-width:0"><b>' + esc(r.name) + '</b><span>' + esc(r.codes.join(' + ')) + (r.uom ? ' · ' + esc(r.uom) : '') + ' · Ration Store</span></div><span class="vv2 ' + (r.k === 'hi' ? 'ex' : r.k === 'lo' ? 'sh' : r.k === 'nf' ? 'nf' : 'okk') + '" style="font-size:16px">' + (r.k === 'ok' ? '✓' : r.k === 'nf' ? 'Not found' : (r.v > 0 ? '+' : '−') + num(Math.abs(r.v))) + '</span></div>';
+  h += '<div class="grid2" style="margin-top:12px"><div class="eab" style="background:#E3ECFF"><span style="color:#2856D8">Stock report</span><b>' + num(r.sum) + '</b></div><div class="eab" style="background:#FFF0D4"><span style="color:#9A5B00">Issue screen</span><b>' + (r.k === 'nf' ? '—' : num(r.iss)) + '</b></div></div>';
+  h += '<div class="card" style="box-shadow:none;border:1.5px solid #F0EEF6;margin-top:12px;padding:0 14px"><div class="kvr"><span>Issued today on CUIMS</span><b>' + (issT.length ? issT.length + ' slip' + (issT.length === 1 ? '' : 's') + ' · ' + num(issQ) + ' ' + esc(r.uom || '') : 'None') + '</b></div><div class="kvr"><span>Pending in JV</span><b>' + (pend.length ? num(pendQ) + ' ' + esc(r.uom || '') + ' · ' + esc([...new Set(pend.map(l => l.req))].slice(0, 3).join(', ')) : 'None') + '</b></div>' +
+    (r.nameDiff ? '<div class="kvr"><span>Name on Issue screen</span><b>' + esc(r.issName) + '</b></div>' : '') + '</div>';
+  if (r.k === 'hi' && pendQ && Math.abs(pendQ - r.v) < 0.001) h += '<div class="note" style="margin-top:8px">The ' + num(pendQ) + ' ' + esc(r.uom || '') + ' pending in JV matches this difference. If it is already issued on CUIMS, it will go away on the next check.</div>';
+  h += '<div class="grid2" style="margin-top:14px">' + (codes.length ? '<button class="btn main" data-a="erpRecheckOne" data-v="' + esc(key) + '">Recheck now</button>' : '<span></span>') + '<button class="btn" data-a="erpMark" data-v="' + esc(key) + '">' + (mk ? 'Remove tick' : 'Mark as checked') + '</button></div>';
+  return h;
 }
 function erpPdf2(p, D) {
   const doc = pdfDoc(p.orient === 'l'); if (!doc) return;
@@ -2113,7 +2336,7 @@ function erpPdf2(p, D) {
   const RED = [191, 38, 59], BLU = [41, 84, 191], GRN = [26, 128, 69], AMB = [179, 107, 0];
   cleanHead(doc, p.title || 'ERP Variance Report', [ERP_STORE[run.for] ? ERP_STORE[run.for] + ' articles' : p.sub, 'FY ' + run.fy, erpHasHs(run) ? 'Ration + Hospitality stock vs Issue Screen' : 'Stock report vs Issue Screen'].filter(Boolean).join(' · '), run.doneAt || run.at);
   const y = cleanTiles(doc, 29, [['Checked', R.filter(r => r.k !== 'wait').length], ['Match', R.filter(r => r.k === 'ok').length], ['Excess', R.filter(r => r.k === 'hi').length], ['Short', R.filter(r => r.k === 'lo').length], ['Not on Issue', R.filter(r => r.k === 'nf').length]], { Excess: RED, Short: BLU, 'Not on Issue': AMB });
-  const cols = orderedCols(p, D).filter(c => colOn(p, c[0])), AL = { '#': 'center', UOM: 'center', 'Ration Store Stock': 'right', 'Hospitality Store Stock': 'right', 'Issue Screen Stock': 'right', Variance: 'right', Result: 'center' }, CW = { '#': 8, 'Item code': 19, UOM: 12, 'Ration Store Stock': 21, 'Hospitality Store Stock': 23, 'Issue Screen Stock': 21, Variance: 18, Result: 19 };
+  const cols = orderedCols(p, D).filter(c => colOn(p, c[0])), AL = { '#': 'center', UOM: 'center', 'Ration Store Stock': 'right', 'Hospitality Store Stock': 'right', 'Issue Screen Stock': 'right', Variance: 'right', Result: 'center' }, CW = { '#': 8, 'Item code': 19, UOM: 12, 'Ration Store Stock': 21, 'Hospitality Store Stock': 23, 'Issue Screen Stock': 21, Variance: 18, Result: 23 };
   doc.autoTable({ startY: y, margin: { left: 12, right: 12, bottom: 16 }, head: [cols.map(c => c[1])], body: D.rows.map(r => cols.map(c => cellText(r[c[0]], '\n'))),
     headStyles: { fillColor: [44, 46, 51], textColor: 255, fontStyle: 'bold', fontSize: fs, valign: 'middle', overflow: 'linebreak', cellPadding: { top: 2.4, bottom: 2.4, left: 1.8, right: 1.8 } },
     columnStyles: Object.fromEntries(cols.map((c, i) => [i, CW[c[0]] ? { cellWidth: CW[c[0]] } : { cellWidth: 'auto' }])),
@@ -2122,7 +2345,7 @@ function erpPdf2(p, D) {
       if (k === 'Item') d.cell.styles.fontStyle = 'bold'; if (k === 'Variance' || k === 'Result') { d.cell.styles.fontStyle = 'bold'; d.cell.styles.textColor = c; } } });
   const B = []; if (p.sign) B.push(meBox('Prepared & checked by', '', meSig(p))); if (p.mgr) B.push(mgrBox());
   if (B.length) { let sy = doc.lastAutoTable.finalY + 10; if (sy + 30 > H - 14) { doc.addPage(); sy = 20; } signBoxes(doc, sy, B, true); }
-  cleanFoot(doc); pdfSave(doc, 'ERP-Variance-' + (ERP_STORE[run.for] || 'Both').replace(/\s+/g, '-') + '-' + isoOf(new Date(run.at)) + '.pdf');
+  cleanFoot(doc); pdfSave(doc, 'ERP-Variance-Ration-Store-' + isoOf(new Date(run.at)) + '.pdf');
 }
 /* ---------------- Zero-stock watch (order-only articles) ---------------- */
 function zwList() { S.zeroWatch = S.zeroWatch || []; return S.zeroWatch; }
@@ -2524,6 +2747,7 @@ function rptPref(type) {
   for (const k in d) if (!(k in p)) p[k] = d[k];
   if (type === 'zwatch' && !p.v2) { p.v2 = 1; p.title = 'Zero-stock Watch'; if (!p.sub) p.sub = S.me.storeName || 'Ration Store'; p.orient = 'p'; p.order = []; p.cols = { 'Pending requests': false }; }
   if (type === 'erp' && !p.v4) { p.v4 = 1; p.title = 'ERP Variance Report'; if (!p.sub) p.sub = 'Hostel Mess (GA)'; p.orient = 'p'; p.order = []; p.cols = {}; }
+  if (type === 'erp' && !p.v5) { p.v5 = 1; p.sub = 'Ration Store articles'; }
   if (type === 'expiry' && !p.v2) { p.v2 = 1; p.title = 'Expiry Tracker'; if (!p.sub) p.sub = S.me.storeName || 'Ration Store'; }
   if (type === 'empSheet' && !p.v2) { p.v2 = 1; p.title = EMP().title; p.sub = EMP().store; p.orient = 'p'; p.order = []; p.cols = { UOM: false }; p.sign = true; }
   if (type === 'empResult' && !p.v2) { p.v2 = 1; p.title = EMP().title; p.sub = EMP().store; p.orient = 'p'; p.order = []; p.cols = { 'Mfg. Date': false, 'Expiry Date': false }; p.sign = true; p.photos = true; }
@@ -2576,10 +2800,10 @@ function reportDef(type) {
       detail: list.map(r => ({ head: (RG ? fmtShort(r.date) + '   ·   ' : '') + r.no + '   ·   ' + r.store + '   ·   Returned by ' + rcvLabel(r.by) + '   ·   Serial ' + (r.serial || '____'), cols: ['S.No', 'Item code', 'Item', 'UOM', 'Qty', 'Item remarks'], rows: r.items.map((x, i) => [i + 1, x.code, x.name || itemName(x.code), x.uom || itemUom(x.code), num(x.qty), x.remark || '–']) })),
       file: 'Return-Register-' + (RG ? RG.from + '_to_' + RG.to : d), sub2: 'Return · Department · Against Issue No 1111' };
   }
-  if (type === 'erp') { const run = erpRun((ui.erp || {}).run) || ERP().runs[0], f = (ui.erp || {}).f || 'err', RES = { ok: 'Match', hi: 'Excess', lo: 'Short', nf: 'Not on Issue screen', nc: 'No item code' };
+  if (type === 'erp') { const run = erpRun((ui.erp || {}).run) || ERP().runs[0], f = (ui.erp || {}).f || 'err', RES = { ok: 'Match', hi: 'Excess', lo: 'Short', nf: 'Not on Issue', nc: 'No item code' };
     const R = run ? erpRows(run).filter(r => erpFOk(f, r)).sort((a, b) => (a.k === 'nf') - (b.k === 'nf') || Math.abs(b.v || 0) - Math.abs(a.v || 0)) : [];
     const rows = R.map((r, i) => ({ '#': i + 1, 'Item code': r.codes, Item: r.name, UOM: r.uom || '', 'Ration Store Stock': num(r.rs), 'Hospitality Store Stock': num(r.hs), 'Issue Screen Stock': r.k === 'nf' || r.k === 'nc' ? '-' : num(r.iss), Variance: r.k === 'nf' || r.k === 'ok' || r.k === 'nc' ? (r.k === 'ok' ? '0' : '-') : (r.v > 0 ? '+' : '-') + num(Math.abs(r.v)), Result: RES[r.k] || '' }));
-    return { cols: ['#', 'Item code', 'Item', 'UOM', 'Ration Store Stock', 'Hospitality Store Stock', 'Issue Screen Stock', 'Variance', 'Result'].filter(k => k !== 'Hospitality Store Stock' || erpHasHs(run)).map(k => [k, k]), rows, chips: [['Date', run ? fmtLong(isoOf(new Date(run.at))) : ''], ['Rows', rows.length]], file: 'ERP-Variance-' + (run ? isoOf(new Date(run.at)) : today()), sub2: '' }; }
+    return { cols: ['#', 'Item code', 'Item', 'UOM', 'Ration Store Stock', 'Hospitality Store Stock', 'Issue Screen Stock', 'Variance', 'Result'].filter(k => k !== 'Hospitality Store Stock' || erpHasHs(run)).map(k => [k, k]), rows, chips: run ? (() => { const A = erpRows(run); return [['Checked', A.filter(r => r.k !== 'wait').length], ['Match', A.filter(r => r.k === 'ok').length], ['Excess', A.filter(r => r.k === 'hi').length], ['Short', A.filter(r => r.k === 'lo').length], ['Not on Issue', A.filter(r => r.k === 'nf').length]]; })() : [], file: 'ERP-Variance-Ration-Store-' + (run ? isoOf(new Date(run.at)) : today()), sub2: run ? 'FY ' + run.fy + ' · Stock report vs Issue Screen' : '' }; }
   const objRows = type === 'zwatch' ? zwRows().map(r => ({ 'Item code': r.code, Item: r.name, UOM: r.uom || '', 'Stock now': r.qty == null ? 'Not in report' : r.qty, 'Pending qty': r.need, 'Pending requests': r.W.map(l => l.req + ' ' + l.store + ' (' + num(l.qty) + ')'), 'After all issued': r.after == null ? '–' : r.after, Status: r.acked ? 'Checked · ' + num(r.qty) : ZW_TAG[r.k][0], Note: r.w.note || '–' })) : type === 'pending' ? sortBy(rowsPending(), ['custom', 'az', 'time'].includes(p.sort) ? 'reqdate' : p.sort, r => ({ req: r['Request No'], store: r.Store, date: r['_date'] || '' })) : type === 'requests' ? rowsRequests() : type === 'entries' ? rowsEntries() : type === 'items' ? rowsItems() : type === 'stock' ? rowsStock() : type === 'returns' ? rowsReturns() : type === 'search' ? searchRows() : type === 'arts' ? artsList().sort((a, b) => byStore(a.l.store, b.l.store) || String(a.l.req).localeCompare(String(b.l.req), undefined, { numeric: true })).map(({ l, k }) => ({ Store: l.store, 'Request No': l.req, 'Requested on': fmtLong(l.date), Item: itemName(l.code), 'Item code': l.code, Qty: l.qty, UOM: itemUom(l.code), Status: k === 'issue' ? 'Ready' : k === 'later' ? 'Scheduled' : k === 'hold' ? 'On hold' : k === 'missing' ? 'Not in stock' : 'Short' })) : type === 'verifyItems' ? (() => { const R = (S.verifyReports || []).find(r => r.id === ui.vrep) || (S.verifyReports || [])[0] || {}; const out = []; Object.values(R.details || {}).forEach(D => { D.items.forEach(i => out.push({ Serial: D.serial, Slip: D.slip, 'Project Area': D.pa, 'Received by': D.rcv ? rcvLabel(D.rcv) : '', Code: i.code, Item: i.name, 'CUIMS qty': i.qty, 'App qty': i.app == null ? 'not in app' : i.app, Remarks: i.remark || '' })); D.missing.forEach(m => out.push({ Serial: D.serial, Slip: D.slip, 'Project Area': D.pa, 'Received by': D.rcv ? rcvLabel(D.rcv) : '', Code: m.code, Item: itemName(m.code), 'CUIMS qty': 'missing', 'App qty': m.qty, Remarks: '' })); }); return out; })() : type === 'verify' ? (((S.verifyReports || []).find(r => r.id === ui.vrep) || (S.verifyReports || [])[0] || { findings: [] }).findings.map(f => ({ Entry: f.label || (f.serial ? 'Serial ' + f.serial : ''), Result: { ok: 'All good', notFound: 'Not found on CUIMS', serial: 'Serial missing in app', multi: 'Slip used more than once', store: 'Store differs', rcv: 'Receiver differs', type: 'Not a return', missing: 'Missing on CUIMS', qty: 'Qty differs', remark: 'Remark differs', extra: 'Extra on CUIMS', notInApp: 'On CUIMS, not in app' }[f.kind] || f.kind, Item: f.code ? itemName(f.code) + ' (' + f.code + ')' : '', App: f.app != null ? String(f.app) : (f.qty != null ? String(f.qty) : ''), CUIMS: f.cuims != null ? String(f.cuims) : (f.val || f.serial || ''), Status: f.fixed ? 'Fixed in app' : (f.kind === 'ok' ? '' : 'Open') }))) : type === 'cons' ? consRows() : type === 'done' ? doneRows() : type === 'expiry' ? expiryRows().filter(r => r.left <= expDays()).map(r => ({ Item: r.name, Code: r.code, 'Batch No': r.bno || '–', Qty: r.qty, UOM: r.uom, MFD: r.mfd ? fmtLong(r.mfd) : '', Expiry: fmtLong(r.exp), 'Days left': r.left, Status: r.left < 0 ? 'Expired' : r.left <= 15 ? 'Within 15 days' : 'Within ' + expDays() + ' days', 'Counted on': fmtLong(r.countDate) })) : type === 'counts' ? countRows((S.counts || []).filter(c => !ui.countExportId || String(c.id) === String(ui.countExportId))) : [];
   const keys = objRows.length ? Object.keys(objRows[0]) : [];
   const chips = type === 'pending' ? [['Date', fmtLong(today())], ['Stores', new Set(objRows.map(r => r.Store)).size], ['Articles', objRows.length]] : [['Date', fmtLong(today())], ['Rows', objRows.length]];
@@ -2593,19 +2817,23 @@ function reqDateOf(req) {
 }
 function searchRows() { const rows = []; searchRecords().forEach(x => x.items.forEach(i => rows.push({ Type: x.type, Date: x.date ? fmtLong(x.date) : '', Time: x.time || '', 'Slip / Return No': x.no, 'Serial No': x.serial, Store: x.store, 'Issued to / Returned by': x.who, 'Request / Against': x.reqs, 'Item code': i.code, Item: i.name || itemName(i.code), Qty: Number(i.qty), UOM: i.uom || '', 'Item remark': i.remark || '', 'Entered by': x.by.name || '', 'Emp code': x.by.emp || '' }))); return rows; }
 function colOn(p, k) { return p.cols[k] !== false; }
-function orderedCols(p, D) { let o = p.order || []; if (o.length && D.cols.some(c => !o.includes(c[0]))) { o = o.slice(); D.cols.forEach((c, i) => { if (o.includes(c[0])) return; const pv = i ? D.cols[i - 1][0] : null; o.splice(pv && o.includes(pv) ? o.indexOf(pv) + 1 : o.length, 0, c[0]); }); } return D.cols.slice().sort((a, b) => { const i = o.indexOf(a[0]), j = o.indexOf(b[0]); return (i < 0 ? 999 + D.cols.indexOf(a) : i) - (j < 0 ? 999 + D.cols.indexOf(b) : j); }); }
+function orderedCols(p, D) { const r = orderedCols0(p, D), rn = p.ren || {}; return r.map(c => rn[c[0]] && rn[c[0]].pdf && rn[c[0]].n ? [c[0], rn[c[0]].n] : c); }
+function orderedCols0(p, D) { let o = p.order || []; if (o.length && D.cols.some(c => !o.includes(c[0]))) { o = o.slice(); D.cols.forEach((c, i) => { if (o.includes(c[0])) return; const pv = i ? D.cols[i - 1][0] : null; o.splice(pv && o.includes(pv) ? o.indexOf(pv) + 1 : o.length, 0, c[0]); }); } return D.cols.slice().sort((a, b) => { const i = o.indexOf(a[0]), j = o.indexOf(b[0]); return (i < 0 ? 999 + D.cols.indexOf(a) : i) - (j < 0 ? 999 + D.cols.indexOf(b) : j); }); }
 function cellText(v, sep) { return Array.isArray(v) ? v.join(sep) : v == null ? '' : String(v); }
 function openExport(type) { rptPref(type); ui.sheet = { kind: 'export', type }; renderSheet(); }
 function shExport() {
   const type = ui.sheet.type, R = REPORTS[type], p = rptPref(type), D = reportDef(type);
   const all = orderedCols(p, D), cols = all.filter(c => colOn(p, c[0]));
   let h = '<div class="row"><h2>' + esc(R.name) + '</h2><button class="btn sm ghost" data-a="closeSheet">Close</button></div>';
+  const fmt = R.pdf ? (ui.sheet.fmt || 'pdf') : 'xl';
   h += '<div class="note">Your choices are saved for next time.</div>';
-  h += '<div class="card pad col"><h3>Basics</h3><label class="f">Title<input type="text" data-rp="title" value="' + esc(p.title) + '"></label><label class="f">Subtitle (store name)<input type="text" data-rp="sub" value="' + esc(p.sub) + '"></label>' +
+  if (R.pdf) h += '<div class="seg">' + [['pdf', 'PDF'], ['xl', 'Excel']].map(([k, l]) => '<button data-a="xFmt" data-v="' + k + '" class="' + (fmt === k ? 'on' : '') + '">' + l + '</button>').join('') + '</div>';
+  if (fmt === 'pdf') h += '<div class="card pad col"><h3>Basics</h3><label class="f">Title<input type="text" data-rp="title" value="' + esc(p.title) + '"></label><label class="f">Subtitle (store name)<input type="text" data-rp="sub" value="' + esc(p.sub) + '"></label>' +
 
     (R.sorts ? '<label class="f">Order</label>' + pickBtn('rpSort', { title: 'Order', full: true, opts: SORT_OPTS, val: p.sort, set: v => { p.sort = v; save(true); renderSheet(); } }) : '') + '</div>';
+  if (fmt === 'xl' && R.sorts) h += '<div class="card pad col"><label class="f">Order</label>' + pickBtn('rpSort', { title: 'Order', full: true, opts: SORT_OPTS, val: p.sort, set: v => { p.sort = v; save(true); renderSheet(); } }) + '</div>';
   if (type === 'issue' || type === 'ret') h += rngBlock(type);
-  if (R.pdf) {
+  if (R.pdf && fmt === 'pdf') {
     h += '<div class="card pad col"><h3>Page</h3><div class="seg">' + [['p', 'A4 Portrait'], ['l', 'A4 Landscape']].map(([v, l]) => '<button data-a="rpSet" data-k="orient" data-v="' + v + '" class="' + (p.orient === v ? 'on' : '') + '">' + l + '</button>').join('') + '</div>' +
       '<div class="seg">' + [['s', 'Small text'], ['n', 'Normal'], ['b', 'Large text']].map(([v, l]) => '<button data-a="rpSet" data-k="font" data-v="' + v + '" class="' + (p.font === v ? 'on' : '') + '">' + l + '</button>').join('') + '</div>' +
       (R.details ? '<label class="chk"><input type="checkbox" data-a="rpTog" data-k="details"' + (p.details ? ' checked' : '') + '> Print item details under each ' + (type === 'issue' ? 'request' : 'return') + '</label>' : '') +
@@ -2631,15 +2859,13 @@ function shExport() {
       '<div style="max-height:40vh;overflow-y:auto;border:1px solid #EEECF3;border-radius:16px">' + (inF.length ? inF.map(r => '<button class="stkrow" data-a="rpRow" data-v="' + esc(r._k) + '"><span class="zwck' + (off[r._k] ? '' : ' on') + '">' + (off[r._k] ? '' : '✓') + '</span><span class="sn"><b>' + esc(r.Item) + '</b><span class="mono">' + esc(r['Item code']) + (D.one ? '' : ' · ' + esc(r.Count)) + '</span></span>' + pill(r._res + (r.Difference ? ' ' + r.Difference : ''), r._res === 'Match' ? 'c-ok' : r._res === 'Excess' ? 'c-in' : r._res === 'Short' ? 'c-no' : 'c-gy') + '</button>').join('') : '<div class="pad note">No articles in this filter.</div>') + '</div>' +
       '<label class="chk"><input type="checkbox" data-a="rpTog" data-k="tiles"' + (p.tiles !== false ? ' checked' : '') + '> Totals boxes (Articles, Match, Excess, Short)</label></div>';
   }
+  if (fmt === 'xl') return h + shExcel(type);
   h += '<div class="card" style="overflow:hidden"><div class="pad row"><h3>Columns and order</h3><span class="note">' + cols.length + ' of ' + D.cols.length + ' printed</span></div>' +
     all.map(([k, l], i) => '<div class="line" style="flex-direction:row;align-items:center;gap:8px;padding:8px 14px"><label class="chk" style="min-height:40px;font-size:14.5px;flex:1"><input type="checkbox" data-a="rpCol" data-k="' + esc(k) + '"' + (colOn(p, k) ? ' checked' : '') + '> ' + esc(l) + '</label>' +
       '<button class="xbtn" data-a="rpMove" data-k="' + esc(k) + '" data-d="-1"' + (i ? '' : ' disabled') + ' aria-label="Move up">' + ico('up', 18) + '</button><button class="xbtn" data-a="rpMove" data-k="' + esc(k) + '" data-d="1"' + (i < all.length - 1 ? '' : ' disabled') + ' aria-label="Move down">' + ico('down', 18) + '</button></div>').join('') + '</div>';
   const okP = D.rows.length && cols.length ? '' : ' disabled';
   if (R.pdf) h += '<button class="btn main full" data-a="pvOpen"' + okP + '>Done & show preview</button>';
-  if (type === 'issue' || type === 'ret') { const xm = p.xl || 'sum', ewN = xm === 'sum' ? 0 : entryWiseRows(type).length;
-    h += '<div class="card pad col" style="gap:10px"><h3>Excel</h3><div class="seg">' + XL_MODES.map(([k, l]) => '<button data-a="rpSet" data-k="xl" data-v="' + k + '" class="' + (xm === k ? 'on' : '') + '">' + l + '</button>').join('') + '</div><div class="note">' +
-      (xm === 'sum' ? 'One row for each ' + (type === 'issue' ? 'request' : 'return') + ', same as the PDF.' : xm === 'entry' ? 'One row for every article on every ' + (type === 'issue' ? 'slip' : 'return') + ' · ' + ewN + ' rows. Date, slip, serial, store, item, qty.' : 'Two sheets in one file: Summary and Entry wise (' + ewN + ' rows).') + '</div></div>'; }
-  h += '<div class="grid2">' + '<button class="btn' + (R.pdf ? '' : ' main') + '" data-a="rpXlsx"' + (D.rows.length && cols.length ? '' : ' disabled') + '>Download Excel</button></div>';
+  h += '<button class="btn full" data-a="xFmt" data-v="xl">Excel options and download</button>';
   return h;
 }
 function rpPdf(type, mode) { loader(true, mode === 'print' ? 'Making the print PDF' : 'Making your PDF');
@@ -2720,16 +2946,14 @@ function entryWiseRows(type) {
 const XL_MODES = [['sum', 'Summary'], ['entry', 'Entry wise'], ['both', 'Both']];
 function rpXlsx(type) { loader(true, 'Making your Excel file'); setTimeout(() => { try { rpXlsx2(type); } finally { loader(false); } }, 60); }
 function rpXlsx2(type) {
-  const p = rptPref(type), D = reportDef(type), R = REPORTS[type];
-  const cols = orderedCols(p, D).filter(c => colOn(p, c[0]));
-  const rows = D.rows.map(r => { const o = {}; cols.forEach(c => o[c[1]] = cellText(r[c[0]], ', ')); return o; });
-  const xm = (type === 'issue' || type === 'ret') ? (p.xl || 'sum') : 'sum';
-  if (xm === 'entry' || xm === 'both') { const ew = entryWiseRows(type), nm = type === 'issue' ? 'Issue entries' : 'Return entries';
-    if (xm === 'entry') return saveWb([[nm, ew]], D.file.replace('-Register-', '-Entries-') + '.xlsx');
-    return saveWb([[R.name.replace(/^Daily\s+/, '').slice(0, 30), rows], [nm, ew]], D.file + '.xlsx'); }
-  const sheets = [[R.name.slice(0, 30), rows]];
-  if (p.details && D.detail && D.detail.length) { const dr = []; D.detail.forEach(b => b.rows.forEach(x => { const o = { Group: b.head }; b.cols.forEach((c, i) => o[c] = x[i]); dr.push(o); })); sheets.push(['Item details', dr]); }
-  saveWb(sheets, D.file + '.xlsx');
+  const p = rptPref(type), D = reportDef(type), R = REPORTS[type], main = xlReport(type), st = REPORTS[type].name.replace(/^Daily\s+/, '').slice(0, 30);
+  const xm = (type === 'issue' || type === 'ret') ? (p.xl || 'sum') : 'sum', sub = S.me.storeName || '';
+  if (xm === 'entry' || xm === 'both') { const ew = entryWiseRows(type), nm = type === 'issue' ? 'Issue entries' : 'Return entries', es = xlPlainSheet(nm, ew, { title: (p.xt || p.title.replace(/^Daily\s+/i, '')) + ' · entry wise', sub: p.xs || sub, landscape: true });
+    if (xm === 'entry') return xlSave([es], D.file.replace('-Register-', '-Entries-') + '.xlsx');
+    main.name = st; return xlSave([main, es], D.file + '.xlsx'); }
+  const sheets = [main]; main.name = st;
+  if (p.details && D.detail && D.detail.length) { const dr = []; D.detail.forEach(b => b.rows.forEach(x => { const o = { Group: b.head }; b.cols.forEach((c, i) => o[c] = x[i]); dr.push(o); })); sheets.push(xlPlainSheet('Item details', dr, { title: 'Item details', sub })); }
+  xlSave(sheets, D.file + '.xlsx');
 }
 
 /* ---------------- Google Sheet sync ---------------- */
@@ -3078,7 +3302,7 @@ window.onSiteEvent = function (raw) {
   else if (e.type === 'progress' && e.code && isFinite(e.stock)) {
     if (S.stock[e.code] && Math.abs(S.stock[e.code].qty - e.stock) > 1e-6) { S.stock[e.code].qty = e.stock; save(true); }
   } else if (e.type === 'submitted') { recordSubmit(e); }
-  else if (e.type === 'erp') { const r = erpRun(e.run); if (r) { const K = erpRk(r); r.iss = r.iss || {}; Object.entries(e.res || {}).forEach(([k, v]) => { r.iss[K(k)] = v; }); if (e.done) { r.status = 'done'; r.doneAt = new Date().toISOString(); ui.view = 'erp'; ui.erp = { run: r.id, f: 'err' }; } else if (e.stopped) r.status = 'stopped'; save(); render(); } return; }
+  else if (e.type === 'erp') { const r = erpRun(e.run); if (r) { const K = erpRk(r); r.iss = r.iss || {}; Object.entries(e.res || {}).forEach(([k, v]) => { r.iss[K(k)] = v; }); if (e.fast) { r.fast = Object.assign(r.fast || {}, e.fast); if (e.fast.ok && e.fast.rate) S.erpFast = { ok: 1, lanes: e.fast.lanes || 8, rate: e.fast.rate, at: new Date().toISOString() }; } if (e.done) { r.status = 'done'; r.doneAt = new Date().toISOString(); ui.view = 'erp'; ui.erp = { run: r.id, f: 'err' }; } else if (e.stopped) r.status = 'stopped'; save(); render(); } return; }
   else if (e.type === 'names') { S.cuimsNames = Object.assign(S.cuimsNames || {}, e.names || {}); const n = Object.keys(e.names || {}).length, miss = (e.missing || []).length; save(); render(); renderSheet(); toast(n + ' name' + (n === 1 ? '' : 's') + ' saved from CUIMS' + (miss ? ' · ' + miss + ' code' + (miss > 1 ? 's' : '') + ' not in the CUIMS list: ' + e.missing.map(rcvLabel).join(', ') : '') + '.'); }
   else if (e.type === 'verified') { if (e.scope && /^link/.test(e.scope.type)) { buildLinkProposal(e); toast('CUIMS serials read. Check and save.'); } else { buildVerifyReport(e); toast('Verification finished.'); } }
   else if (e.type === 'cancelled') { let jk = ''; try { jk = (JSON.parse(N.jobGet() || '{}') || {}).kind || ''; } catch (x) {} toast(jk === 'verify' ? 'Verification stopped. Nothing on CUIMS was changed.' : 'Entry cancelled. Nothing was submitted.'); if (N) N.showApp(); }
@@ -3329,7 +3553,7 @@ function renderSheet() {
   const el = document.getElementById('sheet');
   if (!ui.sheet) { el.innerHTML = ''; return; }
   const k = ui.sheet.kind;
-  const body = k === 'empZoom' ? '<div class="row"><h2>Signed sheet</h2><button class="btn sm ghost" data-a="closeSheet">Close</button></div><img src="' + esc(ui.sheet.src) + '" style="width:100%;border-radius:14px">' : k === 'zwAdd' ? shZwAdd() : k === 'link' ? shLink() : k === 'retBatch' ? shRetBatch() : k === 'paperDay' ? shPaperDay() : k === 'manReq' ? shManReq() : k === 'mslips' ? shMslips() : k === 'reqStatus' ? shReqStatus() : k === 'corr' ? shCorr() : k === 'batch' ? shBatch() : k === 'newReq' ? shNewReq() : k === 'export' ? shExport() : k === 'zrImp' ? shZrImp() : k === 'rai' ? shRai() : k === 'artHist' ? shArtHist() : k === 'rcvFind' ? shRcvFind() : k === 'empXl' ? shEmpXl() : k === 'pdfPrev' ? shPdfPrev() : k === 'cadd' ? shCountAdd() : k === 'rcorr' ? shRcorr() : k === 'signPad' ? shSignPad() : k === 'signPrev' ? shSignPrev() : k === 'crop' ? shCrop() : k === 'backups' ? shBackups() : k === 'start' ? shStart() : k === 'upload' ? shUpload() : k === 'entry' ? shEntry() : k === 'return' ? shReturn() : k === 'editReq' ? shEditReq() : k === 'bulk' ? shBulk() : k === 'mark' ? shMark() : '';
+  const body = k === 'empZoom' ? '<div class="row"><h2>Signed sheet</h2><button class="btn sm ghost" data-a="closeSheet">Close</button></div><img src="' + esc(ui.sheet.src) + '" style="width:100%;border-radius:14px">' : k === 'zwAdd' ? shZwAdd() : k === 'link' ? shLink() : k === 'retBatch' ? shRetBatch() : k === 'paperDay' ? shPaperDay() : k === 'manReq' ? shManReq() : k === 'mslips' ? shMslips() : k === 'reqStatus' ? shReqStatus() : k === 'corr' ? shCorr() : k === 'batch' ? shBatch() : k === 'newReq' ? shNewReq() : k === 'export' ? shExport() : k === 'erpArt' ? shErpArt() : k === 'zrImp' ? shZrImp() : k === 'rai' ? shRai() : k === 'artHist' ? shArtHist() : k === 'rcvFind' ? shRcvFind() : k === 'empXl' ? shEmpXl() : k === 'pdfPrev' ? shPdfPrev() : k === 'cadd' ? shCountAdd() : k === 'rcorr' ? shRcorr() : k === 'signPad' ? shSignPad() : k === 'signPrev' ? shSignPrev() : k === 'crop' ? shCrop() : k === 'backups' ? shBackups() : k === 'start' ? shStart() : k === 'upload' ? shUpload() : k === 'entry' ? shEntry() : k === 'return' ? shReturn() : k === 'editReq' ? shEditReq() : k === 'bulk' ? shBulk() : k === 'mark' ? shMark() : '';
   const sc = el.querySelector('.sheet') ? el.querySelector('.sheet').scrollTop : 0;
   el.innerHTML = '<div class="sheetbg" data-a="bgClose"><div class="sheet" role="dialog" aria-modal="true">' + body + '</div></div>';
   el.querySelector('.sheet').scrollTop = sc;
@@ -4210,7 +4434,7 @@ document.addEventListener('click', async ev => {
   if (a === 'lockTap') { if (ui.locked) askUnlock(); else { ui.locked = true; render(); renderSheet(); } return; }
   if (ui.locked && GUARDED.has(a)) { ev.preventDefault(); if (t.type === 'checkbox') t.checked = !t.checked; const sel = '[data-a="' + a + '"]' + (v != null ? '[data-v="' + CSS.escape(v) + '"]' : ''); askUnlock(() => { const el = document.querySelector(sel); if (el) el.click(); }); return; }
   if (a === 'bgClose') { if (ev.target === t) { ui.sheet = null; renderSheet(); } return; }
-  if (t.type === 'checkbox' && !['hold', 'twAllT', 'zwCatOn', 'zwHold', 'caKeep', 'empXlMv', 'empXlUse', 'rcvDef', 'pdfSignAll', 'queueToggle', 'regItems', 'mgrToggle', 'syncAuto', 'lockToggle', 'markPick', 'stOn', 'rpTog', 'rpCol', 'autoSubToggle', 'queuePend', 'credAuto', 'artsSel', 'artsAll', 'artsGrp', 'autoStockTog', 'mgSel', 'mgAll', 'lkOn', 'sdAddNew', 'artsCatOn', 'artsCatSel', 'funToggle'].includes(a)) return;
+  if (t.type === 'checkbox' && !['hold', 'twAllT', 'zwCatOn', 'zwHold', 'caKeep', 'empXlMv', 'empXlUse', 'rcvDef', 'pdfSignAll', 'queueToggle', 'regItems', 'mgrToggle', 'syncAuto', 'lockToggle', 'markPick', 'stOn', 'rpTog', 'rpCol', 'xTog', 'xSame', 'xCol', 'xPill', 'autoSubToggle', 'queuePend', 'credAuto', 'artsSel', 'artsAll', 'artsGrp', 'autoStockTog', 'mgSel', 'mgAll', 'lkOn', 'sdAddNew', 'artsCatOn', 'artsCatSel', 'funToggle'].includes(a)) return;
   const _busy = BUSY[a];
   if (_busy && !(ui.locked && GUARDED.has(a))) { loader(true, _busy); await new Promise(r => setTimeout(r, 40)); }
   try {
@@ -4761,8 +4985,17 @@ document.addEventListener('click', async ev => {
     case 'erpNew': ui.erp = { run: null, f: 'err' }; render(); window.scrollTo(0, 0); break;
     case 'rngMode': { const [ty, m] = v.split('|'); rngGet(ty).mode = m; renderSheet(); break; }
     case 'rngQ': { const [ty, k] = v.split('|'); const R = rngGet(ty); [R.from, R.to] = rngQuick(k); R.mode = 'range'; renderSheet(); break; }
-    case 'erpScope': ui.erpS.scope = v; render(); break;
+    case 'erpScope': ui.erpS.scope = v; ui.erpS.last = false; render(); break;
     case 'erpMatch': ui.erpS.match = v; render(); break;
+    case 'erpLastVar': { const last = ERP().runs.find(r => r.status === 'done'); if (!last) break; ui.erpS.pick = [...new Set(erpRows(last).filter(r => erpFOk('err', r)).flatMap(r => r.codes.filter(c => c !== 'No code')))]; ui.erpS.scope = 'pick'; ui.erpS.last = true; render(); break; }
+    case 'erpPick2': ui.erpS.last = false; if (ui.erpS.scope !== 'pick') { ui.erpS.scope = 'pick'; ui.erpS.pick = []; } ui.sheet = { kind: 'zwAdd', q: '', by: 'both', sel: (ui.erpS.pick || []).slice(), erp: true }; render(); renderSheet(); setTimeout(() => { const i = document.querySelector('[data-zwadd]'); if (i) i.focus(); }, 60); break;
+    case 'erpPdf': busy(true, 'Making the report'); setTimeout(() => { try { openExport('erp'); ui.sheet.fmt = 'pdf'; renderSheet(); } finally { busy(false); } }, 30); break;
+    case 'erpXl': busy(true, 'Making the report'); setTimeout(() => { try { openExport('erp'); ui.sheet.fmt = 'xl'; renderSheet(); } finally { busy(false); } }, 30); break;
+    case 'erpArt': ui.sheet = { kind: 'erpArt', key: v }; renderSheet(); break;
+    case 'erpMark': { const r = erpRun(ui.erp.run); if (!r) break; r.marked = r.marked || {}; if (r.marked[v]) delete r.marked[v]; else r.marked[v] = new Date().toISOString(); save(); renderSheet(); { const y = window.scrollY; render(); window.scrollTo(0, y); } break; }
+    case 'erpRecheck': case 'erpRecheckOne': { const r = erpRun(ui.erp.run); if (!r) break; const R = erpRows(r).filter(x => a === 'erpRecheck' ? erpFOk('err', x) : erpKey(x.name) === v), codes = [...new Set(R.flatMap(x => x.codes.filter(c => c !== 'No code')))];
+      if (!codes.length) { toast('No item codes to recheck.'); break; } if (!(await uiConfirm('Recheck ' + codes.length + ' article' + (codes.length === 1 ? '' : 's') + ' now? JV downloads a fresh stock report and reads the Issue screen again.', 'Recheck'))) break;
+      ui.sheet = null; renderSheet(); ui.erpS = Object.assign(ui.erpS || {}, { scope: 'pick', pick: codes, last: a === 'erpRecheck', match: r.match || 'name', for: 'rs' }); erpStart(); ui.erp = { run: ERP().runs[0].id, f: 'err' }; render(); window.scrollTo(0, 0); break; }
     case 'erpFor': ui.erpS.for = v; render(); break;
     case 'erpGo': erpStart(); break;
     case 'erpF': ui.erp.f = v; ui.erp.more = false; { const y = window.scrollY; render(); window.scrollTo(0, y); } break;
@@ -4837,6 +5070,18 @@ document.addEventListener('click', async ev => {
     case 'pvZoom': { const n = +v; ui.sheet.zoom = n === 0 ? 1 : (ui.sheet.zoom || 1) * (n > 0 ? 1.5 : 1 / 1.5); pvApply(true); break; }
     case 'pvBack': ui.sheet = ui.sheet.back || null; renderSheet(); break;
     case 'rpXlsx': rpXlsx(ui.sheet.type); break;
+    case 'xFmt': ui.sheet.fmt = v; ui.sheet.ren = null; renderSheet(); { const sc = document.querySelector('#sheet .sheet, #sheet'); if (sc) sc.scrollTop = 0; } break;
+    case 'xTog': rptPref(ui.sheet.type)[t.dataset.k] = t.checked; save(true); renderSheet(); break;
+    case 'xSame': { const p = rptPref(ui.sheet.type), D = reportDef(ui.sheet.type); if (!t.checked && !p.xorder) { p.xorder = orderedCols0(p, D).map(c => c[0]); p.xcols = {}; D.cols.forEach(([k]) => { if (!colOn(p, k)) p.xcols[k] = false; }); } p.xsame = t.checked; save(true); renderSheet(); break; }
+    case 'xCol': { const p = rptPref(ui.sheet.type); p.xcols = p.xcols || {}; p.xcols[t.dataset.k] = t.checked; save(true); renderSheet(); break; }
+    case 'xColMv': { const p = rptPref(ui.sheet.type), D = reportDef(ui.sheet.type), keys = orderedCols0({ order: p.xorder || [] }, D).map(c => c[0]), i = keys.indexOf(t.dataset.k), j = i + (+t.dataset.d); if (i < 0 || j < 0 || j >= keys.length) break; [keys[i], keys[j]] = [keys[j], keys[i]]; p.xorder = keys; save(true); renderSheet(); break; }
+    case 'xPill': { const p = rptPref(ui.sheet.type), D = reportDef(ui.sheet.type), a = xlPillsAll(ui.sheet.type, D).find(x => x.id === t.dataset.k); if (!a) break; p.xp = p.xp || {}; p.xp.off = p.xp.off || {}; p.xp.on = p.xp.on || {}; if (a.x) p.xp.on[a.id] = t.checked; else p.xp.off[a.id] = !t.checked; save(true); renderSheet(); break; }
+    case 'xPillMv': { const p = rptPref(ui.sheet.type), D = reportDef(ui.sheet.type), ids = xlPillsAll(ui.sheet.type, D).map(x => x.id), i = ids.indexOf(t.dataset.k), j = i + (+t.dataset.d); if (i < 0 || j < 0 || j >= ids.length) break; [ids[i], ids[j]] = [ids[j], ids[i]]; p.xp = p.xp || {}; p.xp.order = ids; save(true); renderSheet(); break; }
+    case 'xRen': ui.sheet.ren = ui.sheet.ren === t.dataset.k ? null : t.dataset.k; renderSheet(); setTimeout(() => { const i = document.getElementById('xrenin'); if (i) { i.focus(); i.select(); } }, 60); break;
+    case 'xRenSave': { const p = rptPref(ui.sheet.type), k = t.dataset.k, el = document.getElementById('xrenin'), pd = document.getElementById('xrenpdf'), D = reportDef(ui.sheet.type), base = (D.cols.find(c => c[0] === k) || [])[1], n = el ? el.value.trim() : ''; p.ren = p.ren || {};
+      if (!n || n === base) delete p.ren[k]; else p.ren[k] = { n, pdf: !!(pd && pd.checked) }; ui.sheet.ren = null; save(true); renderSheet(); break; }
+    case 'xRenBack': { const p = rptPref(ui.sheet.type); if (p.ren) delete p.ren[t.dataset.k]; ui.sheet.ren = null; save(true); renderSheet(); break; }
+    case 'xReset': { if (!(await uiConfirm('Reset the Excel title, boxes, columns and names for this report?', 'Reset'))) break; const p = rptPref(ui.sheet.type); ['xt', 'xs', 'xp', 'xsame', 'xorder', 'xcols', 'ren', 'xtot', 'xfrz', 'xflt', 'xstr'].forEach(k => delete p[k]); save(true); renderSheet(); break; }
     case 'queueToggle': S.queue = t.checked; save(true); if (ui.sheet && ui.sheet.kind === 'start') renderSheet(); else render(); break;
     case 'queuePend': S.queuePend = t.checked; save(true); if (ui.sheet && ui.sheet.kind === 'start') renderSheet(); else render(); break;
     case 'autoSubToggle': S.autoSubmit = t.checked; save(true); break;
@@ -4957,6 +5202,7 @@ document.addEventListener('click', async ev => {
 document.addEventListener('input', ev => {
   const el = ev.target;
   if (el.dataset.in === 'slip' || el.dataset.in === 'rcv') { const k = focusKey(el); ui.sheet[el.dataset.in] = el.dataset.in === 'slip' ? el.value.trim().toUpperCase() : el.value.toUpperCase().replace(/[^A-Z0-9]/g, ''); renderSheet(); refocus(k); return; }
+  if (el.dataset.in === 'erpQ') { ui.erp.q = el.value; ui.erp.more = false; const k = focusKey(el); clearTimeout(ui.eqT); ui.eqT = setTimeout(() => { const y = window.scrollY; render(); window.scrollTo(0, y); refocus(k); }, 220); return; }
   if (el.dataset.in === 'q') { ui.search.q = el.value; clearTimeout(ui.sT); ui.sT = setTimeout(() => { const box = document.getElementById('sres'); if (box) box.innerHTML = sResults(searchRecords()); }, 120); return; }
   if (el.dataset.pkq) { ui.picker.q = el.value; const box = document.querySelector('#picker .pklist'); if (box) box.innerHTML = pickList(); return; }
   if (el.dataset.bk) { ui.sheet[el.dataset.bk] = el.value; return; }

@@ -743,6 +743,82 @@
     if (sb && sb.value) { try { sb.value = ''; } catch (e) {} }
     try { document.body.click(); } catch (e) {}
   }
+  /* ---------- ERP fast mode ----------
+     Learns the request the Issue screen sends when an item name is pasted, checks it on 3 articles,
+     then asks CUIMS for the rest in parallel. Read only: it never presses ADD. Falls back to one by one. */
+  var ERPREC = null, ERPPB = null;
+  (function () { try { var X = XMLHttpRequest.prototype, o = X.open, sh = X.setRequestHeader, sd = X.send;
+    X.open = function (m, u) { try { this.__jv = { m: m, u: u, h: {} }; } catch (e) {} return o.apply(this, arguments); };
+    X.setRequestHeader = function (k, v) { try { if (this.__jv) this.__jv.h[k] = v; } catch (e) {} return sh.apply(this, arguments); };
+    X.send = function (b) { try { if (ERPREC && this.__jv && typeof b === 'string') ERPREC.push({ k: 'xhr', m: this.__jv.m || 'POST', u: this.__jv.u, h: this.__jv.h, b: b }); } catch (e) {} return sd.apply(this, arguments); };
+  } catch (e) {} })();
+  function erpHookPB() { try { if (window.__doPostBack && !window.__doPostBack.__jv) { var o = window.__doPostBack; window.__doPostBack = function (t, a) { try { ERPPB = { t: t, a: a || '' }; } catch (e) {} return o.apply(this, arguments); }; window.__doPostBack.__jv = 1; } } catch (e) {} }
+  function fastGet() { try { return JSON.parse(localStorage.getItem('jvErpFast') || 'null'); } catch (e) { return null; } }
+  function fastPut(t) { try { localStorage.setItem('jvErpFast', JSON.stringify(t)); return true; } catch (e) { return false; } }
+  function fastKey(b, name) { var p = new URLSearchParams(b), want = erpN(name), key = null; p.forEach(function (v, k) { if (!key && erpN(v) === want) key = k; }); return key; }
+  // build a template from what the page sent for this name (XHR / UpdatePanel), or from the form for a full postback
+  function fastLearn(name) {
+    var rec = (ERPREC || []).filter(function (r) { return r.b && fastKey(r.b, name); }).pop(), sb = stockBox(), T = null;
+    if (rec) T = { k: 'xhr', u: new URL(rec.u || location.href, location.href).href, h: rec.h, b: rec.b, key: fastKey(rec.b, name) };
+    else { var ib = $('txtItem'), f = ib && ib.form; if (f && ERPPB) { var fd = new FormData(f), p = new URLSearchParams(); fd.forEach(function (v, k) { if (typeof v === 'string') p.append(k, v); }); p.set('__EVENTTARGET', ERPPB.t); p.set('__EVENTARGUMENT', ERPPB.a); p.set(ib.name, name);
+      T = { k: 'form', u: new URL(f.getAttribute('action') || location.href, location.href).href, h: { 'Content-Type': 'application/x-www-form-urlencoded' }, b: p.toString(), key: ib.name }; } }
+    if (!T || !T.key) return null;
+    T.sb = sb && sb.id || ''; T.at = Date.now(); T.page = location.pathname; return T;
+  }
+  function fastBody(T, name) { var p = new URLSearchParams(T.b); p.set(T.key, name); return p.toString(); }
+  function fastParse(T, tx, name) {
+    var d = new DOMParser().parseFromString(tx, 'text/html'), g = function (id) { return id ? d.getElementById(id) : null; };
+    var nm = g('txtItem'), sb = g(T.sb) || g('txtStock') || g('txtstock') || g('txtAvlStock') || g('txtAvailableStock') || g('ContentPlaceHolder1_txtStock') || g('txtCurrentStock');
+    var val = function (e) { if (!e) return ''; var v = e.getAttribute('value'); return v != null ? v : (e.textContent || ''); };
+    var nv = val(nm).trim(), sv = numOf(val(sb)), want = erpN(name);
+    if (!nm && !sb) return { bad: 1 };
+    if (!nv || sv == null || erpN(nv).indexOf(want) < 0) return { nf: 1 };
+    return { s: sv, n: nv, c: (val(g('txtFinalCode')) || '').trim().toUpperCase(), u: (val(g('txtUOM')) || val(g('txtUnit')) || '').trim() };
+  }
+  async function fastAsk(T, name, ms) {
+    var ctl = window.AbortController ? new AbortController() : null, tm = setTimeout(function () { try { ctl && ctl.abort(); } catch (e) {} }, ms || 15000);
+    try { var r = await fetch(T.u, { method: 'POST', headers: T.h, body: fastBody(T, name), credentials: 'include', signal: ctl ? ctl.signal : undefined, cache: 'no-store' });
+      var tx = await r.text(); if (!r.ok) throw new Error('HTTP ' + r.status);
+      if (/pageRedirect\|\|[^|]*(login|default)\.aspx/i.test(tx) || (/<form[^>]*login/i.test(tx) && !/txtItem/.test(tx))) throw new Error('logout');
+      var g = fastParse(T, tx, name); if (g.bad) throw new Error('no Issue screen in the answer'); return g;
+    } finally { clearTimeout(tm); }
+  }
+  // after 3 articles read the normal way: ask for the same 3 fast and compare
+  async function fastTest(j) {
+    var T = fastGet(); if (!T) return { no: 1, why: 'Could not learn the Issue screen request' };
+    var S3 = (j.fastS || []).slice(0, 3); if (S3.length < 3) return null;
+    try { var out = await Promise.all(S3.map(function (n) { return fastAsk(T, n, 20000); }));
+      for (var i = 0; i < S3.length; i++) { var a = j.res[S3[i]] || {}, b = out[i] || {}; if (!!a.nf !== !!b.nf || (!a.nf && Math.abs((a.s || 0) - (b.s || 0)) > 0.0005)) return { no: 1, why: 'Fast answers did not match the screen for ' + S3[i] }; }
+      return { ok: 1, lanes: 8 };
+    } catch (e) { return { no: 1, why: 'CUIMS did not answer the fast way (' + (e && e.message || e) + ')' }; }
+  }
+  async function erpFastRun(j) {
+    var T = fastGet(), res = j.res = j.res || {}, all = j.codes || [];
+    if (!T) { j.fast = { no: 1, why: 'Lost the learned request' }; save(j); return; }
+    var q = all.filter(function (n) { return !res[n]; }).map(function (n) { return { n: n, t: 0 }; }), lanes = Math.max(2, Math.min(24, j.fast.lanes || 8)), act = 0, done = 0, win = [], stop = '', lastEv = 0, t0 = Date.now(), lat = [];
+    log(j, 'Fast check · ' + q.length + ' articles · ' + lanes + ' lanes'); save(j);
+    var note = function (ph, nt) { j.fast.lanes = lanes; j.fast.phase = ph || 'fast'; j.fast.note = nt || ''; j.fast.rate = done / Math.max(1, (Date.now() - t0) / 1000); };
+    await new Promise(function (fin) {
+      function pump() {
+        if (stop) { if (!act) fin(); return; }
+        if (!q.length && !act) return fin();
+        while (act < lanes && q.length) { var it = q.shift(); act++; (function (it) { var s0 = Date.now();
+          fastAsk(T, it.n).then(function (g) { res[it.n] = g; done++; win.push(0); lat.push(Date.now() - s0); }).catch(function (e) { win.push(1); var m = String(e && e.message || e); if (m === 'logout') stop = 'CUIMS logged out'; else if (++it.t < 3) q.push(it); })
+            .then(function () { act--; if (win.length > 60) win = win.slice(-60); if (lat.length > 60) lat = lat.slice(-60);
+              var er = win.reduce(function (a, b) { return a + b; }, 0);
+              if (win.length >= 20 && er / win.length > 0.3) { stop = 'Too many errors from CUIMS'; }
+              else if (er >= 3 && lanes > 2) { lanes = Math.max(2, Math.floor(lanes / 2)); win = []; }
+              else if (win.length >= 40 && er === 0 && lanes < 24) { var avg = lat.reduce(function (a, b) { return a + b; }, 0) / lat.length; if (avg < 2500) { lanes = Math.min(24, lanes + 4); win = []; } }
+              if (Date.now() - lastEv > 1500) { lastEv = Date.now(); var jj = job(); if (!active(jj) || jj.paused) stop = 'Paused'; j.idx = all.filter(function (n) { return res[n]; }).length; note('fast', er ? 'CUIMS is slow · ' + lanes + ' lanes' : 'CUIMS answering well'); save(j); paint(); ev('erp', { run: j.run, res: res, done: false, fast: j.fast }); }
+              pump(); }); })(it); }
+      }
+      pump();
+    });
+    var left = all.filter(function (n) { return !res[n]; });
+    if (stop || left.length) { j.codes = all.filter(function (n) { return res[n]; }).concat(left); j.idx = all.length - left.length; j.fast = { no: 1, why: stop || 'Some articles need the normal way', lanes: lanes }; log(j, 'Fast check stopped: ' + (stop || 'some left') + ' · ' + left.length + ' articles go one by one', !!stop); }
+    else { j.idx = all.length; note('fast', 'Done'); j.fast.ok = 1; j.fast.done = 1; log(j, 'Fast check done · ' + done + ' articles in ' + Math.round((Date.now() - t0) / 1000) + ' s'); }
+    save(j); paint(); ev('erp', { run: j.run, res: res, done: false, fast: j.fast });
+  }
   // paste the whole item name, click outside, read Stock, tap CLEAR. Never ADD.
   // every step is saved first, so a CUIMS reload (after the name or after CLEAR) never repeats an article
   async function erpByName(j, name) {
@@ -752,6 +828,7 @@
     if (es.st === 'paste') {
       if (ib.value && erpN(ib.value) !== want) { ib.value = ''; var cb0 = $('txtFinalCode'); if (cb0) cb0.value = ''; }
       es.st = 'read'; es.at = Date.now(); j.es = es; save(j);
+      if (!j.fastL) { erpHookPB(); ERPREC = []; ERPPB = null; }
       ib.focus(); ib.value = name;
       fire(ib, 'input'); fire(ib, 'change');
       if (jq) { try { jq(ib).trigger('change'); } catch (e) {} }
@@ -769,6 +846,8 @@
       if (!got && Date.now() - es.at < 9000) return 'wait';
       j = job(); j.res = j.res || {};
       if (got) { j.res[name] = got; log(j, name + ': stock ' + got.s + (got.c ? ' (' + got.c + ')' : '')); } else { j.res[name] = { nf: 1 }; log(j, name + ': no stock shown on the Issue screen', true); }
+      if (!j.fast) { if (!j.fastL && got) { var T = fastLearn(name); if (T && fastPut(T)) { j.fastL = 1; log(j, 'Learned the Issue screen request (' + T.k + ')'); } } if (got && j.fastL) j.fastS = (j.fastS || []).concat(name); }
+      ERPREC = null;
       j.idx = (j.idx || 0) + 1; j.es = { n: name, st: 'clear', at: Date.now() }; save(j);
       if (j.idx % 20 === 0) ev('erp', { run: j.run, res: j.res, done: false });
       var cl = addRowClear(); if (cl) { try { cl.click(); } catch (e) {} }
@@ -792,7 +871,12 @@
     if (ity && ity.value !== 'Offline') { guard(j, 'erpOff'); ity.value = 'Offline'; fire(ity, 'change'); log(j, 'Issue Type = Offline'); save(j); await idle(800); return; }
     if (!$('txtFinalCode')) { j.tries.erpBox = (j.tries.erpBox || 0) + 1; save(j); if (j.tries.erpBox > 20) pauseWith('The Code box did not appear after Issue · Department · Offline. Check the page, then tap Resume.'); await sleep(600); return; }
     if (!j.ready) { j.ready = true; j.tries = {}; save(j); log(j, 'Issue screen ready · reading stock'); }
-    if (j.byName) { if (j.es && j.es.st === 'clear') { j.es = null; save(j); var ibc = $('txtItem'); if (ibc && ibc.value) { var clb = addRowClear(); if (clb) { clb.click(); await idle(400); return; } ibc.value = ''; } } return await erpByName(j, code); }
+    if (j.byName) { if (j.es && j.es.st === 'clear') { j.es = null; save(j); var ibc = $('txtItem'); if (ibc && ibc.value) { var clb = addRowClear(); if (clb) { clb.click(); await idle(400); return; } ibc.value = ''; } }
+      if (!j.fast && !j.fastPh) { j.fastPh = 1; save(j); ev('erp', { run: j.run, res: j.res, done: false, fast: { phase: 'learn' } }); }
+      if (!j.fast && (j.fastS || []).length >= 3) { ev('erp', { run: j.run, res: j.res, done: false, fast: { phase: 'test' } }); var ft = await fastTest(j); j = job(); if (ft) { j.fast = ft; save(j); log(j, ft.ok ? 'Fast check works on this screen' : 'Fast check not possible: ' + ft.why, !ft.ok); ev('erp', { run: j.run, res: j.res, done: false, fast: ft.ok ? { phase: 'fast', ok: 1, lanes: ft.lanes } : { phase: 'slow', why: ft.why } }); } }
+      if (!j.fast && !j.fastL && (j.idx || 0) >= 2) { j.fast = { no: 1, why: 'The Issue screen request could not be learned' }; save(j); ev('erp', { run: j.run, res: j.res, done: false, fast: { phase: 'slow', why: j.fast.why } }); }
+      if (j.fast && j.fast.ok && !j.fast.done) { await erpFastRun(j); return; }
+      return await erpByName(j, code); }
     var cb = $('txtFinalCode');
     var nm = $('txtItem'), sb = stockBox();
     var prevName = nm ? nm.value : '';
