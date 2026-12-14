@@ -802,7 +802,20 @@
     if (!best) { var pb = null; try { pb = JSON.parse(localStorage.getItem('jvErpPB') || 'null'); } catch (e) {} if (pb && Date.now() - pb.at < 120000 && pb.b) { var sl2 = findSlot({ u: pb.u, b: pb.b }, name, code); if (sl2) best = { k: 'form', m: 'POST', u: pb.u, h: { 'Content-Type': 'application/x-www-form-urlencoded' }, b: pb.b, slot: sl2, ex: { t: 'dom', id: sbId || 'txtStock' }, sb: sbId, at: Date.now() }; } }
     if (!best) { var ib = $('txtItem'), f = ib && ib.form; if (f && ERPPB && !list.some(function (r) { return r.m === 'POST'; })) { var fd = new FormData(f), p = new URLSearchParams(); fd.forEach(function (v, k) { if (typeof v === 'string') p.append(k, v); }); p.set('__EVENTTARGET', ERPPB.t); p.set('__EVENTARGUMENT', ERPPB.a); p.set(ib.name, name);
       best = { k: 'form', m: 'POST', u: new URL(f.getAttribute('action') || location.href, location.href).href, h: { 'Content-Type': 'application/x-www-form-urlencoded' }, b: p.toString(), slot: { w: 'form', key: ib.name, by: 'name' }, ex: { t: 'dom', id: sbId || 'txtStock' }, sb: sbId, at: Date.now() }; } }
-    var why = best ? 'Learned: ' + best.k + ' ' + best.m + ' · ' + best.slot.by + ' in ' + best.slot.w + ' · stock in ' + best.ex.t : (list.length ? 'A request was seen but the item name and stock were not both in it' : 'No request was seen while pasting the name');
+    var built = '';
+    if (!best) { try { var ib2 = $('txtItem'), f2 = ib2 && ib2.form, oc = (ib2 && ib2.getAttribute('onchange')) || '', mt = /__doPostBack\(\s*\\?['"]([^'"\\]+)/.exec(oc), sb2 = stockBox();
+        if (f2 && ib2.name && (mt || ERPPB)) { var tgt = mt ? mt[1] : ERPPB.t, P2 = new URLSearchParams(); new FormData(f2).forEach(function (v, k) { if (typeof v === 'string') P2.append(k, v); });
+          P2.set('__EVENTTARGET', tgt); P2.set('__EVENTARGUMENT', ''); P2.set(ib2.name, name); if (sb2 && sb2.name) P2.set(sb2.name, '');
+          if (code) { var cl = []; P2.forEach(function (v, k) { if (k !== ib2.name && String(v).trim().toUpperCase() === code) cl.push(k); }); cl.forEach(function (k) { P2.set(k, ''); }); }
+          var full = { k: 'built', m: 'POST', u: new URL(f2.getAttribute('action') || location.href, location.href).href, h: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' }, b: P2.toString(), slot: { w: 'form', key: ib2.name, by: 'name' }, ex: { t: 'dom', id: sbId || 'ContentPlaceHolder1_txtStocktbl' }, sb: sbId, at: Date.now() };
+          best = full; built = 'built the page postback (full page)';
+          try { if (window.Sys && Sys.WebForms && Sys.WebForms.PageRequestManager) { var prm = Sys.WebForms.PageRequestManager.getInstance(), smId = prm._scriptManagerID, ups = prm._updatePanelClientIDs || [], upn = prm._updatePanelIDs || [];
+            for (var ui2 = 0; ui2 < ups.length; ui2++) { var upEl = document.getElementById(ups[ui2]); if (upEl && upEl.contains(ib2) && smId) { var PA = new URLSearchParams(full.b); PA.set(smId, upn[ui2] + '|' + tgt); PA.set('__ASYNCPOST', 'true');
+              best = Object.assign({}, full, { b: PA.toString(), h: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8', 'X-MicrosoftAjax': 'Delta=true', 'X-Requested-With': 'XMLHttpRequest', 'Cache-Control': 'no-cache' }, k: 'built-async', alt: full });
+              built = 'built the page postback (partial, panel ' + upn[ui2] + ', full page as backup)'; break; } }
+            if (!/partial/.test(built)) built += ' · AJAX panels: ' + (upn.join(', ') || 'none') + ' · Item Name is not inside one'; } } catch (e) { built += ' · AJAX check failed: ' + e.message; }
+        } } catch (e) { built = 'could not build the postback: ' + e.message; } }
+    var why = best ? 'Learned: ' + (built || best.k + ' ' + best.m) + ' · ' + best.slot.by + ' in ' + best.slot.w + ' · stock in ' + best.ex.t : (list.length ? 'A request was seen but the item name and stock were not both in it' : 'No request was seen while pasting the name');
     if (j) { j.fdiag = erpDiag(name, got, why); }
     return best;
   }
@@ -838,9 +851,9 @@
     var T = fastGet(); if (!T) return { no: 1, why: 'Could not learn how the Issue screen gets stock' };
     var S3 = (j.fastS || []).slice(0, 3); if (S3.length < 3) return null; var NC = j.ncode || {};
     try { var out = await Promise.all(S3.map(function (n) { return fastAsk(T, n, 20000, (j.res[n] || {}).c || NC[n]); }));
-      for (var i = 0; i < S3.length; i++) { var a = j.res[S3[i]] || {}, b = out[i] || {}; if (!!a.nf !== !!b.nf || (!a.nf && Math.abs((a.s || 0) - (b.s || 0)) > 0.0005)) return { no: 1, why: 'Direct answers did not match the screen for ' + S3[i] }; }
+      for (var i = 0; i < S3.length; i++) { var a = j.res[S3[i]] || {}, b = out[i] || {}; if (!!a.nf !== !!b.nf || (!a.nf && Math.abs((a.s || 0) - (b.s || 0)) > 0.0005)) { if (T.alt) { fastPut(T.alt); var r3 = await fastTest(j); if (r3 && r3.ok) return r3; } return { no: 1, why: 'Direct answers did not match the screen for ' + S3[i] }; } }
       return { ok: 1, lanes: 8 };
-    } catch (e) { return { no: 1, why: 'CUIMS did not answer directly (' + (e && e.message || e) + ')' }; }
+    } catch (e) { var er = 'CUIMS did not answer directly (' + (e && e.message || e) + ')'; if (T.alt) { fastPut(T.alt); var r2 = await fastTest(j); if (r2 && r2.ok) return r2; return { no: 1, why: er + ' · full page: ' + (r2 && r2.why || '') }; } return { no: 1, why: er }; }
   }
   async function erpFastRun(j) {
     var T = fastGet(), res = j.res = j.res || {}, all = j.codes || [], NC = j.ncode || {};
