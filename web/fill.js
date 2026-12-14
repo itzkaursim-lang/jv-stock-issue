@@ -816,9 +816,14 @@
             if (!/partial/.test(built)) built += ' · AJAX panels: ' + (upn.join(', ') || 'none') + ' · Item Name is not inside one'; } } catch (e) { built += ' · AJAX check failed: ' + e.message; }
         } } catch (e) { built = 'could not build the postback: ' + e.message; } }
     var why = best ? 'Learned: ' + (built || best.k + ' ' + best.m) + ' · ' + best.slot.by + ' in ' + best.slot.w + ' · stock in ' + best.ex.t : (list.length ? 'A request was seen but the item name and stock were not both in it' : 'No request was seen while pasting the name');
-    if (j) { j.fdiag = erpDiag(name, got, why); }
+    if (j && !/\nTest: /.test(j.fdiag || '')) { j.fdiag = erpDiag(name, got, why); }
     return best;
   }
+  var NUMRE = /-?\d[\d,]*(?:\.\d+)?/g;
+  function nearToks(resp, id, occ, dir) { var at = -1; for (var o = 0; o <= occ; o++) { at = resp.indexOf(id, at + 1); if (at < 0) return null; }
+    var w = dir === 'a' ? resp.slice(at + id.length, at + id.length + 600) : resp.slice(Math.max(0, at - 600), at), m = w.match(NUMRE) || []; if (dir === 'a') m = m.slice(0, 25); else m = m.slice(-25).reverse(); return m; }
+  function nearGet(resp, ex) { var m = nearToks(resp, ex.id, ex.occ || 0, ex.dir); if (!m || m[ex.k || 0] == null) return null; return numOf(m[ex.k || 0]); }
+  function nearCands(resp, s, ids) { var out = []; ids.forEach(function (id) { var occ = 0, at = resp.indexOf(id); while (at >= 0 && occ < 12) { ['a', 'b'].forEach(function (dir) { var m = nearToks(resp, id, occ, dir) || []; m.forEach(function (t, k) { if (Math.abs(numOf(t) - s) < 0.0005) out.push({ t: 'near', id: id, occ: occ, dir: dir, k: k }); }); }); occ++; at = resp.indexOf(id, at + 1); } }); return out; }
   function fastReq(T, name, code) {
     var val = T.slot.by === 'code' ? code : name; if (!val) return null;
     var u = T.u, b = T.b, sl = T.slot;
@@ -835,6 +840,7 @@
     if (ex.t === 'dom') { var d = new DOMParser().parseFromString(tx, 'text/html'), e = d.getElementById(ex.id); if (!e && !/txtItem|txtStock/i.test(tx)) return { bad: 1 }; if (e) val = numOf(e.getAttribute('value') != null ? e.getAttribute('value') : e.textContent);
       var nm = d.getElementById('txtItem'); if (nm && T.slot.by === 'name') { var nv = (nm.getAttribute('value') || '').trim(); nmOk = !!nv && erpN(nv).indexOf(erpN(name)) >= 0; }
       if (val == null || !nmOk) return { nf: 1 }; return { s: val, n: nm ? (nm.getAttribute('value') || name).trim() : name, c: ((d.getElementById('txtFinalCode') || {}).getAttribute ? d.getElementById('txtFinalCode').getAttribute('value') || '' : '').trim().toUpperCase() }; }
+    if (ex.t === 'near') { if (tx.indexOf(ex.id) < 0) return /txtItem|__VIEWSTATE|updatePanel/i.test(tx) ? { nf: 1 } : { bad: 1 }; val = nearGet(tx, ex); return val == null ? { nf: 1 } : { s: val, n: name }; }
     if (ex.t === 'json') { var j = jparse(tx); if (!j) return { bad: 1 }; var v = jsonAt(j.o, ex.path); val = numOf(v); return val == null ? { nf: 1 } : { s: val, n: name }; }
     if (ex.t === 're') { var i = tx.indexOf(ex.pre); if (i < 0) return { nf: 1 }; var m = /-?\d[\d,]*(?:\.\d+)?/.exec(tx.slice(i + ex.pre.length, i + ex.pre.length + 40)); val = m ? numOf(m[0]) : null; return val == null ? { nf: 1 } : { s: val, n: name }; }
     return { bad: 1 };
@@ -847,9 +853,24 @@
       var g = fastParse(T, tx, name); if (g.bad) throw new Error('no stock in the answer'); return g;
     } finally { clearTimeout(tm); }
   }
+  var FTDIAG = [];
   async function fastTest(j) {
     var T = fastGet(); if (!T) return { no: 1, why: 'Could not learn how the Issue screen gets stock' };
     var S3 = (j.fastS || []).slice(0, 3); if (S3.length < 3) return null; var NC = j.ncode || {};
+    if (/^built/.test(T.k) && !T.cal) { try { var smp = [], IDS = [T.sb, 'ContentPlaceHolder1_txtStocktbl', 'txtStocktbl', 'txtStock'].filter(function (v, i, A) { return v && A.indexOf(v) === i; });
+        for (var c = 0; c < S3.length; c++) { var sc = j.res[S3[c]] || {}, qc = fastReq(T, S3[c], sc.c || NC[S3[c]]), rc = await fetch(qc.u, qc.o), tc = await rc.text(); smp.push({ n: S3[c], r: sc, tx: tc, st: rc.status }); }
+        var good = smp.filter(function (x) { return !x.r.nf; }), pick = null;
+        if (good.length) { var g0 = good.slice().sort(function (x, y) { return (Math.abs(y.r.s) > 1 ? 1 : 0) - (Math.abs(x.r.s) > 1 ? 1 : 0); })[0], e1 = findEx(g0.tx, g0.r.s, T.sb);
+          if (e1 && good.every(function (x) { var p = fastParse(Object.assign({}, T, { ex: e1 }), x.tx, x.n); return p && !p.nf && !p.bad && Math.abs(p.s - x.r.s) < 0.0005; })) pick = e1;
+          if (!pick) { var cs = nearCands(g0.tx, g0.r.s, IDS).filter(function (cd) { return good.every(function (x) { var v = nearGet(x.tx, cd); return v != null && Math.abs(v - x.r.s) < 0.0005; }); }); cs.sort(function (x, y) { return (x.k - y.k) || ((x.dir === 'a' ? 0 : 1) - (y.dir === 'a' ? 0 : 1)) || (y.occ - x.occ); }); pick = cs[0] || null; } }
+        smp.forEach(function (x, ix) { var up = x.tx.toUpperCase(), ia = T.sb ? x.tx.indexOf(T.sb) : -1, hits = [], re0, m0, sv = x.r.nf ? null : String(x.r.s);
+          if (sv != null) { re0 = new RegExp('(^|[^\\d.])' + sv.replace('.', '\\.') + '(\\.0+)?(?![\\d])', 'g'); while ((m0 = re0.exec(x.tx)) && hits.length < 4) hits.push('…' + x.tx.slice(Math.max(0, m0.index - 80), m0.index + 30).replace(/\s+/g, ' ') + '…'); }
+          FTDIAG.push('Answer ' + (ix + 1) + ' (' + T.k + ') ' + x.n + ' · screen ' + (x.r.nf ? 'not found' : x.r.s) + ': HTTP ' + x.st + ' · ' + x.tx.length + ' chars · name ' + (up.indexOf(erpN(x.n)) >= 0 ? 'found' : 'NOT found') + ' · stock box ' + (ia >= 0 ? 'found' : 'NOT found'));
+          if (ix === 0) FTDIAG.push('  start: ' + x.tx.slice(0, 300).replace(/\s+/g, ' '));
+          var ib = ia, nb = 0; while (ib >= 0 && nb < 3) { FTDIAG.push('  stock box #' + (nb + 1) + ': ' + x.tx.slice(Math.max(0, ib - 120), ib + 300).replace(/\s+/g, ' ')); ib = x.tx.indexOf(T.sb, ib + 1); nb++; }
+          if (sv != null) FTDIAG.push('  where ' + sv + ' appears: ' + (hits.join(' ') || 'nowhere')); });
+        FTDIAG.push('Stock spot learned: ' + (pick ? pick.t + (pick.id ? ' ' + pick.id : '') + (pick.t === 'near' ? ' #' + (pick.occ + 1) + ' ' + (pick.dir === 'a' ? 'after' : 'before') + ' ' + (pick.k + 1) : '') : 'no'));
+        if (pick) { T.ex = pick; T.cal = 1; fastPut(T); } } catch (e) { FTDIAG.push('Answer test (' + T.k + ') failed: ' + (e && e.message || e)); } }
     try { var out = await Promise.all(S3.map(function (n) { return fastAsk(T, n, 20000, (j.res[n] || {}).c || NC[n]); }));
       for (var i = 0; i < S3.length; i++) { var a = j.res[S3[i]] || {}, b = out[i] || {}; if (!!a.nf !== !!b.nf || (!a.nf && Math.abs((a.s || 0) - (b.s || 0)) > 0.0005)) { if (T.alt) { fastPut(T.alt); var r3 = await fastTest(j); if (r3 && r3.ok) return r3; } return { no: 1, why: 'Direct answers did not match the screen for ' + S3[i] }; } }
       return { ok: 1, lanes: 8 };
@@ -1075,7 +1096,7 @@
           j.fast = { ok: 1, done: 1, mode: 'page', phase: 'fast', note: 'Read from the page', lanes: 0, rate: 0 }; save(j); log(j, 'Read ' + hit + ' articles from the page at once' + (left.length ? ' · ' + left.length + ' not in the page list, checking those on the screen' : ''));
           ev('erp', { run: j.run, res: j.res, done: false, fast: j.fast }); paint(); return; }
         j.pageL = null; j.fdiag = (j.fdiag || '') + '\nPage data check failed: ' + bad; log(j, 'Page data did not match: ' + bad, true); }
-      if (!j.fast && (j.fastS || []).length >= 3 && j.fastL) { ev('erp', { run: j.run, res: j.res, done: false, fast: { phase: 'test' } }); var ft = await fastTest(j); j = job(); if (ft) { j.fast = ft; if (ft.no) j.fdiag = (j.fdiag || '') + '\nTest: ' + ft.why; save(j); log(j, ft.ok ? 'Direct mode works on this screen' : 'Direct mode not possible: ' + ft.why, !ft.ok); ev('erp', { run: j.run, res: j.res, done: false, fast: ft.ok ? { phase: 'fast', ok: 1, lanes: ft.lanes, mode: 'direct' } : { phase: 'slow', why: ft.why, diag: j.fdiag } }); } }
+      if (!j.fast && (j.fastS || []).length >= 3 && j.fastL) { ev('erp', { run: j.run, res: j.res, done: false, fast: { phase: 'test' } }); FTDIAG = []; var ft = await fastTest(j); j = job(); if (ft) { j.fast = ft; if (ft.no) { ft.tdiag = 'Test: ' + ft.why + (FTDIAG.length ? '\n' + FTDIAG.join('\n') : ''); j.fdiag = (j.fdiag || '') + '\n' + ft.tdiag; } save(j); log(j, ft.ok ? 'Direct mode works on this screen' : 'Direct mode not possible: ' + ft.why, !ft.ok); ev('erp', { run: j.run, res: j.res, done: false, fast: ft.ok ? { phase: 'fast', ok: 1, lanes: ft.lanes, mode: 'direct' } : { phase: 'slow', why: ft.why, diag: j.fdiag } }); } }
       if (!j.fast && !j.fastL && !j.pageL && (j.idx || 0) >= Math.min(4, Math.max(1, (j.codes || []).length - 1))) { j.fast = { no: 1, why: 'CUIMS did not show how it gets the stock' }; save(j); ev('erp', { run: j.run, res: j.res, done: false, fast: { phase: 'slow', why: j.fast.why, diag: j.fdiag } }); }
       if (j.fast && j.fast.ok && !j.fast.done) { await erpFastRun(j); return; }
       if (j.fast && (j.fast.no || j.fast.done) && !j.frames && window.top === window && (j.codes || []).length - (j.idx || 0) > 2) { await erpFrames(j); return; }
