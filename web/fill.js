@@ -871,7 +871,7 @@
   }
   /* ---------- parallel Issue screens (fallback) ----------
      Hidden copies of the Issue screen inside this page. Each sets Issue · Department · Offline, then pastes, reads and clears
-     its own articles. Starts with 8, adds 4 while speed improves, up to 32. */
+     its own articles. Starts with 3, adds 2 while speed improves, up to 3–10 depending on the phone's memory. */
   function fStock(d) { var ids = ['txtStock', 'txtstock', 'txtAvlStock', 'txtAvailableStock', 'ContentPlaceHolder1_txtStock', 'txtCurrentStock']; for (var i = 0; i < ids.length; i++) { var e = d.getElementById(ids[i]); if (e) return e; }
     var cb = d.getElementById('txtFinalCode'), tr = cb && cb.closest('tr'), tb = tr && tr.closest('table'); if (!tb) return null; var hd = [].slice.call(tb.querySelectorAll('td,th')).filter(function (x) { return /^\s*stock\s*\*?\s*:?\s*$/i.test(x.textContent || ''); })[0]; if (!hd) return null;
     var c = tr.children[[].indexOf.call(hd.parentElement.children, hd)]; return c ? c.querySelector('input,span') : null; }
@@ -879,8 +879,17 @@
   function fClear(d) { var c = [].slice.call(d.querySelectorAll('input[type="submit"],input[type="button"],button,a')).filter(function (x) { return /^\s*clear\s*$/i.test(x.value || x.textContent || '') && !/reset/i.test(x.id || ''); }); return c[0] || null; }
   function fOk(d) { var b = [].slice.call(d.querySelectorAll('.ui-dialog button,.modal button,button,input[type=button]')).filter(function (x) { return /^\s*ok\s*$/i.test(x.value || x.textContent || '') && x.offsetParent; })[0]; if (b) { try { b.click(); } catch (e) {} } }
   async function erpFrames(j) {
-    var res = j.res = j.res || {}, all = j.codes || [], q = all.filter(function (n) { return !res[n]; }), t0 = Date.now(), done = 0, stop = '', W = [], lastEv = 0, target = 8, best = { n: 8, r: 0 }, lastAdj = Date.now(), doneAtAdj = 0, loadFails = 0;
+    var res = j.res = j.res || {}, all = j.codes || [], q = all.filter(function (n) { return !res[n]; }), t0 = Date.now(), done = 0, stop = '', W = [], lastEv = 0, lastAdj = Date.now(), doneAtAdj = 0, loadFails = 0;
     if (!q.length) return;
+    // safety: each hidden screen is a full CUIMS page. Keep the number small for the phone's memory, and if the last try
+    // ended without finishing (the app was closed or the web engine ran out of memory), use half as many, or stop using them.
+    var dm = navigator.deviceMemory || 4, cap = dm >= 8 ? 10 : dm >= 6 ? 8 : dm >= 4 ? 6 : 3, mk = null;
+    try { mk = JSON.parse(localStorage.getItem('jvFrames') || 'null'); } catch (e) {}
+    if (mk && mk.job === j.id) cap = Math.min(cap, Math.floor((mk.n || 4) / 2)); else if (j.fast && j.fast.mode === 'frames') cap = Math.min(cap, 3);
+    if (cap < 2) { try { localStorage.removeItem('jvFrames'); } catch (e) {} j.frames = 'no'; j.fast = Object.assign(j.fast || {}, { phase: 'slow', mode: 'slow', why: 'Parallel screens were too heavy for this phone', wins: [] }); log(j, 'Parallel screens too heavy for this phone · one by one', true); save(j); ev('erp', { run: j.run, res: res, done: false, fast: j.fast }); return; }
+    var target = Math.min(3, cap), best = { n: target, r: 0 };
+    var mark = function (n) { try { localStorage.setItem('jvFrames', JSON.stringify({ job: j.id, at: Date.now(), n: n })); } catch (e) {} };
+    mark(target);
     var host = document.getElementById('jvFrames'); if (!host) { host = document.createElement('div'); host.id = 'jvFrames'; host.style.cssText = 'position:fixed;left:-12000px;top:0;width:420px;height:800px;overflow:hidden;pointer-events:none'; document.body.appendChild(host); }
     j.fast = Object.assign(j.fast || {}, { mode: 'frames', phase: 'frames', lanes: target }); log(j, 'Parallel Issue screens · ' + q.length + ' articles'); save(j);
     function newWin(i) { var f = document.createElement('iframe'); f.style.cssText = 'width:400px;height:760px;border:0'; f.src = location.href.split('#')[0]; host.appendChild(f); var w = { i: i, f: f, n: '', v: '', st: 'load', at: Date.now(), cur: null, stop: false }; W.push(w); run1(w); return w; }
@@ -916,14 +925,14 @@
       if (!q.length && !W.some(function (w) { return w.cur; })) break;
       if (stop && !W.some(function (w) { return w.st === 'read'; })) break;
       if (!stop && Date.now() - lastAdj > 45000 && q.length > 200) { var rate = (done - doneAtAdj) / ((Date.now() - lastAdj) / 1000);
-        if (rate > best.r * 1.15) { best = { n: live.length, r: rate }; if (live.length < 32) { for (var k = 0; k < 4; k++) newWin(W.length + 1); } }
+        if (rate > best.r * 1.15) { best = { n: live.length, r: rate }; if (live.length < cap) { var add = Math.min(2, cap - live.length); for (var k = 0; k < add; k++) newWin(W.length + 1); mark(live.length + add); } }
         else if (live.length > best.n) { live.slice(best.n).forEach(function (w) { w.stop = true; }); }
         lastAdj = Date.now(); doneAtAdj = done; }
       if (Date.now() - lastEv > 1500) { lastEv = Date.now(); j.idx = all.filter(function (n) { return res[n]; }).length;
         j.fast = Object.assign(j.fast || {}, { mode: 'frames', phase: 'frames', lanes: live.length, best: best.n, rate: done / Math.max(1, (Date.now() - t0) / 1000), wins: live.slice(0, 32).map(function (w) { return { i: w.i, n: w.n, v: w.v, st: w.st }; }), note: stop || '' });
         save(j); paint(); ev('erp', { run: j.run, res: res, done: false, fast: j.fast }); }
     }
-    W.forEach(function (w) { w.stop = true; try { w.f.remove(); } catch (e) {} }); try { host.remove(); } catch (e) {}
+    W.forEach(function (w) { w.stop = true; try { w.f.src = 'about:blank'; w.f.remove(); } catch (e) {} }); try { host.remove(); } catch (e) {} try { localStorage.removeItem('jvFrames'); } catch (e) {}
     var left = all.filter(function (n) { return !res[n]; });
     j.codes = all.filter(function (n) { return res[n]; }).concat(left); j.idx = all.length - left.length;
     if (left.length) { j.frames = 'no'; j.fast = Object.assign(j.fast || {}, { phase: 'slow', mode: 'slow', why: (j.fast && j.fast.why ? j.fast.why + ' · ' : '') + (stop || 'Some articles left') + ' · the rest one by one', wins: [] }); log(j, 'Parallel screens stopped: ' + (stop || 'some left') + ' · ' + left.length + ' one by one', true); }

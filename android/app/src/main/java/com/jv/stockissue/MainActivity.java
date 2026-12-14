@@ -136,6 +136,7 @@ public class MainActivity extends AppCompatActivity {
         kittyView.setOverScrollMode(View.OVER_SCROLL_NEVER);
         kittyView.addJavascriptInterface(new KittyBridge(), "KV");
         kittyView.setWebViewClient(new WebViewClient() {
+            @Override public boolean onRenderProcessGone(WebView view, android.webkit.RenderProcessGoneDetail detail) { jvRenderGone(); return true; }
             @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) { return true; }
             @Override public void onReceivedError(WebView v, WebResourceRequest r, WebResourceError e) { if (r.isForMainFrame() && !kittyBundled) { kittyBundled = true; v.loadUrl("file:///android_asset/www/kitty.html"); } }
             @Override public void onReceivedHttpError(WebView v, WebResourceRequest r, WebResourceResponse resp) { if (r.isForMainFrame() && !kittyBundled && resp.getStatusCode() >= 400) { kittyBundled = true; v.loadUrl("file:///android_asset/www/kitty.html"); } }
@@ -157,6 +158,7 @@ public class MainActivity extends AppCompatActivity {
         mgrView.addJavascriptInterface(new Bridge("mgr"), "JVS");
 
         appView.setWebViewClient(new WebViewClient() {
+            @Override public boolean onRenderProcessGone(WebView view, android.webkit.RenderProcessGoneDetail detail) { jvRenderGone(); return true; }
             @Override
             public void onPageFinished(WebView v, String u) { h.postDelayed(() -> hideSplash(), 450); }
             @Override
@@ -295,6 +297,7 @@ public class MainActivity extends AppCompatActivity {
         float sc = prefs.getFloat("scale_" + who, 0f);
         if (sc > 0) v.setInitialScale(Math.round(sc * 100));
         v.setWebViewClient(new WebViewClient() {
+            @Override public boolean onRenderProcessGone(WebView view, android.webkit.RenderProcessGoneDetail detail) { jvRenderGone(); return true; }
             @Override
             public boolean shouldOverrideUrlLoading(WebView wv, WebResourceRequest r) {
                 String host = r.getUrl().getHost();
@@ -979,5 +982,13 @@ public class MainActivity extends AppCompatActivity {
                 MainActivity.this.toast("Downloading update…");
             });
         }
+    }
+
+    // the phone's web engine was closed (usually out of memory): restart the screen instead of staying white
+    static boolean jvRestarting = false;
+    void jvRenderGone() {
+        if (jvRestarting) return; jvRestarting = true;
+        try { getSharedPreferences("jv", MODE_PRIVATE).edit().putLong("renderGone", System.currentTimeMillis()).apply(); } catch (Exception e) {}
+        runOnUiThread(() -> { try { Intent i = getIntent(); finish(); overridePendingTransition(0, 0); startActivity(i); overridePendingTransition(0, 0); } catch (Exception e) { } finally { jvRestarting = false; } });
     }
 }
