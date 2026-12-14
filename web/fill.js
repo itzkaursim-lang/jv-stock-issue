@@ -985,9 +985,9 @@
     if (j.byName) { if (j.es && j.es.st === 'clear') { j.es = null; save(j); var ibc = $('txtItem'); if (ibc && ibc.value) { var clb = addRowClear(); if (clb) { clb.click(); await idle(400); return; } ibc.value = ''; } }
       if (!j.fast && !j.fastPh) { j.fastPh = 1; save(j); ev('erp', { run: j.run, res: j.res, done: false, fast: { phase: 'learn' } }); }
       if (!j.fast && (j.fastS || []).length >= 3) { ev('erp', { run: j.run, res: j.res, done: false, fast: { phase: 'test' } }); var ft = await fastTest(j); j = job(); if (ft) { j.fast = ft; if (ft.no) j.fdiag = (j.fdiag || '') + '\nTest: ' + ft.why; save(j); log(j, ft.ok ? 'Direct mode works on this screen' : 'Direct mode not possible: ' + ft.why, !ft.ok); ev('erp', { run: j.run, res: j.res, done: false, fast: ft.ok ? { phase: 'fast', ok: 1, lanes: ft.lanes, mode: 'direct' } : { phase: 'slow', why: ft.why, diag: j.fdiag } }); } }
-      if (!j.fast && !j.fastL && (j.idx || 0) >= 2) { j.fast = { no: 1, why: 'CUIMS did not show how it gets the stock' }; save(j); ev('erp', { run: j.run, res: j.res, done: false, fast: { phase: 'slow', why: j.fast.why, diag: j.fdiag } }); }
+      if (!j.fast && !j.fastL && (j.idx || 0) >= Math.min(4, Math.max(1, (j.codes || []).length - 1))) { j.fast = { no: 1, why: 'CUIMS did not show how it gets the stock' }; save(j); ev('erp', { run: j.run, res: j.res, done: false, fast: { phase: 'slow', why: j.fast.why, diag: j.fdiag } }); }
       if (j.fast && j.fast.ok && !j.fast.done) { await erpFastRun(j); return; }
-      if (j.fast && j.fast.no && !j.frames && window.top === window && (j.codes || []).length - (j.idx || 0) > 12) { await erpFrames(j); return; }
+      if (j.fast && j.fast.no && !j.frames && window.top === window && (j.codes || []).length - (j.idx || 0) > 2) { await erpFrames(j); return; }
       return await erpByName(j, code); }
     var cb = $('txtFinalCode');
     var nm = $('txtItem'), sb = stockBox();
