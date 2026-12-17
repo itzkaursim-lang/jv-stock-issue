@@ -1956,6 +1956,7 @@ function ignPreview() {
 function vEmpSess() {
   const x = empCur(); if (!x) { ui.view = 'emp'; return vEmp(); }
   if (x.status === 'entry') return vEmpEntry(x);
+  if (x.status === 'done' && x.countId && (S.counts || []).some(k => String(k.id) === String(x.countId))) { ui.countId = x.countId; ui.view = 'count'; return vCount(); }
   const tot = x.people.reduce((t, q) => t + q.codes.length, 0);
   let h = '<header class="top"><div><button class="btn sm ghost" data-a="empHome">‹ Back</button><h1 style="margin-top:10px">Sheets ready</h1><div class="sub">Round ' + x.round + ' · ' + tot + ' articles · printed ' + esc(hrsDT(x.createdAt)) + '</div></div></header><main>';
   h += '<div class="card" style="overflow:hidden">' + x.people.map(q => '<div class="stkrow"><span class="sn"><b>' + esc(q.name) + '</b><span class="mono">' + esc([q.code, q.desig].filter(Boolean).join(' · ')) + '</span></span>' + pill(q.codes.length + ' articles', 'c-ok') + '</div>').join('') + '</div>';
@@ -4875,7 +4876,7 @@ document.addEventListener('click', async ev => {
       const sz = empSplitSizes(codes.length, sel.length); let k = 0;
       const x = { id: nid(), round: E.round.n, createdAt: new Date().toISOString(), status: 'print', by: meTag(), people: sel.map((q, i) => { const cs = codes.slice(k, k + sz[i]); k += sz[i]; return { sid: q.id, name: q.name, code: q.code, desig: q.desig, codes: cs, vals: {}, photos: [], subDate: '', subTime: '' }; }).filter(q => q.codes.length) };
       E.sessions.push(x); ui.empId = x.id; ui.view = 'empSess'; save(); render(); window.scrollTo(0, 0); break; }
-    case 'empOpenSess': { const x = EMP().sessions.find(k => String(k.id) === String(v)); if (!x) break; ui.empId = x.id; if (x.status === 'draft' && x.countId) { ui.countId = x.countId; ui.view = 'count'; } else { ui.view = 'empSess'; ui.empTab = 0; } render(); window.scrollTo(0, 0); break; }
+    case 'empOpenSess': { const x = EMP().sessions.find(k => String(k.id) === String(v)); if (!x) break; ui.empId = x.id; if ((x.status === 'draft' || x.status === 'done') && x.countId && (S.counts || []).some(k => String(k.id) === String(x.countId))) { ui.countId = x.countId; ui.view = 'count'; } else { ui.view = 'empSess'; ui.empTab = 0; } render(); window.scrollTo(0, 0); break; }
     case 'empPrint': ui.sheet = null; openExport('empSheet'); break;
     case 'empPhysDone': { const x = empCur(); if (!x) break; x.status = 'entry'; ui.empTab = 0; save(); render(); window.scrollTo(0, 0); break; }
     case 'empBackPrint': { const x = empCur(); if (!x) break; x.status = 'print'; save(); render(); window.scrollTo(0, 0); break; }
@@ -4945,7 +4946,7 @@ document.addEventListener('click', async ev => {
     case 'empPhoto': { ui.empPhotoFor = +v; const pi = document.getElementById('empPhotoIn'); pi.value = ''; pi.click(); break; }
     case 'empPhotoDel': { const x = empCur(); if (!x) break; const [a1, b1] = v.split('|').map(Number); if (!(await uiConfirm('Remove this photo?', 'Remove', true))) break; x.people[a1].photos.splice(b1, 1); save(); render(); break; }
     case 'empZoom': { const src = paperSrc(v); if (!src) break; ui.sheet = { kind: 'empZoom', src }; renderSheet(); break; }
-    case 'empMakeDraft': { const x = empCur(); if (!x) break; const blank = x.people.reduce((t, q) => t + q.codes.filter(c => !q.vals[c] || q.vals[c].cnt === '' || q.vals[c].cnt == null).length, 0);
+    case 'empMakeDraft': { const x = empCur(); if (!x) break; if (x.status === 'done') { toast('This cycle is saved and locked. Open it from Count history to download.'); break; } const blank = x.people.reduce((t, q) => t + q.codes.filter(c => !q.vals[c] || q.vals[c].cnt === '' || q.vals[c].cnt == null).length, 0);
       const noPh = x.people.filter(q => !q.photos.length).length;
       if (blank || noPh) { if (!(await uiConfirm([blank ? blank + ' article' + (blank === 1 ? ' has' : 's have') + ' no count yet (they will show as Not counted)' : '', noPh ? noPh + ' sheet' + (noPh === 1 ? ' has' : 's have') + ' no photo' : ''].filter(Boolean).join(' and ') + '. Make the draft anyway?', 'Make draft'))) break; }
       const c = empMakeDraft(x); ui.countId = c.id; ui.view = 'count'; render(); window.scrollTo(0, 0); toast('Draft ready. Check it like your own count, then save.'); break; }
