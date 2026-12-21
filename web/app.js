@@ -4680,7 +4680,7 @@ document.addEventListener('click', async ev => {
     case 'pickClose': ui.picker = null; renderPicker(); break;
     case 'pickSet': { const cfg = PICKS[ui.picker.id]; ui.picker = null; renderPicker(); if (cfg) cfg.set(v); break; }
     case 'newReq': ui.drawer = false; renderDrawer(); ui.form = { store: '', req: nextReqNo(), date: today(), rcv: '', slip: '', q: '', items: [] }; ui.sheet = { kind: 'newReq' }; renderSheet(); break;
-    case 'nrPick': { const st = S.stock[v]; ui.form.items.push({ code: v, name: st.name, uom: st.uom, qty: '' }); ui.form.q = ''; renderSheet(); const el = document.querySelector('[data-nrq="' + (ui.form.items.length - 1) + '"]'); if (el) el.focus(); break; }
+    case 'nrPick': { stockEnsure([v]); const st = S.stock[v] || stockFull()[v]; if (!st) { toast('This article is not in the stock list.'); break; } ui.form.items.push({ code: v, name: st.name, uom: st.uom, qty: '' }); ui.form.q = ''; renderSheet(); const el = document.querySelector('[data-nrq="' + (ui.form.items.length - 1) + '"]'); if (el) el.focus(); break; }
     case 'nrDel': ui.form.items.splice(+v, 1); renderSheet(); break;
     case 'nrSave': { if (!(await consOk([ui.form]))) break; const f = ui.form; const st = f.store.trim().toUpperCase(); reqFree(f.req);
       f.items.forEach(it => S.lines.push({ id: nid(), req: f.req.trim(), store: st, date: f.date || today(), code: it.code, qty: parseFloat(it.qty), rcv: f.rcv || '', slip: (f.slip || '').trim().toUpperCase(), remark: (f.remark || '').trim(), cons: (f.cons || []).slice(), irem: String(it.remark || '').trim(), src: 'new', earlier: '', status: 'waiting', issued: [] }));
@@ -4694,7 +4694,7 @@ document.addEventListener('click', async ev => {
     case 'btAct': ui.form.act = +v; ui.form.q = ''; renderSheet(); break;
     case 'btDel': ui.form.groups.splice(+v, 1); ui.form.act = Math.max(0, ui.form.groups.length - 1); renderSheet(); break;
     case 'btItemDel': { const [a1, b1] = v.split('|').map(Number); ui.form.groups[a1].items.splice(b1, 1); renderSheet(); break; }
-    case 'btPick': { const g = ui.form.groups[ui.form.act]; const st = S.stock[v]; g.items.push({ code: v, name: st.name, uom: st.uom, qty: '' }); ui.form.q = ''; renderSheet(); const el = document.querySelector('[data-bq="' + ui.form.act + '|' + (g.items.length - 1) + '"]'); if (el) { el.focus(); el.scrollIntoView({ block: 'center' }); } break; }
+    case 'btPick': { const g = ui.form.groups[ui.form.act]; stockEnsure([v]); const st = S.stock[v] || stockFull()[v]; if (!st) { toast('This article is not in the stock list.'); break; } g.items.push({ code: v, name: st.name, uom: st.uom, qty: '' }); ui.form.q = ''; renderSheet(); const el = document.querySelector('[data-bq="' + ui.form.act + '|' + (g.items.length - 1) + '"]'); if (el) { el.focus(); el.scrollIntoView({ block: 'center' }); } break; }
     case 'btPaste': { const f = ui.form; let n = 0, skip = 0;
       String(f.paste || '').split(/\r?\n/).forEach(line => { const c = line.split(/	|,/).map(x => x.trim()); if (c.length < 3 || !c[0] || !c[1]) return; const q = parseFloat(c[2]); if (!(q > 0)) { skip++; return; }
         const store = c[0].toUpperCase(), code = c[1].toUpperCase(); let g = f.groups.find(x => x.store === store && (!c[3] || x.req === c[3]));
