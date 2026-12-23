@@ -33,6 +33,7 @@ window.addEventListener('pagehide', flushLocal); window.addEventListener('before
 function save(noSync) {
   if (!noSync && ui.pendUndo) undoFire();
   S.sync.dirty = true; S.sync.changedAt = new Date().toISOString();
+  try { if (S.atFrom == null) S.atFrom = S.nextId; const nw = S.sync.changedAt; (S.lines || []).forEach(l => { if (!l.at && Number(l.id) >= S.atFrom) l.at = nw; }); } catch (e) {}
   try { DATAVER++; } catch (e) {}
   clearTimeout(saveT); saveT = setTimeout(() => { saveT = null; try { normCodes(); } catch (e) {} writeLocal(); }, 400);
   if (!S.sync.firstDirty) S.sync.firstDirty = Date.now();
@@ -1674,12 +1675,17 @@ function excluded(code) {
   const ex = countExcl(), c = String(code).toUpperCase(), n = String((S.stock[code] || {}).name || '').toUpperCase();
   return ex.prefixes.some(p => p && c.startsWith(p.toUpperCase())) || ex.words.some(w => w && new RegExp('\\b' + w.toUpperCase().replace(/[^A-Z0-9 ]/g, '') + '\\b').test(n));
 }
+function lateWhen(l, c) { // 'late' = entered after lock, 'maybe' = entered after the count was started (old data, time unknown), '' = before
+  if (l.at) return String(l.at) > String(c.doneAt || '') ? 'late' : '';
+  if (c.lineMax != null) return Number(l.id) > c.lineMax ? 'late' : '';
+  return Number(l.id) > Number(c.id) ? 'maybe' : ''; }
 function lateCands(c) { const codes = new Set(c.items.map(i => i.code)), used = new Set(((c.late || {}).ids || []).map(String));
-  return S.lines.filter(l => codes.has(l.code) && l.status !== 'dropped' && !used.has(String(l.id)) && String(l.date || '') <= String(c.date || '9') && (c.lineMax == null || Number(l.id) > c.lineMax))
-    .sort((a, b) => String(a.code).localeCompare(String(b.code)) || Number(a.id) - Number(b.id)); }
+  return S.lines.filter(l => codes.has(l.code) && l.status !== 'dropped' && !used.has(String(l.id)) && String(l.date || '') <= String(c.date || '9') && lateWhen(l, c))
+    .sort((a, b) => Number(a.id) - Number(b.id)); }
+function lateGroups(c) { const G = {}; lateCands(c).forEach(l => { const k = [l.req || '', l.store || '', l.date || ''].join('|'); (G[k] = G[k] || { k, req: l.req, store: l.store, date: l.date, at: l.at, maybe: lateWhen(l, c) === 'maybe', L: [] }).L.push(l); }); return Object.values(G); }
 function lateApply(c, ids) { const L = S.lines.filter(l => ids.includes(String(l.id))); if (!L.length) return 0; c.late = c.late || { ids: [], at: '' };
   L.forEach(l => { const i = c.items.find(x => x.code === l.code); if (!i) return; const q = Number(l.qty) || 0; i.pendSys = Math.round(((Number(i.pendSys) || 0) + q) * 1000) / 1000; i.lateQty = Math.round(((Number(i.lateQty) || 0) + q) * 1000) / 1000; i.adjV = 1; c.late.ids.push(String(l.id)); i.remark = countRemark(i, false); });
-  c.late.at = new Date().toISOString(); c.late.by = meTag(); return L.length; }
+  c.late.at = new Date().toISOString(); c.late.by = meTag(); c.late.reqs = new Set(c.late.ids.map(id => { const l = S.lines.find(x => String(x.id) === id); return l ? [l.req, l.store, l.date].join('|') : id; })).size; return L.length; }
 function lateUndo(c) { if (!c.late) return; c.items.forEach(i => { if (i.lateQty) { i.pendSys = Math.round(((Number(i.pendSys) || 0) - i.lateQty) * 1000) / 1000; delete i.lateQty; i.remark = countRemark(i, false); } }); delete c.late; }
 function countLocked(c) { return c && (c.status === 'done' || c.status === 'old'); }
 function countRetire() {
@@ -1810,9 +1816,10 @@ function vCount() {
     h += '<button class="btn full" data-a="countSys">Update system stock</button><div class="grid2"><button class="btn" data-a="countDraftSave">Save draft</button><button class="btn danger-t" data-a="countClear">' + (c.mode === 'emp' ? 'Back to entry' : 'Clear this cycle') + '</button></div>'; }
   else if (c.status === 'old') h += '<div class="banner t-in" style="display:block"><b>Old random count.</b> Made before you switched to your own list. It is read only and never opens as your draft.<div style="margin-top:8px"><button class="btn sm danger-t" data-a="countDelOld" data-v="' + c.id + '">Delete it</button></div></div>';
   else { h += '<div class="banner t-ok" style="display:block"><b>Saved and locked.</b> System and counted values are fixed as they were at ' + esc(fmtDT(c.doneAt || c.startedAt)) + '. For a correction, start a new count.</div>';
-    if (c.status === 'done') { const LC = lateCands(c), n = (c.late && c.late.ids.length) || 0;
+    if (c.status === 'done') { const LG = lateGroups(c), LC = LG.filter(g => !g.maybe), n = (c.late && c.late.reqs) || ((c.late && c.late.ids.length) || 0);
       if (n) h += '<div class="card pad col" style="gap:8px;border:2px solid #B7F0D6"><div class="row"><b>Updated with ' + n + ' late request' + (n === 1 ? '' : 's') + '</b>' + pill(fmtDT(c.late.at), 'c-ok') + '</div><div class="note">Their quantities were added to pending in system, so results below are worked out again. Physical counts did not change.</div><button class="btn sm danger-t" data-a="lateUndo" style="align-self:flex-start">Undo update</button></div>';
-      if (LC.length) h += '<div class="card pad col" style="gap:8px;border:2px solid #F3DFA5"><div class="row"><b>' + LC.length + ' request' + (LC.length === 1 ? '' : 's') + ' entered after this count</b>' + pill(new Set(LC.map(l => l.code)).size + ' article' + (new Set(LC.map(l => l.code)).size === 1 ? '' : 's'), 'c-gd') + '</div><div class="note">' + (c.lineMax == null ? 'Requests for these articles dated on or before ' + esc(fmtShort(c.date)) + '. Tick only the ones you entered late.' : 'Dated on or before ' + esc(fmtShort(c.date)) + ' but entered in JV after you locked this count. Add them so the results do not show a wrong short.') + '</div><button class="btn main full" data-a="lateOpen">Add late requests</button></div>'; } }
+      if (LC.length || LG.length) { const arts = new Set(); (LC.length ? LC : LG).forEach(g => g.L.forEach(l => arts.add(l.code)));
+        h += '<div class="card pad col" style="gap:8px;border:2px solid #F3DFA5"><div class="row"><b>' + (LC.length ? LC.length + ' request' + (LC.length === 1 ? '' : 's') + ' entered after you locked this count' : 'Check for late requests') + '</b>' + pill(arts.size + ' article' + (arts.size === 1 ? '' : 's'), 'c-gd') + '</div><div class="note">' + (LC.length ? (LC.length <= 3 ? 'Request ' + LC.map(g => esc(g.req || '–')).join(', ') + '. ' : '') + 'Add them so the results do not show a wrong short.' : LG.length + ' request' + (LG.length === 1 ? '' : 's') + ' were entered after this count was started. JV did not keep entry times then, so tick only the ones you entered late.') + '</div><button class="btn main full" data-a="lateOpen">Add late requests</button></div>'; } } }
   h += '<div class="grid3"><div class="tile t-ok"><b>' + sm.m + '</b><span>Match</span></div><div class="tile t-in"><b>' + sm.ex + '</b><span>Excess</span></div><div class="tile t-no"><b>' + sm.sh + '</b><span>Short</span></div></div>';
   h += meta([sm.left ? sm.left + ' still to count' : 'All counted', open ? 'Draft · not saved yet' + (c.draftAt ? ' · draft saved ' + fmtDT(c.draftAt) : '') : 'Saved ' + fmtDT(c.doneAt)]);
   if (open) { const PO = countPendOpen(c); if (PO.length) h += '<div class="banner t-no" style="display:block"><b>' + PO.length + ' article' + (PO.length === 1 ? ' is' : 's are') + ' still pending for issue.</b> Keep or remove ' + (PO.length === 1 ? 'it' : 'each one') + ' so your count is not affected: ' + PO.slice(0, 4).map(x => esc(x.i.name)).join(', ') + (PO.length > 4 ? '…' : '') + '<div class="grid2" style="margin-top:8px"><button class="btn sm" data-a="cpKeepAll">Keep all</button><button class="btn sm danger-t" data-a="cpRemoveAll">Remove all</button></div></div>'; }
@@ -2013,16 +2020,18 @@ function shEmpCp() { const x = empCur(), q = x ? x.people[ui.sheet.pi] : null; i
   return '<div class="row"><h2>Copy from a saved count</h2><button class="btn sm ghost" data-a="closeSheet">Close</button></div><div class="note">' + esc(q.name) + ' has ' + q.codes.length + ' articles. Pick a saved count; matching articles are copied' + (ui.empCpOver ? ' (typed boxes replaced).' : ' into empty boxes only.') + '</div>' +
     (L.length ? '<div class="card" style="overflow:hidden">' + L.map(({ c, n }) => { const sm = countSummary(c); return '<button class="stkrow" data-a="empCpUse" data-v="' + c.id + '"' + (n ? '' : ' disabled style="opacity:.45"') + '><span class="sn"><b>' + (c.mode === 'emp' ? 'Employee count' : 'Own count') + ' · ' + esc(hrsDT(c.doneAt || c.date)) + '</b><span class="mono">' + (sm ? sm.m + ' match · ' + sm.ex + ' excess · ' + sm.sh + ' short' : c.items.length + ' articles') + '</span></span>' + pill(n + ' of ' + q.codes.length, n ? 'c-in' : 'c-gy') + '</button>'; }).join('') + '</div>' : '<div class="note">No saved counts yet.</div>');
 }
-function shLate() { const c = curCount(); if (!c) return ''; const LC = lateCands(c), off = ui.sheet.off = ui.sheet.off || {};
-  if (c.lineMax == null && !ui.sheet.init) { ui.sheet.init = 1; LC.forEach(l => off[l.id] = 1); }
-  const on = LC.filter(l => !off[l.id]);
-  const by = {}; LC.forEach(l => (by[l.code] = by[l.code] || []).push(l));
-  const res = (i, add) => { const t = Object.assign({}, i, { pendSys: (Number(i.pendSys) || 0) + add }), d = diffOf(t, c); return d === null ? '–' : d === 0 ? 'Match' : d > 0 ? 'Excess +' + num(d) : 'Short ' + num(d); };
-  return '<div class="row"><h2>Add late requests</h2><button class="btn sm ghost" data-a="closeSheet">Close</button></div><div class="note">Count locked ' + esc(fmtDT(c.doneAt)) + '. Ticked requests are added to pending in system for their article.</div>' +
-    Object.keys(by).map(code => { const i = c.items.find(x => x.code === code), add = by[code].filter(l => !off[l.id]).reduce((t, l) => t + (Number(l.qty) || 0), 0), before = res(i, 0), after = res(i, add);
-      return '<div class="card" style="overflow:hidden"><div style="padding:12px 14px 6px"><div class="row"><b>' + esc(i.name) + '</b><span class="mono note">' + esc(code) + '</span></div><div class="row" style="justify-content:flex-start;gap:6px;margin-top:6px">' + pill(before, /^Short/.test(before) ? 'c-no' : /^Excess/.test(before) ? 'c-in' : 'c-ok') + '<span class="note">→</span>' + pill(after, /^Short/.test(after) ? 'c-no' : /^Excess/.test(after) ? 'c-in' : 'c-ok') + '</div></div>' +
-        by[code].map(l => '<button class="stkrow" data-a="lateTog" data-v="' + l.id + '"><span class="zwck' + (off[l.id] ? '' : ' on') + '">' + (off[l.id] ? '' : '✓') + '</span><span class="sn"><b>' + esc(l.req || 'Request') + ' · ' + esc(l.store || '') + '</b><span class="mono">' + esc(fmtShort(l.date)) + ' · ' + esc(l.status === 'waiting' ? 'pending for issue' : l.status) + '</span></span>' + pill(num(l.qty) + ' ' + esc(i.uom), 'c-gy') + '</button>').join('') + '</div>'; }).join('') +
-    '<button class="btn main full" data-a="lateUse"' + (on.length ? '' : ' disabled') + '>Update calculations · ' + on.length + ' request' + (on.length === 1 ? '' : 's') + '</button><div class="note" style="text-align:center">The count stays locked. You can undo this later.</div>';
+function shLate() { const c = curCount(); if (!c) return ''; const G = lateGroups(c), off = ui.sheet.off = ui.sheet.off || {};
+  if (!ui.sheet.init) { ui.sheet.init = 1; G.forEach(g => { if (g.maybe) off[g.k] = 1; }); }
+  const onG = G.filter(g => !off[g.k]), add = {}; onG.forEach(g => g.L.forEach(l => add[l.code] = (add[l.code] || 0) + (Number(l.qty) || 0)));
+  const res = (i, a) => { const t = Object.assign({}, i, { pendSys: (Number(i.pendSys) || 0) + a }), d = diffOf(t, c); return d === null ? '–' : d === 0 ? 'Match' : d > 0 ? 'Excess +' + num(d) : 'Short ' + num(d); };
+  const cl = t => /^Short/.test(t) ? 'c-no' : /^Excess/.test(t) ? 'c-in' : 'c-ok';
+  const card = g => '<div class="card" style="overflow:hidden"><button class="stkrow" data-a="lateTog" data-v="' + esc(g.k) + '" style="align-items:flex-start"><span class="zwck' + (off[g.k] ? '' : ' on') + '">' + (off[g.k] ? '' : '✓') + '</span><span class="sn"><b style="font-size:16px">Request ' + esc(g.req || '–') + ' · ' + esc(g.store || '') + '</b><span class="mono">' + esc(fmtShort(g.date)) + (g.at ? ' · entered in JV ' + esc(fmtDT(g.at)) : ' · entered after this count was started') + '</span></span>' + pill(g.L.length + ' article' + (g.L.length === 1 ? '' : 's'), 'c-gy') + '</button>' +
+    '<div style="padding:0 14px 10px 50px">' + g.L.map(l => { const i = c.items.find(x => x.code === l.code); return '<div class="row" style="padding:6px 0;border-top:1px solid #F0EEF4;gap:8px"><span style="flex:1"><b style="font-size:13.5px">' + esc(i.name) + '</b><span class="note"> · ' + num(l.qty) + ' ' + esc(i.uom) + '</span></span>' + (off[g.k] ? pill(res(i, 0), cl(res(i, 0))) : pill(res(i, 0), cl(res(i, 0))) + '<span class="note">→</span>' + pill(res(i, add[l.code] || 0), cl(res(i, add[l.code] || 0)))) + '</div>'; }).join('') + '</div></div>';
+  const sure = G.filter(g => !g.maybe), mb = G.filter(g => g.maybe);
+  return '<div class="row"><h2>Add late requests</h2><button class="btn sm ghost" data-a="closeSheet">Close</button></div><div class="note">Count locked ' + esc(fmtDT(c.doneAt)) + '. Only requests entered in JV after that are listed. Tick a request to add all its articles to pending in system.</div>' +
+    sure.map(card).join('') +
+    (mb.length ? '<div class="shead"><div><h2>Entry time not known</h2><span>Entered after this count was started, before JV kept entry times. Tick only the ones you entered late.</span></div></div>' + mb.map(card).join('') : '') +
+    '<button class="btn main full" data-a="lateUse"' + (onG.length ? '' : ' disabled') + '>Update calculations · ' + onG.length + ' request' + (onG.length === 1 ? '' : 's') + '</button><div class="note" style="text-align:center">The count stays locked. You can undo this later.</div>';
 }
 function vEmpEntry(x) {
   const pi = Math.min(ui.empTab || 0, x.people.length - 1), q = x.people[pi];
@@ -5050,7 +5059,7 @@ document.addEventListener('click', async ev => {
       save(); render(); toast('Count saved and locked.'); ui.countExportId = c.id; openExport('counts'); break; }
     case 'lateOpen': ui.sheet = { kind: 'late' }; renderSheet(); break;
     case 'lateTog': { const o = ui.sheet.off = ui.sheet.off || {}; o[v] = !o[v]; renderSheet(); break; }
-    case 'lateUse': { const c = curCount(); if (!c) break; const ids = lateCands(c).filter(l => !(ui.sheet.off || {})[l.id]).map(l => String(l.id)); const n = lateApply(c, ids); ui.sheet = null; renderSheet(); save(); render(); toast(n + ' late request' + (n === 1 ? '' : 's') + ' added. Results updated.'); break; }
+    case 'lateUse': { const c = curCount(); if (!c) break; const ids = []; lateGroups(c).filter(g => !(ui.sheet.off || {})[g.k]).forEach(g => g.L.forEach(l => ids.push(String(l.id)))); const n = lateApply(c, ids); ui.sheet = null; renderSheet(); save(); render(); toast((c.late && c.late.reqs || n) + ' late request' + ((c.late && c.late.reqs || n) === 1 ? '' : 's') + ' added. Results updated.'); break; }
     case 'lateUndo': { const c = curCount(); if (!c || !c.late) break; if (!(await uiConfirm('Undo the late request update? Results go back to how they were when locked.', 'Undo'))) break; lateUndo(c); save(); render(); toast('Update undone.'); break; }
     case 'countNew': { const c = newCount(v); if (!c) { ui.view = 'countStart'; render(); break; } ui.countId = c.id; ui.view = 'count'; render(); window.scrollTo(0, 0); toast(v === 'blank' ? 'New count started with blank values.' : 'New count started with values copied.'); break; }
     case 'countStart': { const d = countDraft(); if (d) { ui.countId = d.id; ui.view = 'count'; render(); toast('Finish or clear the draft first.'); break; } ui.view = 'countStart'; render(); window.scrollTo(0, 0); break; }
