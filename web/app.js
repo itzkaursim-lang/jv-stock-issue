@@ -1910,13 +1910,15 @@ function empPick(n) {
 }
 function empShuf(a) { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
 // how many times each person counted each article before (saved and open cycles)
+function empHistLast() { const H = {}; EMP().sessions.slice().sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || ''))).forEach((x, si) => { if (x.status === 'void' || x.status === 'discarded') return; (x.people || []).forEach(q => { const k = String(q.sid != null ? q.sid : q.name), m = H[k] = H[k] || {}; (q.codes || []).forEach(c => { m[c] = si + 1; }); }); }); return H; }
 function empHist() { const H = {}; EMP().sessions.forEach(x => { if (x.status === 'void' || x.status === 'discarded') return; (x.people || []).forEach(q => { const k = String(q.sid != null ? q.sid : q.name), m = H[k] = H[k] || {}; (q.codes || []).forEach(c => { m[c] = (m[c] || 0) + 1; }); }); }); return H; }
 // give articles out so nobody gets one they counted before, where possible
 function empAssign(codes, sel) {
   const E = EMP(), sz = empSplitSizes(codes.length, sel.length), order = E.mix === false ? sel.map((q, i) => i) : empShuf(sel.map((q, i) => i)), cap = {}; order.forEach((pi, i) => cap[pi] = sz[i]);
   const out = sel.map(() => []);
   if (E.mix === false) { let k = 0; sel.forEach((q, i) => { out[i] = codes.slice(k, k + sz[i]); k += sz[i]; }); return out; }
-  const H = empHist(), seen = (pi, c) => ((H[String(sel[pi].id)] || {})[c] || 0) + ((H[String(sel[pi].name)] || {})[c] || 0);
+  // score: never counted = 0, counted long ago = small, counted last time = biggest; times counted breaks ties
+  const H = empHist(), HL = empHistLast(), at = (M, pi, c) => Math.max((M[String(sel[pi].id)] || {})[c] || 0, (M[String(sel[pi].name)] || {})[c] || 0), seen = (pi, c) => { const l = at(HL, pi, c); return l ? 1000 + l * 10 + Math.min(9, at(H, pi, c)) : 0; };
   const L = empShuf(codes).map(c => ({ c, n: sel.filter((q, pi) => seen(pi, c)).length })).sort((a, b) => b.n - a.n);
   L.forEach(({ c }) => { const can = empShuf(sel.map((q, i) => i).filter(i => out[i].length < cap[i])); can.sort((a, b) => seen(a, c) - seen(b, c) || (out[a].length / cap[a]) - (out[b].length / cap[b])); out[can[0]].push(c); });
   for (let pass = 0, better = true; better && pass < 30; pass++) { better = false;
@@ -1928,7 +1930,7 @@ function empAssign(codes, sel) {
 function empSplitSizes(n, k) { return Array.from({ length: k }, (_, i) => Math.floor(n / k) + (i < n % k ? 1 : 0)); }
 function empSel() { const E = EMP(); return E.pick.map(id => E.staff.find(x => String(x.id) === String(id))).filter(Boolean); }
 function empCur() { return EMP().sessions.find(x => String(x.id) === String(ui.empId)) || null; }
-function empHow() { const E = EMP(), st = empStat(), free = st.el.filter(c => !E.round.counted[c] && !empReserved().has(c)).length; return E.how === 'all' ? free : Math.min(parseInt(E.per, 10) || 0, free || (st.total && !st.left ? st.total : 0)); }
+function empHow() { const E = EMP(), st = empStat(), free = st.el.filter(c => !E.round.counted[c] && !empReserved().has(c)).length; return E.how === 'all' ? (free || (st.total && !st.left ? st.total : 0)) : Math.min(parseInt(E.per, 10) || 0, free || (st.total && !st.left ? st.total : 0)); }
 function vEmp() {
   const E = EMP(), st = empStat(), sel = empSel(), n = empHow(), sizes = sel.length ? empSplitSizes(n, sel.length) : [], act = empActive();
   let h = '<header class="top"><div><button class="btn sm ghost" data-a="back">‹ Back</button><h1 style="margin-top:10px">Employee Cycle Count</h1><div class="sub">Articles for your staff to count on paper. Your own count list and the ignore list are never included.</div></div></header><main>';
@@ -2003,8 +2005,8 @@ function vEmpSess() {
   if (x.status === 'done' && x.countId && (S.counts || []).some(k => String(k.id) === String(x.countId))) { ui.countId = x.countId; ui.view = 'count'; return vCount(); }
   const tot = x.people.reduce((t, q) => t + q.codes.length, 0);
   let h = '<header class="top"><div><button class="btn sm ghost" data-a="empHome">‹ Back</button><h1 style="margin-top:10px">Sheets ready</h1><div class="sub">Round ' + x.round + ' · ' + tot + ' articles · printed ' + esc(hrsDT(x.createdAt)) + '</div></div></header><main>';
-  h += '<div class="card" style="overflow:hidden">' + x.people.map(q => '<div class="stkrow"><span class="sn"><b>' + esc(q.name) + '</b><span class="mono">' + esc([q.code, q.desig].filter(Boolean).join(' · ')) + '</span></span>' + (q.rep != null ? pill(q.rep ? q.rep + ' counted before' : 'All new to them', q.rep ? 'c-gd' : 'c-in') + ' ' : '') + pill(q.codes.length + ' articles', 'c-ok') + '</div>').join('') + '</div>';
-  if (x.mix) h += '<div class="note" style="padding:0 6px">Articles were shuffled. Each person got articles they have not counted before, where possible.</div>';
+  h += '<div class="card" style="overflow:hidden">' + x.people.map(q => '<div class="stkrow"><span class="sn"><b>' + esc(q.name) + '</b><span class="mono">' + esc([q.code, q.desig].filter(Boolean).join(' · ')) + '</span></span>' + (q.rep2 != null ? pill(q.rep2 ? q.rep2 + ' same as last time' : 'None from last time', q.rep2 ? 'c-gd' : 'c-in') + ' ' : q.rep != null ? pill(q.rep ? q.rep + ' counted before' : 'All new to them', q.rep ? 'c-gd' : 'c-in') + ' ' : '') + pill(q.codes.length + ' articles', 'c-ok') + '</div>').join('') + '</div>';
+  if (x.mix) h += '<div class="note" style="padding:0 6px">Articles were shuffled. Each person got the articles they counted longest ago, so nobody gets last time\'s articles again.</div>';
   h += '<button class="btn main full" data-a="empPrint">Preview &amp; print sheets (PDF)</button>';
   h += '<div class="banner t-in" style="display:block"><b>Staff are counting on paper.</b> When the signed sheets come back, continue below. You can close the app; this round waits for you.</div>';
   h += '<button class="btn main full" data-a="empPhysDone">✓ Physical count done · enter results</button><div class="grid2"><button class="btn" data-a="empSys">Update system stock</button><button class="btn danger-t" data-a="empDiscard" data-v="' + x.id + '">Discard this cycle</button></div>';
@@ -4963,7 +4965,7 @@ document.addEventListener('click', async ev => {
     case 'eigDel': { const E = EMP(), r = E.ignore[+v]; if (!r) break; if (!(await uiConfirm('Remove the whole rule "' + EMP_RULE[r.t] + ' ' + r.v + '"? Its ' + ruleCodes(r).length + ' articles can be given to employees again.', 'Remove rule', true))) { ui.pendUndo = null; break; } E.ignore.splice(+v, 1); ui.ignOpen = null; save(); render(); break; }
     case 'empMake': { const E = EMP(), sel = empSel(), n = empHow(); if (!sel.length || !n) break; const codes = empPick(n); if (!codes.length) { toast('No articles left to give out.'); break; }
       const H = empHist(), parts = empAssign(codes, sel);
-      const x = { id: nid(), round: E.round.n, createdAt: new Date().toISOString(), status: 'print', by: meTag(), mix: E.mix !== false, people: sel.map((q, i) => { const cs = parts[i], hm = Object.assign({}, H[String(q.id)] || {}); return { sid: q.id, name: q.name, code: q.code, desig: q.desig, codes: cs, rep: cs.filter(c => hm[c]).length, vals: {}, photos: [], subDate: '', subTime: '' }; }).filter(q => q.codes.length) };
+      const x = { id: nid(), round: E.round.n, createdAt: new Date().toISOString(), status: 'print', by: meTag(), mix: E.mix !== false, people: sel.map((q, i) => { const cs = parts[i], prev = EMP().sessions.filter(s0 => s0.status !== 'void' && (s0.people || []).some(p0 => String(p0.sid) === String(q.id))).sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))[0], last = new Set(prev ? (prev.people.find(p0 => String(p0.sid) === String(q.id)).codes || []) : []); return { sid: q.id, name: q.name, code: q.code, desig: q.desig, codes: cs, rep2: cs.filter(c => last.has(c)).length, vals: {}, photos: [], subDate: '', subTime: '' }; }).filter(q => q.codes.length) };
       E.sessions.push(x); ui.empId = x.id; ui.view = 'empSess'; save(); render(); window.scrollTo(0, 0); break; }
     case 'empOpenSess': { const x = EMP().sessions.find(k => String(k.id) === String(v)); if (!x) break; ui.empId = x.id; if ((x.status === 'draft' || x.status === 'done') && x.countId && (S.counts || []).some(k => String(k.id) === String(x.countId))) { ui.countId = x.countId; ui.view = 'count'; } else { ui.view = 'empSess'; ui.empTab = 0; } render(); window.scrollTo(0, 0); break; }
     case 'empPrint': ui.sheet = null; openExport('empSheet'); break;
