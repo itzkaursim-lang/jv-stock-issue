@@ -104,11 +104,15 @@ async function consOk(list) { for (const o of list) { if (!o || !o.cons || !o.co
 function consBlock(key, store) { const o = consObj(key), c = o.cons || [];
   let h = '<div class="consbox">';
   if (!c.length && !o.consOn) h += '<button class="lnk" data-a="twcOpen" data-v="' + key + '" data-d="' + esc(store || '') + '" style="padding:2px 0">+ Consolidated for more towers</button>';
-  else { const mine = twAllList(), named = allStores().filter(x => (S.twNick || {})[x]); const base = mine.length ? mine : named;
-    const tw = [...new Set(base.concat(c.filter(x => x !== '*')))].sort(byStore); h += '<div class="row"><b style="font-size:14px">Consolidated for</b><button class="lnk" data-a="twcClr" data-v="' + key + '">Clear</button></div><div class="fchips" style="flex-wrap:wrap">' +
-    '<button class="chip' + (c.includes('*') ? ' on' : '') + '" data-a="twcT" data-v="' + key + '" data-d="*">All Towers</button>' +
-    tw.map(t => '<button class="chip' + (c.includes(t) ? ' on' : '') + '" data-a="twcT" data-v="' + key + '" data-d="' + esc(t) + '">' + esc(twNick(t)) + '</button>').join('') + '</div>' + (base.length ? '' : '<div class="note">Your tower list is empty. Tick towers in Settings › Stores to show them here.</div>'); }
+  else { const mine = twAllList(), inAll = new Set(mine), sel = new Set(c.filter(x => x !== '*')), all = [...new Set(settingsTowers().concat([...sel]))].filter(t => t !== store || sel.has(t)), other = all.filter(t => !inAll.has(t)).sort(byStore), grp = mine.filter(t => all.includes(t));
+    const chip = t => '<button class="chip' + (sel.has(t) ? ' on' : '') + '" data-a="twcT" data-v="' + key + '" data-d="' + esc(t) + '">' + esc(twNick(t)) + (twNick(t) !== t ? ' <small style="opacity:.6;font-weight:500">' + esc(t) + '</small>' : '') + '</button>';
+    h += '<div class="row"><b style="font-size:14px">Consolidated for' + (sel.size ? ' · ' + sel.size + ' picked' : '') + '</b><button class="lnk" data-a="twcClr" data-v="' + key + '">Clear</button></div><div class="fchips" style="flex-wrap:wrap">' +
+    '<button class="chip' + (c.includes('*') ? ' on' : '') + '" data-a="twcT" data-v="' + key + '" data-d="*">All Towers</button></div>' +
+    (grp.length ? '<div class="note" style="margin-top:4px">In All Towers</div><div class="fchips" style="flex-wrap:wrap">' + grp.map(chip).join('') + '</div>' : '') +
+    (other.length ? '<div class="note" style="margin-top:4px">' + (grp.length ? 'Other towers' : 'My towers') + '</div><div class="fchips" style="flex-wrap:wrap">' + other.map(chip).join('') + '</div>' : '') +
+    (all.length ? '' : '<div class="note">No towers yet. Add your stores in Settings › Stores to show them here.</div>'); }
   h += '<div class="consprev" data-consprev="' + key + '"><div class="note" style="margin-bottom:2px">Remark on CUIMS</div>' + consPrevHtml(key) + '</div></div>'; return h; }
+function settingsTowers() { return [...new Set([...(S.storeOrder || []), ...Object.keys(S.stores || {}), ...(S.lines || []).map(l => l.store)].filter(Boolean))].sort(byStore); }
 function twAllPrevText() { const n = twAllList().length; return 'Consolidated Request for ' + consNames(['*']) + (n ? '' : '  (tick towers above to build your All Towers list)'); }
 function twAllPrevHtml() { if (!twAllList().length) return esc(twAllPrevText()); const t = composeRemark(['*'], '', '2000-01-01'), t0 = composeRemark(['*'], '', today()), over = t.length > RM_MAX;
   return '<div class="row" style="gap:8px;align-items:flex-start"><span style="flex:1;font-size:14px">' + esc(t0) + '</span><span class="cnt' + (t0.length > RM_MAX ? ' bad' : '') + '">' + t0.length + '/' + RM_MAX + '</span></div>' +
