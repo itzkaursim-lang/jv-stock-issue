@@ -223,7 +223,7 @@ function plan2(t) {
 const STATUS = { issue: ['Can issue', 'c-ok'], short: ['Not enough stock', 'c-pt'], missing: ['Not in stock sheet', 'c-gy'], hold: ['On hold', 'c-pt'], issued: ['Issued', 'c-in'] };
 const chip = k => '<span class="chip ' + STATUS[k][1] + '">' + STATUS[k][0] + '</span>';
 const ICK = '<svg class="ick" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7"/></svg>', IPEN = '<svg class="ick" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>';
-const ICONS = { trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>', plus: '<path d="M12 5v14M5 12h14"/>', x: '<path d="M6 6l12 12M18 6L6 18"/>', cal: '<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/>', up: '<path d="M6 15l6-6 6 6"/>', eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>', down: '<path d="M6 9l6 6 6-6"/>', right: '<path d="M9 6l6 6-6 6"/>', lock: '<rect x="5" y="11" width="14" height="10" rx="2.5"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>', alert: '<circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16.5v.5"/>', ext: '<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>' };
+const ICONS = { print: '<path d="M6 9V3h12v6M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="7" rx="1"/>', trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>', plus: '<path d="M12 5v14M5 12h14"/>', x: '<path d="M6 6l12 12M18 6L6 18"/>', cal: '<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/>', up: '<path d="M6 15l6-6 6 6"/>', eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>', down: '<path d="M6 9l6 6 6-6"/>', right: '<path d="M9 6l6 6-6 6"/>', lock: '<rect x="5" y="11" width="14" height="10" rx="2.5"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>', alert: '<circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16.5v.5"/>', ext: '<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>' };
 const ico = (n, sz) => '<svg viewBox="0 0 24 24" width="' + (sz || 20) + '" height="' + (sz || 20) + '" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + ICONS[n] + '</svg>';
 const meta = arr => '<div class="meta">' + arr.filter(Boolean).map(x => '<span>' + x + '</span>').join('<i></i>') + '</div>';
 function unavail(lines, PL) {
@@ -1824,7 +1824,7 @@ function vCount() {
   const sm = countSummary(c), open = !countLocked(c);
   let h = '<header class="top"><div><button class="btn sm ghost" data-a="back">‹ Back</button><h1 style="margin-top:10px">' + (c.mode === 'emp' ? 'Employee count' : 'Daily Count Cycle') + '</h1><div class="sub">' + (c.mode === 'emp' ? 'Round ' + ((EMP().sessions.find(k => String(k.id) === String(c.emp)) || {}).round || '') + ' · ' : '') + (open ? 'Draft · started ' + esc(fmtDT(c.startedAt)) + (c.fill === 'recent' ? ' · recent values copied' : c.fill === 'copy' ? ' · copied from a saved count' : c.fill === 'emp' ? ' · from employee sheets' : ' · blank values') : 'Saved ' + esc(fmtDT(c.doneAt || c.startedAt)) + ' · locked') + ' · ' + c.items.length + ' articles · system stock from ' + (c.stockAt ? fmtDT(c.stockAt) : '–') + '</div></div></header><main' + (c.mode !== 'emp' ? ' class="ownc"' : '') + '>';
   if (open) { h += stockCard();
-    h += c.mode !== 'emp' ? '<div class="grid3 obtn"><button class="btn" data-a="countSys">Update stock</button><button class="btn" data-a="countDraftSave">Save draft</button><button class="btn danger-t" data-a="countClear">Clear cycle</button></div>' : '<button class="btn full" data-a="countSys">Update system stock</button><div class="grid2"><button class="btn" data-a="countDraftSave">Save draft</button><button class="btn danger-t" data-a="countClear">Back to entry</button></div>'; }
+    h += c.mode !== 'emp' ? '<div class="grid3 obtn"><button class="btn" data-a="countSys">Update stock</button><button class="btn" data-a="countDraftSave">Save draft</button><button class="btn danger-t" data-a="countClear">Clear cycle</button></div><button class="btn main full osheet" data-a="ownSheet">' + ico('print', 17) + ' Paper count sheet (PDF)</button>' : '<button class="btn full" data-a="countSys">Update system stock</button><div class="grid2"><button class="btn" data-a="countDraftSave">Save draft</button><button class="btn danger-t" data-a="countClear">Back to entry</button></div>'; }
   else if (c.status === 'old') h += '<div class="banner t-in" style="display:block"><b>Old random count.</b> Made before you switched to your own list. It is read only and never opens as your draft.<div style="margin-top:8px"><button class="btn sm danger-t" data-a="countDelOld" data-v="' + c.id + '">Delete it</button></div></div>';
   else { h += '<div class="banner t-ok" style="display:block"><b>Saved and locked.</b> System and counted values are fixed as they were at ' + esc(fmtDT(c.doneAt || c.startedAt)) + '. For a correction, start a new count.</div>';
     if (c.status === 'done') { const LG = lateGroups(c), LC = LG.filter(g => !g.maybe), n = (c.late && c.late.reqs) || ((c.late && c.late.ids.length) || 0);
@@ -2263,6 +2263,41 @@ function empSheetDef() {
   if (x) x.people.forEach((q, pi) => q.codes.forEach(c => all.push({ _k: pi + '|' + c, _p: pi, _lab: itemName(c), _sub: c + ' · ' + q.name, 'Item Code': c, 'Item Name': itemName(c), UOM: itemUom(c), 'Physical Count': '', 'Batch No': '', 'Mfg. Date': '', 'Expiry Date': '', Remarks: '' })));
   const K = ['Item Code', 'Item Name', 'UOM', 'Physical Count', 'Batch No', 'Mfg. Date', 'Expiry Date', 'Remarks'];
   return { cols: K.map(k => [k, k]), all, rows: all.filter(r => !off[r._k]), x, file: 'Employee-Count-Sheets-' + (x ? isoOf(new Date(x.createdAt)) : '') };
+}
+function ownSheetDef() {
+  const p = rptPref('ownSheet'), c = (S.counts || []).find(k => String(k.id) === String(ui.countExportId)) || curCount(), all = [];
+  if (c) c.items.forEach((i, n) => { const cur = (i.variants || []).filter(v => v.bno || v.mfd || v.exp), B = p.bRows === false ? [] : cur.length ? cur : copyBatchesFor(i.code, c), one = B.length === 1 ? B[0] : null;
+    all.push({ _k: i.code, _t: 'm', '#': n + 1, 'Item Code': i.code, 'Item Name': i.name, UOM: i.uom, 'System Stock': num(Number(i.system) || 0), Expected: num(expOf(i, c)), 'Physical Count': B.length > 1 ? 'Total' : '', 'Batch No': one ? (one.bno || '') : '', 'Mfg. Date': one ? (one.mfd ? mdy(one.mfd) : '–') : '', 'Expiry Date': one ? (one.exp ? mdy(one.exp) : '–') : '', Remarks: '' });
+    if (B.length > 1) { B.forEach((v, k) => all.push({ _k: i.code, _t: 'b', '#': '', 'Item Code': '', 'Item Name': 'batch ' + (k + 1), UOM: '', 'System Stock': '', Expected: '', 'Physical Count': '', 'Batch No': v.bno || '', 'Mfg. Date': v.mfd ? mdy(v.mfd) : '–', 'Expiry Date': v.exp ? mdy(v.exp) : '–', Remarks: '' }));
+      if (p.bNew !== false) all.push({ _k: i.code, _t: 'n', '#': '', 'Item Code': '', 'Item Name': 'new batch', UOM: '', 'System Stock': '', Expected: '', 'Physical Count': '', 'Batch No': '', 'Mfg. Date': '', 'Expiry Date': '', Remarks: '' }); } });
+  const K = ['#', 'Item Code', 'Item Name', 'UOM', 'System Stock', 'Expected', 'Physical Count', 'Batch No', 'Mfg. Date', 'Expiry Date', 'Remarks'];
+  return { cols: K.map(k => [k, k]), all, rows: all, c, file: 'Paper-Count-Sheet-' + (c ? c.date : today()) };
+}
+function ownSheetPdf(p, D) {
+  const c = D.c; if (!c) return; const doc = pdfDoc(p.orient === 'l'); if (!doc) return;
+  const W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight(), GR = [107, 111, 118], fs = p.font === 's' ? 7.6 : p.font === 'b' ? 9.8 : 8.6, now = new Date().toISOString();
+  const cols = orderedCols(p, D).filter(x => colOn(p, x[0])), R = D.rows;
+  const AL = { '#': 'center', UOM: 'center', 'System Stock': 'right', Expected: 'right', 'Physical Count': 'center', 'Mfg. Date': 'center', 'Expiry Date': 'center' }, CW = { '#': 7, 'Item Code': 17, UOM: 12, 'System Stock': 17, Expected: 17, 'Physical Count': 20, 'Batch No': 21, 'Mfg. Date': 21, 'Expiry Date': 21 };
+  const TOP = 44, head = () => { cleanHead(doc, p.title || 'Daily Cycle Count', '', null, p.sub || '');
+    doc.setFillColor(246, 246, 247); doc.setDrawColor(214, 214, 219); doc.setLineWidth(0.3); doc.roundedRect(12, 23, W - 24, 16, 2, 2, 'FD');
+    const cx = [16, 16 + (W - 24) * 0.26, 16 + (W - 24) * 0.45, 16 + (W - 24) * 0.72], lab = (x, t) => { doc.setFont('helvetica', 'normal'); doc.setFontSize(7); doc.setTextColor(...GR); doc.text(t.toUpperCase(), x, 28); }, val = (x, t, z) => { doc.setFont('helvetica', 'bold'); doc.setFontSize(z || 10); doc.setTextColor(...INK); doc.text(String(t || '–'), x, 34.5); };
+    lab(cx[0], 'Counted by'); lab(cx[1], 'Count date'); lab(cx[2], 'System stock as of'); lab(cx[3], 'Printed');
+    val(cx[0], S.me.name || '', 10.5); val(cx[1], mdy(c.date)); val(cx[2], S.stockAt ? hrsDT(S.stockAt) : '–', 9.2); val(cx[3], hrsDT(now), 9.2); };
+  const body = R.map(r => cols.map(x => cellText(r[x[0]], '\n')));
+  const cs = {}; cols.forEach((x, i) => { cs[i] = { halign: AL[x[0]] || 'left' }; if (CW[x[0]]) cs[i].cellWidth = CW[x[0]]; });
+  head();
+  doc.autoTable({ startY: TOP, margin: { top: TOP, left: 12, right: 12, bottom: 16 }, head: [cols.map(x => x[1])], body, columnStyles: cs, rowPageBreak: 'avoid', showHead: 'everyPage',
+    headStyles: { fillColor: [44, 46, 51], textColor: 255, fontStyle: 'bold', fontSize: fs, minCellHeight: 8.5, valign: 'middle' },
+    styles: { fontSize: fs, textColor: INK, lineColor: [204, 204, 211], lineWidth: 0.25, minCellHeight: 8, valign: 'middle', overflow: 'ellipsize', cellPadding: { left: 2, right: 2, top: 0.5, bottom: 0.5 } },
+    didParseCell: d => { const k = cols[d.column.index][0]; if (d.section === 'head') { d.cell.styles.halign = AL[k] || 'left'; return; } const r = R[d.row.index]; if (!r) return;
+      if (r._t === 'm') { if (k === 'Item Name') d.cell.styles.fontStyle = 'bold'; if (k === 'System Stock' || k === 'Expected') { d.cell.styles.fontStyle = 'bold'; d.cell.styles.fillColor = [243, 244, 246]; } if (k === 'Physical Count' && r[k] === 'Total') { d.cell.styles.textColor = [150, 152, 160]; d.cell.styles.fontSize = fs - 2; d.cell.styles.halign = 'left'; } }
+      else { d.cell.styles.minCellHeight = 7; d.cell.styles.fontSize = fs - 0.6; d.cell.styles.textColor = [58, 61, 68]; if (k === 'Item Name') { d.cell.styles.halign = 'right'; d.cell.styles.textColor = [154, 157, 164]; d.cell.styles.fontSize = fs - 1.6; } } },
+    didDrawPage: () => { if (doc.internal.getCurrentPageInfo().pageNumber > 1) head(); } });
+  let y = doc.lastAutoTable.finalY + 5;
+  if (R.some(r => r._t !== 'm')) { doc.setFont('helvetica', 'normal'); doc.setFontSize(7.4); doc.setTextColor(...GR); doc.text('Batch rows show batch details from your last count. Write the qty of each batch, then the total. Use "new batch" rows for batches not seen before.', 12, y, { maxWidth: W - 24 }); y += 6; }
+  const B = []; if (p.sign) { B.push(meBox('Counted by (Sign here)', '', meSig(p))); B.push(['Checked by', '', '', '']); } if (p.mgr) B.push(mgrBox());
+  if (B.length) { const hh = 28, at = H - 14 - hh; if (y > at - 2) { doc.addPage(); head(); } signBoxes(doc, at, B, true); }
+  cleanFoot(doc); pdfSave(doc, D.file + '.pdf');
 }
 function empResultDef() {
   const p = rptPref('empResult'), c = (S.counts || []).find(k => String(k.id) === String(ui.countExportId)), x = c ? EMP().sessions.find(k => String(k.id) === String(c.emp)) : null, off = (ui.sheet && ui.sheet.rowOff) || {}, all = [];
@@ -2910,7 +2945,7 @@ const REPORTS = {
   pending: { name: 'Pending Report', pdf: true, landscape: true, sorts: true },
   requests: { name: 'Requests Register' }, entries: { name: 'Entries Log' }, items: { name: 'Entry Items' },
   empSheet: { name: 'Employee count sheets', pdf: true, landscape: false }, empResult: { name: 'Employee count result', pdf: true, landscape: false },
-  stock: { name: 'Stock Now' }, returns: { name: 'Returns (all)' }, search: { name: 'Search Results' }, counts: { name: 'Daily Cycle Count', pdf: true, landscape: true }, expiry: { name: 'Expiry Tracker', pdf: true, landscape: false }, erp: { name: 'ERP Variance Report', pdf: true, landscape: false }, zwatch: { name: 'Zero-stock Watch', pdf: true, landscape: false }, done: { name: 'Done List', pdf: true, landscape: false }, cons: { name: 'Store-wise Consumption', pdf: true, landscape: false }, verify: { name: 'CUIMS Verification', pdf: true, landscape: false }, verifyItems: { name: 'CUIMS Verification · Articles', pdf: true, landscape: true }, arts: { name: 'Pending Articles', pdf: true, landscape: false }
+  stock: { name: 'Stock Now' }, returns: { name: 'Returns (all)' }, search: { name: 'Search Results' }, counts: { name: 'Daily Cycle Count', pdf: true, landscape: true }, ownSheet: { name: 'Paper Count Sheet', pdf: true }, expiry: { name: 'Expiry Tracker', pdf: true, landscape: false }, erp: { name: 'ERP Variance Report', pdf: true, landscape: false }, zwatch: { name: 'Zero-stock Watch', pdf: true, landscape: false }, done: { name: 'Done List', pdf: true, landscape: false }, cons: { name: 'Store-wise Consumption', pdf: true, landscape: false }, verify: { name: 'CUIMS Verification', pdf: true, landscape: false }, verifyItems: { name: 'CUIMS Verification · Articles', pdf: true, landscape: true }, arts: { name: 'Pending Articles', pdf: true, landscape: false }
 };
 function rptPref(type) {
   S.rp = S.rp || {};
@@ -2925,6 +2960,7 @@ function rptPref(type) {
   if (type === 'empSheet' && !p.v2) { p.v2 = 1; p.title = EMP().title; p.sub = EMP().store; p.orient = 'p'; p.order = []; p.cols = { UOM: false }; p.sign = true; }
   if (type === 'empResult' && !p.v2) { p.v2 = 1; p.title = EMP().title; p.sub = EMP().store; p.orient = 'p'; p.order = []; p.cols = { 'Mfg. Date': false, 'Expiry Date': false }; p.sign = true; p.photos = true; }
   if ((type === 'empSheet' || type === 'empResult') && !('Batch No' in p.cols)) p.cols['Batch No'] = false;
+  if (type === 'ownSheet' && !p.v2) { p.v2 = 1; p.title = 'Daily Cycle Count'; p.sub = S.me.storeName || 'Ration Store'; p.orient = 'p'; p.order = []; p.cols = { Expected: false }; p.sign = true; p.bRows = true; p.bNew = true; }
   if (type === 'counts' && !p.v2) { p.v2 = 1; p.title = 'Daily Cycle Count'; p.sub = ''; p.orient = 'l'; p.order = []; p.cols = { 'Counted by': false }; p.rowF = 'all'; p.tiles = true; }
   return p;
 }
@@ -2949,6 +2985,7 @@ function rngBlock(type) { const R = rngGet(type), on = R.mode === 'range', D = r
 function reportDef(type) {
   if (type === 'counts') return countDef();
   if (type === 'empSheet') return empSheetDef();
+  if (type === 'ownSheet') return ownSheetDef();
   if (type === 'empResult') return empResultDef();
   const p = rptPref(type), d = ui.reg.date;
   if (type === 'issue') {
@@ -3010,7 +3047,7 @@ function shExport() {
     h += '<div class="card pad col"><h3>Page</h3><div class="seg">' + [['p', 'A4 Portrait'], ['l', 'A4 Landscape']].map(([v, l]) => '<button data-a="rpSet" data-k="orient" data-v="' + v + '" class="' + (p.orient === v ? 'on' : '') + '">' + l + '</button>').join('') + '</div>' +
       '<div class="seg">' + [['s', 'Small text'], ['n', 'Normal'], ['b', 'Large text']].map(([v, l]) => '<button data-a="rpSet" data-k="font" data-v="' + v + '" class="' + (p.font === v ? 'on' : '') + '">' + l + '</button>').join('') + '</div>' +
       (R.details ? '<label class="chk"><input type="checkbox" data-a="rpTog" data-k="details"' + (p.details ? ' checked' : '') + '> Print item details under each ' + (type === 'issue' ? 'request' : 'return') + '</label>' : '') +
-      '<label class="chk"><input type="checkbox" data-a="rpTog" data-k="sign"' + (p.sign ? ' checked' : '') + '> My signature box (' + (type === 'empSheet' || type === 'empResult' ? 'Received & reported by' : 'Prepared & checked by') + ')</label>' +
+      '<label class="chk"><input type="checkbox" data-a="rpTog" data-k="sign"' + (p.sign ? ' checked' : '') + '> ' + (type === 'ownSheet' ? 'Signature boxes (Counted by + Checked by)' : 'My signature box (' + (type === 'empSheet' || type === 'empResult' ? 'Received & reported by' : 'Prepared & checked by') + ')') + '</label>' +
       (p.sign ? '<label class="chk" style="margin-left:26px"><input type="checkbox" data-a="rpTog" data-k="dsign"' + (p.dsign && S.me.signImg ? ' checked' : '') + '> Digitally sign my box' + (type === 'empSheet' || type === 'empResult' ? ' (only mine, not employees)' : '') + '</label>' +
         (p.dsign && S.me.signImg ? '<div style="margin-left:26px;background:#FAF9F6;border:1px solid #E8E5DF;border-radius:14px;padding:8px 12px;display:flex;justify-content:flex-start"><img src="' + S.me.signImg + '" style="max-height:44px;max-width:70%"></div>' : '') +
         (!S.me.signImg ? '<div class="note" style="margin-left:26px">No signature saved yet. <button class="btn sm ghost" data-a="signDraw" style="min-height:30px;padding:0 10px">Add my signature</button></div>' : '') : '') +
@@ -3021,6 +3058,12 @@ function shExport() {
     h += '<div class="card pad col" style="gap:10px"><div class="row"><h3>Results to include</h3><span class="note">' + D.rows.length + ' of ' + D.all.length + ' in the file</span></div><div class="note">Tick any mix. Same for PDF and Excel. Saved for next time.</div>' +
       '<div class="resg">' + ks.map(k => { const n = D.all.filter(r => r._res === k).length, on = resOk(p, k); return '<button class="resb' + (on ? ' on ' + cl[k] : '') + '" data-a="rpInc" data-v="' + k + '"><span class="zwck' + (on ? ' on' : '') + '">' + (on ? '' + ICK + '' : '') + '</span><span><b>' + k + '</b><em>' + n + ' article' + (n === 1 ? '' : 's') + '</em></span></button>'; }).join('') + '</div>' +
       '<div class="wrap" style="gap:6px"><button class="btn sm" data-a="rpIncSet" data-v="all">All results</button><button class="btn sm" data-a="rpIncSet" data-v="diff">Only differences</button><button class="btn sm" data-a="rpIncSet" data-v="short">Only short</button></div></div>';
+  }
+  if (type === 'ownSheet') {
+    const nb = D.rows.filter(r => r._t === 'b').length, na = D.rows.filter(r => r._t === 'm').length;
+    h += '<div class="card pad col" style="gap:6px"><h3>Print on the sheet</h3><span class="note">' + na + ' article' + (na === 1 ? '' : 's') + (nb ? ' · ' + nb + ' batch rows' : '') + '</span><div class="note">System stock and Expected are in the column list below.</div>' +
+      '<label class="chk"><input type="checkbox" data-a="rpTog" data-k="bRows"' + (p.bRows !== false ? ' checked' : '') + '> Batch rows from last count</label><div class="note" style="margin:-6px 0 0 30px">Batch No, MFD and Expiry printed. Qty left blank.</div>' +
+      (p.bRows !== false ? '<label class="chk" style="margin-left:26px"><input type="checkbox" data-a="rpTog" data-k="bNew"' + (p.bNew !== false ? ' checked' : '') + '> One blank "new batch" row under articles with batches</label>' : '') + '</div>';
   }
   if (type === 'empSheet' || type === 'empResult') {
     const off = ui.sheet.rowOff = ui.sheet.rowOff || {}, ppl = type === 'empSheet' ? (D.x ? D.x.people : []) : (D.x ? D.x.people : [{ name: '' }]);
@@ -3088,6 +3131,7 @@ function rpPdf2(type) {
   if (type === 'zwatch') return zwPdf2(p, D);
   if (type === 'erp') return erpPdf2(p, D);
   if (type === 'empSheet') return empSheetPdf(p, D);
+  if (type === 'ownSheet') return ownSheetPdf(p, D);
   if (type === 'empResult') return empResultPdf(p, D);
   const doc = pdfDoc(p.orient === 'l'); if (!doc) return;
   const fs = p.font === 's' ? 7.5 : p.font === 'b' ? 10 : 8.5;
@@ -5178,6 +5222,7 @@ document.addEventListener('click', async ev => {
     case 'bEd': { ui.bEdit = v && ui.bEdit !== v ? v : null; const y = window.scrollY; render(); window.scrollTo(0, y); break; }
     case 'bAdd': { const r = bSrc(v); if (!r) break; const first = !r.V.length, base = r.it ? r.it.physical : r.v ? r.v.cnt : ''; r.V.push({ qty: first && base !== '' && base != null ? String(base) : '', bno: '', mfd: '', exp: '' }); r.done(); ui.bEdit = v + '|' + (r.V.length - 1); save(); { const y = window.scrollY; render(); window.scrollTo(0, y); } break; }
     case 'bDel': { const K = bKey(v), r = bSrc(K.src); if (!r || !r.V[K.k]) break; r.V.splice(K.k, 1); r.done(); if (r.it && !r.V.length) r.it.physical = ''; ui.bEdit = null; save(); { const y = window.scrollY; render(); window.scrollTo(0, y); } break; }
+    case 'ownSheet': { const c = curCount(); if (!c) break; ui.countExportId = c.id; openExport('ownSheet'); break; }
     case 'bView': ui.sheet = { kind: 'batches' }; renderSheet(); break;
     case 'bSort': ui.bSort = v; renderSheet(); break;
     case 'bSkipExp': S.cpSkipExp = !!t.checked; save(); { const y = window.scrollY; render(); window.scrollTo(0, y); } break;
