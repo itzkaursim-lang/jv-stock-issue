@@ -2264,6 +2264,15 @@ function empSheetDef() {
   const K = ['Item Code', 'Item Name', 'UOM', 'Physical Count', 'Batch No', 'Mfg. Date', 'Expiry Date', 'Remarks'];
   return { cols: K.map(k => [k, k]), all, rows: all.filter(r => !off[r._k]), x, file: 'Employee-Count-Sheets-' + (x ? isoOf(new Date(x.createdAt)) : '') };
 }
+function catPass(p, code) { return !(p.catOff || []).includes(itemCat(code)); }
+function catIdx(code) { const i = ARTS_CATS.findIndex(x => x[0] === itemCat(code)); return i < 0 ? 99 : i; }
+function catInfo(k) { return ARTS_CATS.find(x => x[0] === k) || ['misc', 'Miscellaneous / Other', '#9AA0A6']; }
+function hexRGB(h) { const m = String(h).replace('#', ''); return [0, 2, 4].map(i => parseInt(m.slice(i, i + 2), 16)); }
+function catCard(type, codes) { const p = rptPref(type), off = p.catOff || [], N = {}; codes.forEach(c => { const k = itemCat(c); N[k] = (N[k] || 0) + 1; }); const inN = codes.filter(c => !off.includes(itemCat(c))).length;
+  return '<div class="card pad col" style="gap:8px"><div class="row"><h3>Sections</h3><span class="note">' + inN + ' of ' + codes.length + ' articles</span></div><div class="note">Same sections as Pending articles. Tap to include or leave out. Saved for next time.</div>' +
+    '<div class="fchips" style="flex-wrap:wrap">' + ARTS_CATS.map(([k, l, col]) => '<button class="chip catc' + (off.includes(k) ? '' : ' on') + '" data-a="catTog" data-v="' + k + '"><span class="cdot2" style="background:' + col + '"></span>' + esc(l) + ' <i>' + (N[k] || 0) + '</i></button>').join('') + '</div>' +
+    '<div class="grid2"><button class="btn sm" data-a="catAll" data-v="on">Select all</button><button class="btn sm" data-a="catAll" data-v="off">Clear all</button></div>' +
+    '<label class="chk"><input type="checkbox" data-a="rpTog" data-k="catGrp"' + (p.catGrp !== false ? ' checked' : '') + '> Group rows by section</label></div>'; }
 function pendConsData() { const o = rptPref('pending'); let L = S.lines.filter(isPending); const allSt = [...new Set(L.map(l => l.store))].sort(byStore);
   if (o.pSt === 'pick' && (o.pPick || []).length) L = L.filter(l => o.pPick.includes(l.store));
   const RQ = {}, A = {}, rd = x => Math.round(x * 1000) / 1000;
@@ -2271,12 +2280,15 @@ function pendConsData() { const o = rptPref('pending'); let L = S.lines.filter(i
     const s0 = S.stock[l.code], a = A[l.code] = A[l.code] || { code: l.code, name: itemName(l.code), uom: itemUom(l.code), stock: s0 ? Number(s0.qty) || 0 : 0, tot: 0, by: {} }; const q = Number(l.qty) || 0; a.tot += q; a.by[k] = rd((a.by[k] || 0) + q); });
   const reqs = Object.values(RQ).sort((a, b) => String(a.date).localeCompare(String(b.date)) || String(a.req).localeCompare(String(b.req), undefined, { numeric: true }));
   let arts = Object.values(A).map(a => Object.assign(a, { tot: rd(a.tot), after: rd(a.stock - a.tot), n: Object.keys(a.by).length }));
+  const codesAll = arts.map(a => a.code); arts = arts.filter(a => catPass(o, a.code));
   const short = arts.filter(a => a.after < 0).length; if (o.pShort) arts = arts.filter(a => a.after < 0);
   arts.sort(o.pSort === 'az' ? (a, b) => a.name.localeCompare(b.name) : o.pSort === 'most' ? (a, b) => b.tot - a.tot || a.name.localeCompare(b.name) : (a, b) => a.after - b.after || a.name.localeCompare(b.name));
-  return { o, arts, reqs: reqs.filter(r => arts.some(a => a.by[r.req] != null)), lines: L.length, stores: new Set(L.map(l => l.store)).size, short, allSt }; }
+  if (o.catGrp !== false) arts.sort((a, b) => catIdx(a.code) - catIdx(b.code));
+  return { o, arts, codesAll, reqs: reqs.filter(r => arts.some(a => a.by[r.req] != null)), lines: L.filter(l => arts.some(a => a.code === l.code)).length, stores: new Set(L.filter(l => arts.some(a => a.code === l.code)).map(l => l.store)).size, short, allSt }; }
 function pendConsPdf(p) { const P = pendConsData(), o = P.o, doc = pdfDoc(true); if (!doc) return; if (!P.arts.length) { toast('Nothing pending to print.'); return; }
   const W = doc.internal.pageSize.getWidth(), now = new Date().toISOString(), fs = p.font === 's' ? 7.4 : p.font === 'b' ? 9.6 : 8.4, RED = [176, 36, 74], RBG = [252, 237, 241];
-  const sub = (p.sub || S.me.storeName || 'Ration Store') + ' · ' + (o.pSt === 'pick' && (o.pPick || []).length ? o.pPick.map(twNick).join(', ') : 'all pending requests') + (o.pShort ? ' · only short of stock' : '');
+  const offC = ARTS_CATS.filter(x => (o.catOff || []).includes(x[0])).map(x => x[1]);
+  const sub = (p.sub || S.me.storeName || 'Ration Store') + ' · ' + (o.pSt === 'pick' && (o.pPick || []).length ? o.pPick.map(twNick).join(', ') : 'all pending requests') + (offC.length ? ' · ' + ARTS_CATS.filter(x => !offC.includes(x[1])).map(x => x[1]).join(', ') : '') + (o.pShort ? ' · only short of stock' : '');
   const fmtA = x => x < 0 ? '−' + num(-x) : num(x), RQ = {}; P.reqs.forEach(r => RQ[r.req] = r);
   const head = t => { cleanHead(doc, t, sub, now); return cleanTiles(doc, 29, [['Requests', P.reqs.length], ['Stores', P.stores], ['Articles', P.arts.length], ['Request lines', P.lines], ['Short of stock', P.short]], { 'Short of stock': RED }); };
   const base = { margin: { left: 12, right: 12, bottom: 14 }, headStyles: { fillColor: [44, 46, 51], textColor: 255, fontStyle: 'bold', fontSize: fs - 0.4, valign: 'middle', cellPadding: { top: 2, bottom: 2, left: 1.6, right: 1.6 } },
@@ -2288,20 +2300,21 @@ function pendConsPdf(p) { const P = pendConsData(), o = P.o, doc = pdfDoc(true);
     const fsc = fs - 1.2, pad = 1.6, gap = 1.6, chH = 4.4;
     const chipW = t => { doc.setFont('helvetica', 'bold'); doc.setFontSize(fsc); let w = doc.getTextWidth(t[0]); doc.setFont('helvetica', 'normal'); if (t[1]) w += doc.getTextWidth(' ' + t[1]); w += doc.getTextWidth(' · '); doc.setFont('helvetica', 'bold'); w += doc.getTextWidth(t[2]); return w + pad * 2; };
     const lay = (a, wid) => { const rows = [[]]; let x = 0; Object.keys(a.by).sort((m, n) => String((RQ[m] || {}).date).localeCompare(String((RQ[n] || {}).date)) || String(m).localeCompare(String(n), undefined, { numeric: true })).forEach(k => { const t = chipT(RQ[k] || { req: k, store: '', date: '' }, a.by[k]), w = chipW(t); if (x && x + w > wid) { rows.push([]); x = 0; } rows[rows.length - 1].push([t, w]); x += w + gap; }); return rows; };
-    const body = P.arts.map((a, i) => [i + 1, a.code, a.name, a.uom].concat(o.pStock ? [num(a.stock), num(a.tot), fmtA(a.after)] : [num(a.tot)]).concat([a.n, '']));
+    const RW = []; let lastK = null; P.arts.forEach(a => { const k = itemCat(a.code); if (o.catGrp !== false && k !== lastK) { const G = P.arts.filter(x => itemCat(x.code) === k), ci = catInfo(k); RW.push({ h: 1, k, lab: '      ' + ci[1] + '     ' + G.length + ' article' + (G.length === 1 ? '' : 's') + ' · ' + num(Math.round(G.reduce((t, x) => t + x.tot, 0) * 1000) / 1000) + ' pending' + (o.pStock ? ' · ' + G.filter(x => x.after < 0).length + ' short' : '') }); lastK = k; } RW.push({ a }); });
+    let no = 0; const body = RW.map(w => w.h ? [{ content: w.lab, colSpan: C.length }] : [++no, w.a.code, w.a.name, w.a.uom].concat(o.pStock ? [num(w.a.stock), num(w.a.tot), fmtA(w.a.after)] : [num(w.a.tot)]).concat([w.a.n, '']));
     let wid = 0; const LAY = {};
     doc.autoTable(Object.assign({}, base, { startY: y0, head: [C.map(c => c[0])], body, columnStyles: cs, rowPageBreak: 'avoid',
-      didParseCell: d => { const k = C[d.column.index][0]; if (d.section === 'head') { d.cell.styles.halign = C[d.column.index][2] || 'left'; return; } const a = P.arts[d.row.index];
+      didParseCell: d => { const k = C[d.column.index][0]; if (d.section === 'head') { d.cell.styles.halign = C[d.column.index][2] || 'left'; return; } const w = RW[d.row.index]; if (w.h) { d.cell.styles.fillColor = [241, 241, 244]; d.cell.styles.fontStyle = 'bold'; d.cell.styles.halign = 'left'; d.cell.styles.lineWidth = { top: 0.4, bottom: 0.2 }; d.cell.styles.lineColor = [44, 46, 51]; return; } const a = w.a;
         if (k === 'Item' || k === 'Total pending') d.cell.styles.fontStyle = 'bold';
         if (k === 'After all issued') { if (a.after < 0) { d.cell.styles.textColor = RED; d.cell.styles.fontStyle = 'bold'; d.cell.styles.fillColor = RBG; } else if (a.after === 0) { d.cell.styles.textColor = [162, 106, 0]; d.cell.styles.fontStyle = 'bold'; } }
         if (d.column.index === RC) { if (!wid) wid = Math.max(30, W - 24 - C.slice(0, RC).reduce((n, c) => n + (c[1] || 0), 0)) - 3.2; const L2 = LAY[d.row.index] = lay(a, wid); d.cell.text = L2.map(() => ' '); d.cell.styles.minCellHeight = L2.length * (chH + 1.2) + 2.4; d.cell.styles.fontSize = 6; } },
-      didDrawCell: d => { if (d.section !== 'body' || d.column.index !== RC) return; const L2 = LAY[d.row.index] || []; let y = d.cell.y + (d.cell.height - (L2.length * (chH + 1.2) - 1.2)) / 2;
+      didDrawCell: d => { if (d.section === 'body' && RW[d.row.index] && RW[d.row.index].h) { doc.setFillColor(...hexRGB(catInfo(RW[d.row.index].k)[2])); doc.roundedRect(d.cell.x + 2, d.cell.y + d.cell.height / 2 - 1.6, 3.2, 3.2, 0.6, 0.6, 'F'); return; } if (d.section !== 'body' || d.column.index !== RC) return; const L2 = LAY[d.row.index] || []; let y = d.cell.y + (d.cell.height - (L2.length * (chH + 1.2) - 1.2)) / 2;
         L2.forEach(row => { let x = d.cell.x + 1.6; row.forEach(([t, w]) => { doc.setFillColor(244, 244, 246); doc.setDrawColor(217, 217, 223); doc.setLineWidth(0.2); doc.roundedRect(x, y, w, chH, 0.8, 0.8, 'FD');
           let tx = x + pad, ty = y + chH - 1.3; doc.setTextColor(...INK); doc.setFont('helvetica', 'bold'); doc.setFontSize(fsc); doc.text(t[0], tx, ty); tx += doc.getTextWidth(t[0]);
           doc.setFont('helvetica', 'normal'); if (t[1]) { doc.setTextColor(80, 84, 92); doc.text(' ' + t[1], tx, ty); tx += doc.getTextWidth(' ' + t[1]); } doc.setTextColor(150, 152, 160); doc.text(' · ', tx, ty); tx += doc.getTextWidth(' · ');
           doc.setTextColor(...INK); doc.setFont('helvetica', 'bold'); doc.text(t[2], tx, ty); x += w + gap; }); y += chH + 1.2; }); } }));
     doc.setFont('helvetica', 'normal'); doc.setFontSize(7.4); doc.setTextColor(107, 111, 118);
-    doc.text((o.pSort === 'az' ? 'Sorted A–Z. ' : o.pSort === 'most' ? 'Sorted by most pending first. ' : 'Sorted by most short first. ') + (o.pStock ? 'Red = stock not enough for all requests. ' : '') + 'Each grey box is one request: Request No, ' + (o.pStore ? 'store, ' : '') + (o.pDate ? 'date, ' : '') + 'qty.', 12, doc.lastAutoTable.finalY + 5); };
+    doc.text((o.pSort === 'az' ? 'Sorted A–Z. ' : o.pSort === 'most' ? 'Sorted by most pending first. ' : 'Sorted by most short first. ') + (o.pStock ? 'Red = stock not enough for all requests. ' : '') + 'Each grey box is one request: Request No, ' + (o.pStore ? 'store, ' : '') + (o.pDate ? 'date, ' : '') + 'qty.' + (offC.length ? ' Left out: ' + offC.join(', ') + '.' : ''), 12, doc.lastAutoTable.finalY + 5, { maxWidth: W - 24 }); };
   const grid = () => { const per = 14, chunks = []; for (let i = 0; i < P.reqs.length; i += per) chunks.push(P.reqs.slice(i, i + per));
     chunks.forEach((RS, ci) => { if (ci) doc.addPage(); const y0 = head('Pending · Article × Request grid' + (chunks.length > 1 ? ' (' + (ci + 1) + ' of ' + chunks.length + ')' : ''));
       const C = [['Item', 44, 'left']].concat(o.pStock ? [['Stock now', 14, 'right']] : []).concat(RS.map(r => [r.req + '\n' + (o.pStore ? twNick(r.store) + '\n' : '') + mdy(r.date).replace(/, \d{4}$/, ''), null, 'center', r.req])).concat([['Total', 14, 'right']]).concat(o.pStock ? [['After all issued', 17, 'right']] : []);
@@ -2320,36 +2333,45 @@ function pendConsPdf(p) { const P = pendConsData(), o = P.o, doc = pdfDoc(true);
   cleanFoot(doc); pdfSave(doc, 'Pending-' + (o.lay === 'grid' ? 'Grid' : 'Consolidated') + '-' + today() + '.pdf'); }
 function ownSheetDef() {
   const p = rptPref('ownSheet'), c = (S.counts || []).find(k => String(k.id) === String(ui.countExportId)) || curCount(), all = [];
-  if (c) c.items.forEach((i, n) => { const cur = (i.variants || []).filter(v => v.bno || v.mfd || v.exp), B = p.bRows === false ? [] : cur.length ? cur : copyBatchesFor(i.code, c), one = B.length === 1 ? B[0] : null;
+  let n0 = 0, lastK = null; const IT = c ? c.items.filter(i => catPass(p, i.code)).map(i => i) : []; if (c && p.catGrp !== false) IT.sort((a, b) => catIdx(a.code) - catIdx(b.code));
+  IT.forEach(i => { const k = itemCat(i.code); if (p.catGrp !== false && k !== lastK) { const ci = catInfo(k), G = IT.filter(x => itemCat(x.code) === k); all.push({ _k: 'h:' + k, _t: 'h', _c: k, _lab: '      ' + ci[1] + '     ' + G.length + ' article' + (G.length === 1 ? '' : 's') }); lastK = k; } const n = n0++; const cur = (i.variants || []).filter(v => v.bno || v.mfd || v.exp), B = p.bRows === false ? [] : cur.length ? cur : copyBatchesFor(i.code, c), one = B.length === 1 ? B[0] : null;
     all.push({ _k: i.code, _t: 'm', '#': n + 1, 'Item Code': i.code, 'Item Name': i.name, UOM: i.uom, 'System Stock': num(Number(i.system) || 0), Expected: num(expOf(i, c)), 'Physical Count': B.length > 1 ? 'Total' : '', 'Batch No': one ? (one.bno || '') : '', 'Mfg. Date': one ? (one.mfd ? mdy(one.mfd) : '–') : '', 'Expiry Date': one ? (one.exp ? mdy(one.exp) : '–') : '', Remarks: '' });
     if (B.length > 1) { B.forEach((v, k) => all.push({ _k: i.code, _t: 'b', '#': '', 'Item Code': '', 'Item Name': 'batch ' + (k + 1), UOM: '', 'System Stock': '', Expected: '', 'Physical Count': '', 'Batch No': v.bno || '', 'Mfg. Date': v.mfd ? mdy(v.mfd) : '–', 'Expiry Date': v.exp ? mdy(v.exp) : '–', Remarks: '' }));
       if (p.bNew !== false) all.push({ _k: i.code, _t: 'n', '#': '', 'Item Code': '', 'Item Name': 'new batch', UOM: '', 'System Stock': '', Expected: '', 'Physical Count': '', 'Batch No': '', 'Mfg. Date': '', 'Expiry Date': '', Remarks: '' }); } });
   const K = ['#', 'Item Code', 'Item Name', 'UOM', 'System Stock', 'Expected', 'Physical Count', 'Batch No', 'Mfg. Date', 'Expiry Date', 'Remarks'];
-  return { cols: K.map(k => [k, k]), all, rows: all, c, file: 'Paper-Count-Sheet-' + (c ? c.date : today()) };
+  return { cols: K.map(k => [k, k]), all, rows: all, c, codesAll: c ? c.items.map(i => i.code) : [], file: 'Paper-Count-Sheet-' + (c ? c.date : today()) };
 }
 function ownSheetPdf(p, D) {
   const c = D.c; if (!c) return; const doc = pdfDoc(p.orient === 'l'); if (!doc) return;
   const W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight(), GR = [107, 111, 118], fs = p.font === 's' ? 7.6 : p.font === 'b' ? 9.8 : 8.6, now = new Date().toISOString();
   const cols = orderedCols(p, D).filter(x => colOn(p, x[0])), R = D.rows;
-  const AL = { '#': 'center', UOM: 'center', 'System Stock': 'right', Expected: 'right', 'Physical Count': 'center', 'Mfg. Date': 'center', 'Expiry Date': 'center' }, CW = { '#': 7, 'Item Code': 17, UOM: 12, 'System Stock': 17, Expected: 17, 'Physical Count': 20, 'Batch No': 21, 'Mfg. Date': 21, 'Expiry Date': 21 };
-  const TOP = 44, head = () => { cleanHead(doc, p.title || 'Daily Cycle Count', '', null, p.sub || '');
-    doc.setFillColor(246, 246, 247); doc.setDrawColor(214, 214, 219); doc.setLineWidth(0.3); doc.roundedRect(12, 23, W - 24, 16, 2, 2, 'FD');
-    const cx = [16, 16 + (W - 24) * 0.26, 16 + (W - 24) * 0.45, 16 + (W - 24) * 0.72], lab = (x, t) => { doc.setFont('helvetica', 'normal'); doc.setFontSize(7); doc.setTextColor(...GR); doc.text(t.toUpperCase(), x, 28); }, val = (x, t, z) => { doc.setFont('helvetica', 'bold'); doc.setFontSize(z || 10); doc.setTextColor(...INK); doc.text(String(t || '–'), x, 34.5); };
-    lab(cx[0], 'Counted by'); lab(cx[1], 'Count date'); lab(cx[2], 'System stock as of'); lab(cx[3], 'Printed');
-    val(cx[0], S.me.name || '', 10.5); val(cx[1], mdy(c.date)); val(cx[2], S.stockAt ? hrsDT(S.stockAt) : '–', 9.2); val(cx[3], hrsDT(now), 9.2); };
-  const body = R.map(r => cols.map(x => cellText(r[x[0]], '\n')));
+  if (!R.some(r => r._t === 'm')) { toast('No articles to print. Check the sections you picked.'); return; }
+  const AL = { '#': 'center', UOM: 'center', 'System Stock': 'right', Expected: 'right', 'Physical Count': 'center', 'Mfg. Date': 'center', 'Expiry Date': 'center' }, CW = { '#': 7, 'Item Code': 17, UOM: 12, 'System Stock': 17, Expected: 17, 'Physical Count': 21, 'Batch No': 21, 'Mfg. Date': 21, 'Expiry Date': 21 };
+  const offC = ARTS_CATS.filter(x => (p.catOff || []).includes(x[0])).map(x => x[1]), nArt = R.filter(r => r._t === 'm').length, nB = R.filter(r => r._t === 'b').length;
+  const sub = (p.sub || S.me.storeName || 'Ration Store') + (offC.length ? ' · ' + ARTS_CATS.filter(x => !offC.includes(x[1])).map(x => x[1]).join(', ') : ' · count on paper, then type into the app');
+  const tiles = y => { const T = [['Count date', mdy(c.date)], ['Counted by', S.me.name || '–'], ['System stock as of', S.stockAt ? mdy(S.stockAt).replace(/, \d{4}$/, '') + ' · ' + hrs(S.stockAt) : '–'], ['Articles', nArt]].concat(nB ? [['Batch rows', nB]] : []), g = 3.5, tw = (W - 24 - g * (T.length - 1)) / T.length;
+    T.forEach(([k, v], i) => { const x = 12 + i * (tw + g); doc.setDrawColor(214, 214, 219); doc.setLineWidth(0.3); doc.roundedRect(x, y, tw, 12.5, 2, 2, 'S');
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(6.8); doc.setTextColor(...GR); doc.text(String(k).toUpperCase(), x + 3.5, y + 4.6);
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(10.5); doc.setTextColor(...INK); doc.text(String(v), x + 3.5, y + 10, { maxWidth: tw - 6 }); }); return y + 17; };
+  const head = () => { cleanHead(doc, (p.title || 'Daily Cycle Count') + ' · Paper sheet', sub, now); return tiles(28.5); };
+  const TOP = head();
+  const body = R.map(r => r._t === 'h' ? [{ content: r._lab, colSpan: cols.length }] : cols.map(x => cellText(r[x[0]], '\n')));
   const cs = {}; cols.forEach((x, i) => { cs[i] = { halign: AL[x[0]] || 'left' }; if (CW[x[0]]) cs[i].cellWidth = CW[x[0]]; });
-  head();
+  let alt = 0; const ALT = R.map(r => { if (r._t === 'm') alt++; return alt % 2 === 0; });
   doc.autoTable({ startY: TOP, margin: { top: TOP, left: 12, right: 12, bottom: 16 }, head: [cols.map(x => x[1])], body, columnStyles: cs, rowPageBreak: 'avoid', showHead: 'everyPage',
-    headStyles: { fillColor: [44, 46, 51], textColor: 255, fontStyle: 'bold', fontSize: fs, minCellHeight: 8.5, valign: 'middle' },
-    styles: { fontSize: fs, textColor: INK, lineColor: [204, 204, 211], lineWidth: 0.25, minCellHeight: 8, valign: 'middle', overflow: 'ellipsize', cellPadding: { left: 2, right: 2, top: 0.5, bottom: 0.5 } },
+    headStyles: { fillColor: [44, 46, 51], textColor: 255, fontStyle: 'bold', fontSize: fs - 0.4, minCellHeight: 8.5, valign: 'middle', cellPadding: { top: 1.5, bottom: 1.5, left: 1.8, right: 1.8 } },
+    styles: { fontSize: fs, textColor: INK, lineColor: [221, 221, 226], lineWidth: { bottom: 0.2 }, minCellHeight: 8, valign: 'middle', overflow: 'ellipsize', cellPadding: { left: 1.8, right: 1.8, top: 0.5, bottom: 0.5 } },
     didParseCell: d => { const k = cols[d.column.index][0]; if (d.section === 'head') { d.cell.styles.halign = AL[k] || 'left'; return; } const r = R[d.row.index]; if (!r) return;
-      if (r._t === 'm') { if (k === 'Item Name') d.cell.styles.fontStyle = 'bold'; if (k === 'System Stock' || k === 'Expected') { d.cell.styles.fontStyle = 'bold'; d.cell.styles.fillColor = [243, 244, 246]; } if (k === 'Physical Count' && r[k] === 'Total') { d.cell.styles.textColor = [150, 152, 160]; d.cell.styles.fontSize = fs - 2; d.cell.styles.halign = 'left'; } }
-      else { d.cell.styles.minCellHeight = 7; d.cell.styles.fontSize = fs - 0.6; d.cell.styles.textColor = [58, 61, 68]; if (k === 'Item Name') { d.cell.styles.halign = 'right'; d.cell.styles.textColor = [154, 157, 164]; d.cell.styles.fontSize = fs - 1.6; } } },
+      if (r._t === 'h') { d.cell.styles.fillColor = [241, 241, 244]; d.cell.styles.fontStyle = 'bold'; d.cell.styles.halign = 'left'; d.cell.styles.lineWidth = { top: 0.4, bottom: 0.2 }; d.cell.styles.lineColor = [44, 46, 51]; d.cell.styles.minCellHeight = 7; return; }
+      if (k === 'Physical Count') { d.cell.styles.lineWidth = { left: 0.3, right: 0.3, bottom: 0.2 }; d.cell.styles.lineColor = [158, 158, 168]; d.cell.styles.fillColor = [255, 255, 255]; }
+      if (r._t === 'm') { if (ALT[d.row.index] && k !== 'Physical Count') d.cell.styles.fillColor = [249, 249, 250]; if (k === 'Item Name') d.cell.styles.fontStyle = 'bold'; if (k === 'System Stock' || k === 'Expected') d.cell.styles.fontStyle = 'bold'; if (k === 'Physical Count' && r[k] === 'Total') { d.cell.styles.textColor = [150, 152, 160]; d.cell.styles.fontSize = fs - 2; d.cell.styles.halign = 'left'; } }
+      else { d.cell.styles.minCellHeight = 7; d.cell.styles.fontSize = fs - 0.6; d.cell.styles.textColor = [58, 61, 68]; if (k !== 'Physical Count') { d.cell.styles.lineColor = [236, 236, 240]; } if (k === 'Item Name') { d.cell.styles.halign = 'right'; d.cell.styles.textColor = [154, 157, 164]; d.cell.styles.fontSize = fs - 1.6; } } },
+    didDrawCell: d => { if (d.section !== 'body') return; const r = R[d.row.index]; if (r && r._t === 'h' && d.column.index === 0) { doc.setFillColor(...hexRGB(catInfo(r._c)[2])); doc.roundedRect(d.cell.x + 2, d.cell.y + d.cell.height / 2 - 1.6, 3.2, 3.2, 0.6, 0.6, 'F'); } },
     didDrawPage: () => { if (doc.internal.getCurrentPageInfo().pageNumber > 1) head(); } });
   let y = doc.lastAutoTable.finalY + 5;
-  if (R.some(r => r._t !== 'm')) { doc.setFont('helvetica', 'normal'); doc.setFontSize(7.4); doc.setTextColor(...GR); doc.text('Batch rows show batch details from your last count. Write the qty of each batch, then the total. Use "new batch" rows for batches not seen before.', 12, y, { maxWidth: W - 24 }); y += 6; }
-  const B = []; if (p.sign) { B.push(meBox('Counted by (Sign here)', '', meSig(p))); B.push(['Checked by', '', '', '']); } if (p.mgr) B.push(mgrBox());
+  const note = (nB ? 'Batch rows come from your last count. Write each batch\'s qty, then the total. Use "new batch" for batches not seen before. ' : '') + (offC.length ? 'Left out: ' + offC.join(', ') + '.' : '');
+  if (note) { doc.setFont('helvetica', 'normal'); doc.setFontSize(7.4); doc.setTextColor(...GR); doc.text(note, 12, y, { maxWidth: W - 24 }); y += 6; }
+  const B = []; if (p.sign) { B.push(meBox('Counted by', '', meSig(p))); B.push(['Checked by', '', '', '']); } if (p.mgr) B.push(mgrBox());
   if (B.length) { const hh = 28, at = H - 14 - hh; if (y > at - 2) { doc.addPage(); head(); } signBoxes(doc, at, B, true); }
   cleanFoot(doc); pdfSave(doc, D.file + '.pdf');
 }
@@ -3105,6 +3127,7 @@ function shExport() {
         ck('pStock', 'Stock now + After all issued', 'Red when stock is not enough') + ck('pStore', 'Store name with each Request No') + ck('pShort', 'Only articles short of stock', P.short + ' of ' + (p.pShort ? P.short : P.arts.length) + ' articles are short') + ck('pDate', 'Request date with each Request No') +
         '<label class="f">Stores</label><div class="seg">' + [['all', 'All stores'], ['pick', 'Pick stores']].map(([k, l]) => '<button data-a="rpSet" data-k="pSt" data-v="' + k + '" class="' + ((p.pSt || 'all') === k ? 'on' : '') + '">' + l + '</button>').join('') + '</div>' +
         (p.pSt === 'pick' ? '<div class="fchips" style="flex-wrap:wrap">' + P.allSt.map(st => '<button class="chip' + ((p.pPick || []).includes(st) ? ' on' : '') + '" data-a="pcPick" data-v="' + esc(st) + '">' + esc(twNick(st)) + '</button>').join('') + '</div>' + ((p.pPick || []).length ? '' : '<div class="note">No store picked, so all stores are printed.</div>') : '') + '</div>';
+      h += catCard('pending', P.codesAll);
       h += '<div class="card pad col"><h3>Page</h3><div class="seg">' + [['s', 'Small text'], ['n', 'Normal'], ['b', 'Large text']].map(([v, l]) => '<button data-a="rpSet" data-k="font" data-v="' + v + '" class="' + (p.font === v ? 'on' : '') + '">' + l + '</button>').join('') + '</div><div class="note">Always A4 landscape, so more requests fit.</div></div>';
       return h + '<button class="btn main full" data-a="pvOpen"' + (P.arts.length ? '' : ' disabled') + '>Done & show preview</button><button class="btn full" data-a="xFmt" data-v="xl">Excel options and download</button>'; } }
   if (R.pdf && fmt === 'pdf') {
@@ -3127,7 +3150,7 @@ function shExport() {
     const nb = D.rows.filter(r => r._t === 'b').length, na = D.rows.filter(r => r._t === 'm').length;
     h += '<div class="card pad col" style="gap:6px"><h3>Print on the sheet</h3><span class="note">' + na + ' article' + (na === 1 ? '' : 's') + (nb ? ' · ' + nb + ' batch rows' : '') + '</span><div class="note">System stock and Expected are in the column list below.</div>' +
       '<label class="chk"><input type="checkbox" data-a="rpTog" data-k="bRows"' + (p.bRows !== false ? ' checked' : '') + '> Batch rows from last count</label><div class="note" style="margin:-6px 0 0 30px">Batch No, MFD and Expiry printed. Qty left blank.</div>' +
-      (p.bRows !== false ? '<label class="chk" style="margin-left:26px"><input type="checkbox" data-a="rpTog" data-k="bNew"' + (p.bNew !== false ? ' checked' : '') + '> One blank "new batch" row under articles with batches</label>' : '') + '</div>';
+      (p.bRows !== false ? '<label class="chk" style="margin-left:26px"><input type="checkbox" data-a="rpTog" data-k="bNew"' + (p.bNew !== false ? ' checked' : '') + '> One blank "new batch" row under articles with batches</label>' : '') + '</div>' + catCard('ownSheet', D.codesAll);
   }
   if (type === 'empSheet' || type === 'empResult') {
     const off = ui.sheet.rowOff = ui.sheet.rowOff || {}, ppl = type === 'empSheet' ? (D.x ? D.x.people : []) : (D.x ? D.x.people : [{ name: '' }]);
@@ -5370,6 +5393,8 @@ document.addEventListener('click', async ev => {
     case 'countRepick': { const c = (S.counts || []).find(x => String(x.id) === String(ui.countId)); if (c && c.items.every(i => i.physical === '' || i.physical == null)) { S.counts = S.counts.filter(x => x !== c); const n = todayCount(true); if (n) ui.countId = n.id; save(); render(); toast('New list picked.'); } break; }
     case 'tasksTog': S.uiPrefs = S.uiPrefs || {}; S.uiPrefs.tasksOpen = !S.uiPrefs.tasksOpen; writeLocal(); render(); break;
     case 'syncTap': if (S.sync.url) syncNow(false); else { ui.tab = 'set'; ui.setPage = 'cloud'; ui.view = null; render(); } break;
+    case 'catTog': { const pp = rptPref(ui.sheet.type); pp.catOff = pp.catOff || []; const i = pp.catOff.indexOf(v); if (i < 0) pp.catOff.push(v); else pp.catOff.splice(i, 1); save(true); renderSheet(); break; }
+    case 'catAll': { const pp = rptPref(ui.sheet.type); pp.catOff = v === 'on' ? [] : ARTS_CATS.map(x => x[0]); save(true); renderSheet(); break; }
     case 'pcPick': { const pp = rptPref('pending'); pp.pPick = pp.pPick || []; const i = pp.pPick.indexOf(v); if (i < 0) pp.pPick.push(v); else pp.pPick.splice(i, 1); save(true); renderSheet(); break; }
     case 'rpSet': rptPref(ui.sheet.type)[t.dataset.k] = v; save(true); renderSheet(); break;
     case 'rpTog': rptPref(ui.sheet.type)[t.dataset.k] = t.checked; save(true); if (t.dataset.k === 'dsign' && t.checked && !S.me.signImg) { ui.sheet = { kind: 'signPad', back: ui.sheet }; } renderSheet(); break;
