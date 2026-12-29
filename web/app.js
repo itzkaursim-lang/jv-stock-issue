@@ -2264,6 +2264,60 @@ function empSheetDef() {
   const K = ['Item Code', 'Item Name', 'UOM', 'Physical Count', 'Batch No', 'Mfg. Date', 'Expiry Date', 'Remarks'];
   return { cols: K.map(k => [k, k]), all, rows: all.filter(r => !off[r._k]), x, file: 'Employee-Count-Sheets-' + (x ? isoOf(new Date(x.createdAt)) : '') };
 }
+function pendConsData() { const o = rptPref('pending'); let L = S.lines.filter(isPending); const allSt = [...new Set(L.map(l => l.store))].sort(byStore);
+  if (o.pSt === 'pick' && (o.pPick || []).length) L = L.filter(l => o.pPick.includes(l.store));
+  const RQ = {}, A = {}, rd = x => Math.round(x * 1000) / 1000;
+  L.forEach(l => { const k = l.req || '–', r = RQ[k] = RQ[k] || { req: k, store: l.store, date: l.date }; if (l.date < r.date) r.date = l.date;
+    const s0 = S.stock[l.code], a = A[l.code] = A[l.code] || { code: l.code, name: itemName(l.code), uom: itemUom(l.code), stock: s0 ? Number(s0.qty) || 0 : 0, tot: 0, by: {} }; const q = Number(l.qty) || 0; a.tot += q; a.by[k] = rd((a.by[k] || 0) + q); });
+  const reqs = Object.values(RQ).sort((a, b) => String(a.date).localeCompare(String(b.date)) || String(a.req).localeCompare(String(b.req), undefined, { numeric: true }));
+  let arts = Object.values(A).map(a => Object.assign(a, { tot: rd(a.tot), after: rd(a.stock - a.tot), n: Object.keys(a.by).length }));
+  const short = arts.filter(a => a.after < 0).length; if (o.pShort) arts = arts.filter(a => a.after < 0);
+  arts.sort(o.pSort === 'az' ? (a, b) => a.name.localeCompare(b.name) : o.pSort === 'most' ? (a, b) => b.tot - a.tot || a.name.localeCompare(b.name) : (a, b) => a.after - b.after || a.name.localeCompare(b.name));
+  return { o, arts, reqs: reqs.filter(r => arts.some(a => a.by[r.req] != null)), lines: L.length, stores: new Set(L.map(l => l.store)).size, short, allSt }; }
+function pendConsPdf(p) { const P = pendConsData(), o = P.o, doc = pdfDoc(true); if (!doc) return; if (!P.arts.length) { toast('Nothing pending to print.'); return; }
+  const W = doc.internal.pageSize.getWidth(), now = new Date().toISOString(), fs = p.font === 's' ? 7.4 : p.font === 'b' ? 9.6 : 8.4, RED = [176, 36, 74], RBG = [252, 237, 241];
+  const sub = (p.sub || S.me.storeName || 'Ration Store') + ' · ' + (o.pSt === 'pick' && (o.pPick || []).length ? o.pPick.map(twNick).join(', ') : 'all pending requests') + (o.pShort ? ' · only short of stock' : '');
+  const fmtA = x => x < 0 ? '−' + num(-x) : num(x), RQ = {}; P.reqs.forEach(r => RQ[r.req] = r);
+  const head = t => { cleanHead(doc, t, sub, now); return cleanTiles(doc, 29, [['Requests', P.reqs.length], ['Stores', P.stores], ['Articles', P.arts.length], ['Request lines', P.lines], ['Short of stock', P.short]], { 'Short of stock': RED }); };
+  const base = { margin: { left: 12, right: 12, bottom: 14 }, headStyles: { fillColor: [44, 46, 51], textColor: 255, fontStyle: 'bold', fontSize: fs - 0.4, valign: 'middle', cellPadding: { top: 2, bottom: 2, left: 1.6, right: 1.6 } },
+    styles: { fontSize: fs, textColor: INK, lineColor: [221, 221, 226], lineWidth: { bottom: 0.2 }, valign: 'middle', cellPadding: { top: 1.8, bottom: 1.8, left: 1.6, right: 1.6 } }, alternateRowStyles: { fillColor: [249, 249, 250] } };
+  const chipT = (r, q) => [r.req, (o.pStore ? twNick(r.store) : '') + (o.pDate ? (o.pStore ? ' ' : '') + mdy(r.date).replace(/, \d{4}$/, '') : ''), num(q)];
+  const cons = () => { const y0 = head('Pending · Consolidated by article');
+    const C = [['#', 7, 'center'], ['Item code', 16], ['Item', 46], ['UOM', 11, 'center']].concat(o.pStock ? [['Stock now', 15, 'right'], ['Total pending', 17, 'right'], ['After all issued', 18, 'right']] : [['Total pending', 17, 'right']]).concat([['Reqs', 10, 'center'], ['Request No · ' + (o.pStore ? 'Store · ' : '') + 'Qty', null]]);
+    const RC = C.length - 1, cs = {}; C.forEach((c, i) => { cs[i] = { halign: c[2] || 'left' }; if (c[1]) cs[i].cellWidth = c[1]; });
+    const fsc = fs - 1.2, pad = 1.6, gap = 1.6, chH = 4.4;
+    const chipW = t => { doc.setFont('helvetica', 'bold'); doc.setFontSize(fsc); let w = doc.getTextWidth(t[0]); doc.setFont('helvetica', 'normal'); if (t[1]) w += doc.getTextWidth(' ' + t[1]); w += doc.getTextWidth(' · '); doc.setFont('helvetica', 'bold'); w += doc.getTextWidth(t[2]); return w + pad * 2; };
+    const lay = (a, wid) => { const rows = [[]]; let x = 0; Object.keys(a.by).sort((m, n) => String((RQ[m] || {}).date).localeCompare(String((RQ[n] || {}).date)) || String(m).localeCompare(String(n), undefined, { numeric: true })).forEach(k => { const t = chipT(RQ[k] || { req: k, store: '', date: '' }, a.by[k]), w = chipW(t); if (x && x + w > wid) { rows.push([]); x = 0; } rows[rows.length - 1].push([t, w]); x += w + gap; }); return rows; };
+    const body = P.arts.map((a, i) => [i + 1, a.code, a.name, a.uom].concat(o.pStock ? [num(a.stock), num(a.tot), fmtA(a.after)] : [num(a.tot)]).concat([a.n, '']));
+    let wid = 0; const LAY = {};
+    doc.autoTable(Object.assign({}, base, { startY: y0, head: [C.map(c => c[0])], body, columnStyles: cs, rowPageBreak: 'avoid',
+      didParseCell: d => { const k = C[d.column.index][0]; if (d.section === 'head') { d.cell.styles.halign = C[d.column.index][2] || 'left'; return; } const a = P.arts[d.row.index];
+        if (k === 'Item' || k === 'Total pending') d.cell.styles.fontStyle = 'bold';
+        if (k === 'After all issued') { if (a.after < 0) { d.cell.styles.textColor = RED; d.cell.styles.fontStyle = 'bold'; d.cell.styles.fillColor = RBG; } else if (a.after === 0) { d.cell.styles.textColor = [162, 106, 0]; d.cell.styles.fontStyle = 'bold'; } }
+        if (d.column.index === RC) { if (!wid) wid = Math.max(30, W - 24 - C.slice(0, RC).reduce((n, c) => n + (c[1] || 0), 0)) - 3.2; const L2 = LAY[d.row.index] = lay(a, wid); d.cell.text = L2.map(() => ' '); d.cell.styles.minCellHeight = L2.length * (chH + 1.2) + 2.4; d.cell.styles.fontSize = 6; } },
+      didDrawCell: d => { if (d.section !== 'body' || d.column.index !== RC) return; const L2 = LAY[d.row.index] || []; let y = d.cell.y + (d.cell.height - (L2.length * (chH + 1.2) - 1.2)) / 2;
+        L2.forEach(row => { let x = d.cell.x + 1.6; row.forEach(([t, w]) => { doc.setFillColor(244, 244, 246); doc.setDrawColor(217, 217, 223); doc.setLineWidth(0.2); doc.roundedRect(x, y, w, chH, 0.8, 0.8, 'FD');
+          let tx = x + pad, ty = y + chH - 1.3; doc.setTextColor(...INK); doc.setFont('helvetica', 'bold'); doc.setFontSize(fsc); doc.text(t[0], tx, ty); tx += doc.getTextWidth(t[0]);
+          doc.setFont('helvetica', 'normal'); if (t[1]) { doc.setTextColor(80, 84, 92); doc.text(' ' + t[1], tx, ty); tx += doc.getTextWidth(' ' + t[1]); } doc.setTextColor(150, 152, 160); doc.text(' · ', tx, ty); tx += doc.getTextWidth(' · ');
+          doc.setTextColor(...INK); doc.setFont('helvetica', 'bold'); doc.text(t[2], tx, ty); x += w + gap; }); y += chH + 1.2; }); } }));
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(7.4); doc.setTextColor(107, 111, 118);
+    doc.text((o.pSort === 'az' ? 'Sorted A–Z. ' : o.pSort === 'most' ? 'Sorted by most pending first. ' : 'Sorted by most short first. ') + (o.pStock ? 'Red = stock not enough for all requests. ' : '') + 'Each grey box is one request: Request No, ' + (o.pStore ? 'store, ' : '') + (o.pDate ? 'date, ' : '') + 'qty.', 12, doc.lastAutoTable.finalY + 5); };
+  const grid = () => { const per = 14, chunks = []; for (let i = 0; i < P.reqs.length; i += per) chunks.push(P.reqs.slice(i, i + per));
+    chunks.forEach((RS, ci) => { if (ci) doc.addPage(); const y0 = head('Pending · Article × Request grid' + (chunks.length > 1 ? ' (' + (ci + 1) + ' of ' + chunks.length + ')' : ''));
+      const C = [['Item', 44, 'left']].concat(o.pStock ? [['Stock now', 14, 'right']] : []).concat(RS.map(r => [r.req + '\n' + (o.pStore ? twNick(r.store) + '\n' : '') + mdy(r.date).replace(/, \d{4}$/, ''), null, 'center', r.req])).concat([['Total', 14, 'right']]).concat(o.pStock ? [['After all issued', 17, 'right']] : []);
+      const cs = {}; C.forEach((c, i) => { cs[i] = { halign: c[2] }; if (c[1]) cs[i].cellWidth = c[1]; });
+      const body = P.arts.map(a => [a.name + '\n' + a.code + ' · ' + a.uom].concat(o.pStock ? [num(a.stock)] : []).concat(RS.map(r => a.by[r.req] != null ? num(a.by[r.req]) : '·')).concat([num(a.tot)]).concat(o.pStock ? [fmtA(a.after)] : []));
+      const foot = ['Articles per request'].concat(o.pStock ? [''] : []).concat(RS.map(r => P.arts.filter(a => a.by[r.req] != null).length)).concat(['']).concat(o.pStock ? [''] : []);
+      doc.autoTable(Object.assign({}, base, { startY: y0, head: [C.map(c => c[0])], body, foot: [foot], showFoot: 'lastPage', columnStyles: cs, rowPageBreak: 'avoid',
+        styles: Object.assign({}, base.styles, { lineWidth: 0.2, lineColor: [226, 226, 231] }), footStyles: { fillColor: [241, 241, 244], textColor: INK, fontStyle: 'bold', fontSize: fs - 0.4 },
+        didParseCell: d => { const c = C[d.column.index]; if (d.section === 'head') { d.cell.styles.halign = c[2]; if (c[3]) d.cell.styles.fontSize = fs - 1.4; return; } if (d.section !== 'body') return; const a = P.arts[d.row.index];
+          if (d.column.index === 0) { d.cell.styles.fontStyle = 'bold'; }
+          if (c[3]) { if (a.by[c[3]] != null) { d.cell.styles.fontStyle = 'bold'; d.cell.styles.fillColor = [238, 244, 255]; } else d.cell.styles.textColor = [196, 198, 204]; }
+          if (c[0] === 'Total') d.cell.styles.fontStyle = 'bold';
+          if (c[0] === 'After all issued' && a.after < 0) { d.cell.styles.textColor = RED; d.cell.styles.fontStyle = 'bold'; d.cell.styles.fillColor = RBG; } } }));
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(7.4); doc.setTextColor(107, 111, 118); doc.text('Read across for one article, down for one request. Dot = not in that request.' + (chunks.length > 1 ? ' Requests are split over ' + chunks.length + ' pages, ' + per + ' per page.' : ''), 12, doc.lastAutoTable.finalY + 5); }); };
+  if (o.lay === 'grid') grid(); else { cons(); if (o.lay === 'both') { doc.addPage(); grid(); } }
+  cleanFoot(doc); pdfSave(doc, 'Pending-' + (o.lay === 'grid' ? 'Grid' : 'Consolidated') + '-' + today() + '.pdf'); }
 function ownSheetDef() {
   const p = rptPref('ownSheet'), c = (S.counts || []).find(k => String(k.id) === String(ui.countExportId)) || curCount(), all = [];
   if (c) c.items.forEach((i, n) => { const cur = (i.variants || []).filter(v => v.bno || v.mfd || v.exp), B = p.bRows === false ? [] : cur.length ? cur : copyBatchesFor(i.code, c), one = B.length === 1 ? B[0] : null;
@@ -2960,6 +3014,7 @@ function rptPref(type) {
   if (type === 'empSheet' && !p.v2) { p.v2 = 1; p.title = EMP().title; p.sub = EMP().store; p.orient = 'p'; p.order = []; p.cols = { UOM: false }; p.sign = true; }
   if (type === 'empResult' && !p.v2) { p.v2 = 1; p.title = EMP().title; p.sub = EMP().store; p.orient = 'p'; p.order = []; p.cols = { 'Mfg. Date': false, 'Expiry Date': false }; p.sign = true; p.photos = true; }
   if ((type === 'empSheet' || type === 'empResult') && !('Batch No' in p.cols)) p.cols['Batch No'] = false;
+  if (type === 'pending' && !p.pc1) { p.pc1 = 1; p.lay = 'cons'; p.pSort = 'short'; p.pStock = true; p.pStore = true; p.pShort = false; p.pDate = false; p.pSt = 'all'; p.pPick = []; p.orient = 'l'; }
   if (type === 'ownSheet' && !p.v2) { p.v2 = 1; p.title = 'Daily Cycle Count'; p.sub = S.me.storeName || 'Ration Store'; p.orient = 'p'; p.order = []; p.cols = { Expected: false }; p.sign = true; p.bRows = true; p.bNew = true; }
   if (type === 'counts' && !p.v2) { p.v2 = 1; p.title = 'Daily Cycle Count'; p.sub = ''; p.orient = 'l'; p.order = []; p.cols = { 'Counted by': false }; p.rowF = 'all'; p.tiles = true; }
   return p;
@@ -3043,6 +3098,15 @@ function shExport() {
     (R.sorts ? '<label class="f">Order</label>' + pickBtn('rpSort', { title: 'Order', full: true, opts: SORT_OPTS, val: p.sort, set: v => { p.sort = v; save(true); renderSheet(); } }) : '') + '</div>';
   if (fmt === 'xl' && R.sorts) h += '<div class="card pad col"><label class="f">Order</label>' + pickBtn('rpSort', { title: 'Order', full: true, opts: SORT_OPTS, val: p.sort, set: v => { p.sort = v; save(true); renderSheet(); } }) + '</div>';
   if (type === 'issue' || type === 'ret') h += rngBlock(type);
+  if (type === 'pending' && fmt === 'pdf') { const lay = p.lay || 'list', P = pendConsData(), ck = (k, l, sub) => '<label class="chk"><input type="checkbox" data-a="rpTog" data-k="' + k + '"' + (p[k] ? ' checked' : '') + '> <span>' + l + (sub ? '<small class="note" style="display:block">' + sub + '</small>' : '') + '</span></label>';
+    h += '<div class="card pad col" style="gap:8px"><h3>Layout</h3>' + [['list', 'Request list', 'One line per request article (as before)'], ['cons', 'Consolidated by article', 'One row per article · total + every Request No, store, qty'], ['grid', 'Article × Request grid', 'Articles down, requests across, qty in cells'], ['both', 'Both: consolidated + grid', 'Consolidated first, then the grid']].map(([k, l, d]) => '<button class="laybtn' + (lay === k ? ' on' : '') + '" data-a="rpSet" data-k="lay" data-v="' + k + '"><b>' + l + '</b><small>' + d + '</small></button>').join('') + '</div>';
+    if (lay !== 'list') {
+      h += '<div class="card pad col" style="gap:8px"><div class="row"><h3>What to show</h3><span class="note">' + P.arts.length + ' articles · ' + P.reqs.length + ' requests</span></div><label class="f">Order</label><div class="seg">' + [['short', 'Most short first'], ['most', 'Most pending'], ['az', 'A–Z']].map(([k, l]) => '<button data-a="rpSet" data-k="pSort" data-v="' + k + '" class="' + ((p.pSort || 'short') === k ? 'on' : '') + '">' + l + '</button>').join('') + '</div>' +
+        ck('pStock', 'Stock now + After all issued', 'Red when stock is not enough') + ck('pStore', 'Store name with each Request No') + ck('pShort', 'Only articles short of stock', P.short + ' of ' + (p.pShort ? P.short : P.arts.length) + ' articles are short') + ck('pDate', 'Request date with each Request No') +
+        '<label class="f">Stores</label><div class="seg">' + [['all', 'All stores'], ['pick', 'Pick stores']].map(([k, l]) => '<button data-a="rpSet" data-k="pSt" data-v="' + k + '" class="' + ((p.pSt || 'all') === k ? 'on' : '') + '">' + l + '</button>').join('') + '</div>' +
+        (p.pSt === 'pick' ? '<div class="fchips" style="flex-wrap:wrap">' + P.allSt.map(st => '<button class="chip' + ((p.pPick || []).includes(st) ? ' on' : '') + '" data-a="pcPick" data-v="' + esc(st) + '">' + esc(twNick(st)) + '</button>').join('') + '</div>' + ((p.pPick || []).length ? '' : '<div class="note">No store picked, so all stores are printed.</div>') : '') + '</div>';
+      h += '<div class="card pad col"><h3>Page</h3><div class="seg">' + [['s', 'Small text'], ['n', 'Normal'], ['b', 'Large text']].map(([v, l]) => '<button data-a="rpSet" data-k="font" data-v="' + v + '" class="' + (p.font === v ? 'on' : '') + '">' + l + '</button>').join('') + '</div><div class="note">Always A4 landscape, so more requests fit.</div></div>';
+      return h + '<button class="btn main full" data-a="pvOpen"' + (P.arts.length ? '' : ' disabled') + '>Done & show preview</button><button class="btn full" data-a="xFmt" data-v="xl">Excel options and download</button>'; } }
   if (R.pdf && fmt === 'pdf') {
     h += '<div class="card pad col"><h3>Page</h3><div class="seg">' + [['p', 'A4 Portrait'], ['l', 'A4 Landscape']].map(([v, l]) => '<button data-a="rpSet" data-k="orient" data-v="' + v + '" class="' + (p.orient === v ? 'on' : '') + '">' + l + '</button>').join('') + '</div>' +
       '<div class="seg">' + [['s', 'Small text'], ['n', 'Normal'], ['b', 'Large text']].map(([v, l]) => '<button data-a="rpSet" data-k="font" data-v="' + v + '" class="' + (p.font === v ? 'on' : '') + '">' + l + '</button>').join('') + '</div>' +
@@ -3132,6 +3196,7 @@ function rpPdf2(type) {
   if (type === 'erp') return erpPdf2(p, D);
   if (type === 'empSheet') return empSheetPdf(p, D);
   if (type === 'ownSheet') return ownSheetPdf(p, D);
+  if (type === 'pending' && p.lay && p.lay !== 'list') return pendConsPdf(p);
   if (type === 'empResult') return empResultPdf(p, D);
   const doc = pdfDoc(p.orient === 'l'); if (!doc) return;
   const fs = p.font === 's' ? 7.5 : p.font === 'b' ? 10 : 8.5;
@@ -5305,6 +5370,7 @@ document.addEventListener('click', async ev => {
     case 'countRepick': { const c = (S.counts || []).find(x => String(x.id) === String(ui.countId)); if (c && c.items.every(i => i.physical === '' || i.physical == null)) { S.counts = S.counts.filter(x => x !== c); const n = todayCount(true); if (n) ui.countId = n.id; save(); render(); toast('New list picked.'); } break; }
     case 'tasksTog': S.uiPrefs = S.uiPrefs || {}; S.uiPrefs.tasksOpen = !S.uiPrefs.tasksOpen; writeLocal(); render(); break;
     case 'syncTap': if (S.sync.url) syncNow(false); else { ui.tab = 'set'; ui.setPage = 'cloud'; ui.view = null; render(); } break;
+    case 'pcPick': { const pp = rptPref('pending'); pp.pPick = pp.pPick || []; const i = pp.pPick.indexOf(v); if (i < 0) pp.pPick.push(v); else pp.pPick.splice(i, 1); save(true); renderSheet(); break; }
     case 'rpSet': rptPref(ui.sheet.type)[t.dataset.k] = v; save(true); renderSheet(); break;
     case 'rpTog': rptPref(ui.sheet.type)[t.dataset.k] = t.checked; save(true); if (t.dataset.k === 'dsign' && t.checked && !S.me.signImg) { ui.sheet = { kind: 'signPad', back: ui.sheet }; } renderSheet(); break;
     case 'signDraw': ui.sheet = { kind: 'signPad', back: ui.sheet && ui.sheet.kind === 'export' ? ui.sheet : null }; renderSheet(); break;
