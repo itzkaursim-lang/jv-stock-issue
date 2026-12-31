@@ -35,7 +35,7 @@ function save(noSync) {
   S.sync.dirty = true; S.sync.changedAt = new Date().toISOString();
   try { if (S.atFrom == null) S.atFrom = S.nextId; const nw = S.sync.changedAt; (S.lines || []).forEach(l => { if (!l.at && Number(l.id) >= S.atFrom) l.at = nw; }); } catch (e) {}
   try { DATAVER++; } catch (e) {}
-  clearTimeout(saveT); saveT = setTimeout(() => { saveT = null; try { normCodes(); } catch (e) {} writeLocal(); }, 400);
+  clearTimeout(saveT); saveT = setTimeout(() => { saveT = null; const go = () => { try { normCodes(); } catch (e) {} writeLocal(); }; if (window.requestIdleCallback) requestIdleCallback(go, { timeout: 1500 }); else go(); }, 1200);
   if (!S.sync.firstDirty) S.sync.firstDirty = Date.now();
   paintSync();
 }
@@ -51,18 +51,22 @@ function syncProg() {
 function syncLabel() {
   if (S.testMode) return ['offline', 'Test mode · backup paused'];
   if (!S.sync.url) return ['off', 'Cloud not set'];
-  if (syncBusy) { const P = syncProg(); return ['busy', 'Syncing ' + P.pct + '%' + (P.left != null ? ' · ~' + fmtLeft(P.left) + ' left' : '')]; }
+  if (syncBusy) { const P = syncProg(); return ['busy', 'Uploading ' + P.pct + '% · keep working']; }
   if (!navigator.onLine) return ['offline', 'Offline · saved on phone'];
-  if (S.sync.dirty || !S.sync.at) { const left = Math.max(0, Math.ceil(((S.sync.firstDirty || Date.now()) + (S.sync.delay != null ? S.sync.delay : 5) * 60000 - Date.now()) / 60000)); return [syncErr ? 'error' : 'pending', syncErr ? 'Will retry · saved on phone' : 'Saved on phone · upload in ' + (left ? left + ' min' : 'a moment')]; }
-  return ['ok', 'Synced ' + (S.sync.at ? ago(S.sync.at) : '')];
+  if (S.sync.dirty || !S.sync.at) { if (syncErr && S.sync.retryAt) return ['error', 'Not uploaded · retry ' + clk(S.sync.retryAt)]; if (!S.sync.auto) return ['pending', 'Saved on phone · tap to upload']; return ['pending', 'Saved on phone · uploads ' + clk(syncNext())]; }
+  return ['ok', 'Synced ' + (S.sync.at ? (isoOf(new Date(S.sync.at)) === today() ? clk(S.sync.at) : ago(S.sync.at)) : '')];
 }
+function clk(ts) { try { const d = new Date(ts); return isNaN(d) ? '' : d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }); } catch (e) { return ''; } }
+function syncNext() { const w = (S.sync.firstDirty || Date.now()) + (S.sync.delay != null ? S.sync.delay : 5) * 60000; return Math.max(w, S.sync.retryAt || 0, Date.now()); }
+function syncHash() { try { const t = JSON.stringify(S, function (k, v) { return this === S && (k === 'sync' || k === 'uiPrefs') ? undefined : v; }); let h = 2166136261; for (let i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36) + ':' + t.length; } catch (e) { return ''; } }
 function ago(ts) { const m = Math.round((Date.now() - new Date(ts)) / 60000); return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : fmtDT(ts); }
-function paintSync() { const el = document.getElementById('syncline'); if (!el) return; const [k, t] = syncLabel(); el.className = 'sync s-' + k; el.lastChild.textContent = t; }
-window.addEventListener('online', () => { paintSync(); if (S.sync.dirty) syncNow(true); });
+function paintSync() { try { let b = document.getElementById('syncbar'); if (syncBusy) { if (!b) { b = document.createElement('div'); b.id = 'syncbar'; b.innerHTML = '<i></i>'; document.body.appendChild(b); } b.firstChild.style.width = syncProg().pct + '%'; b.classList.add('on'); } else if (b) b.classList.remove('on'); const el = document.getElementById('syncline'); if (!el) return; const [k, t] = syncLabel(); el.className = 'sync s-' + k; el.lastChild.textContent = t; } catch (e) {} }
+window.addEventListener('online', () => { S.sync.retryAt = 0; S.sync.fails = 0; paintSync(); if (S.sync.dirty && S.sync.auto) setTimeout(() => syncNow(true), 3000); });
 window.addEventListener('offline', paintSync);
-function syncDue() { return S.sync.url && S.sync.auto && S.sync.dirty && navigator.onLine && !syncBusy && Date.now() - (S.sync.firstDirty || 0) >= (S.sync.delay != null ? S.sync.delay : 5) * 60000; }
+function syncDue() { return S.sync.url && S.sync.auto && S.sync.dirty && navigator.onLine && !syncBusy && !S.testMode && Date.now() - (S.sync.firstDirty || 0) >= (S.sync.delay != null ? S.sync.delay : 5) * 60000 && Date.now() >= (S.sync.retryAt || 0); }
 setInterval(() => { paintSync(); if (syncDue()) syncNow(true); else if (S.sync.url && S.sync.auto && navigator.onLine && allPaper().some(x => !x.p.cloud)) syncPhotos(true); }, 20000);
-document.addEventListener('visibilitychange', () => { if (document.hidden && S.sync.url && S.sync.auto && S.sync.dirty && navigator.onLine) syncNow(true); });
+let HIDT = null; document.addEventListener('visibilitychange', () => { clearTimeout(HIDT); if (document.hidden) { try { flushLocal(); } catch (e) {} HIDT = setTimeout(() => { if (document.hidden && S.sync.url && S.sync.auto && S.sync.dirty && navigator.onLine && !syncBusy && Date.now() >= (S.sync.retryAt || 0) && Date.now() - (S.sync.firstDirty || 0) >= 60000) syncNow(true); }, 90000); } });
+window.addEventListener('pagehide', () => { try { flushLocal(); } catch (e) {} });
 const nid = () => S.nextId++;
 
 /* ================= utils ================= */
@@ -538,11 +542,13 @@ function vHome() {
     '<div class="hstat"><div><b>' + todays.length + '</b><span>open requests</span></div><div><b>' + readyNow + '</b><span>ready to issue</span></div><div><b>' + dayWait.length + '</b><span>articles left</span></div><div><b>' + issuedToday + '</b><span>slips done</span></div></div>' +
     (rg ? '<div class="hrange"><div><span>Slips</span><b>' + esc(rg.slip[0]) + (rg.n > 1 ? '<i>to</i>' + esc(rg.slip[1]) : '') + '</b></div><div><span>Serials</span><b>' + (rg.ser ? esc(rg.ser[0]) + (rg.ser[1] !== rg.ser[0] ? '<i>to</i>' + esc(rg.ser[1]) : '') : '–') + '</b></div><div><span>Requests</span><b>' + esc(rg.req[0] || '–') + (rg.req[1] && rg.req[1] !== rg.req[0] ? '<i>to</i>' + esc(rg.req[1]) : '') + '</b></div></div>' : '<div class="hrange empty">No slips entered on ' + dl + ' yet.</div>') +
     '<div class="hcredit">JV StoreOps · Built by ' + esc(S.me.builder || S.me.name || 'JV') + '</div></section>';
-  const base = new Date(t + 'T12:00');
-  h += '<div class="dstrip">';
-  for (let k = -3; k <= 3; k++) { const dd = new Date(base); dd.setDate(base.getDate() + k); const iso = isoOf(dd); const has = R.some(r => r.date === iso && r.lines.some(l => l.status === 'waiting'));
-    h += '<button class="dday' + (iso === t ? ' on' : '') + (iso === today() ? ' today' : '') + '" data-a="homeDate" data-v="' + iso + '"><i' + (has ? ' class="dot"' : '') + '></i><span>' + dd.toLocaleString('en-GB', { weekday: 'short' }) + '</span><b>' + dd.getDate() + '</b></button>'; }
-  h += '</div>';
+  { const td = today(), from = t < isoAdd(td, -60) ? isoAdd(t, -7) : isoAdd(td, -60), to = t > isoAdd(td, 14) ? isoAdd(t, 7) : isoAdd(td, 14), PD = new Set(R.filter(r => r.lines.some(l => l.status === 'waiting')).map(r => r.date)), mon = iso => new Date(iso + 'T12:00').toLocaleString('en-US', { month: 'long', year: 'numeric' });
+    h += '<div class="dsw"><div class="dsh"><b id="dsmon">' + esc(mon(t)) + '</b><span class="dsb"><button data-a="homeDate" data-v="' + td + '"' + (t === td ? ' class="on"' : '') + '>Today</button><button data-a="hdPick">' + ico('cal', 14) + ' Pick</button><input type="date" class="dthid" data-hdate="1" value="' + esc(t) + '" tabindex="-1"></span></div><div class="dstrip2" id="dstrip2">';
+    for (let iso = from, n = 0; iso <= to && n < 400; iso = isoAdd(iso, 1), n++) { const dd = new Date(iso + 'T12:00');
+      if (dd.getDate() === 1 && iso !== from) h += '<span class="dsm" data-mon="' + esc(mon(iso)) + '">' + esc(dd.toLocaleString('en-US', { month: 'short' }).toUpperCase() + ' ' + dd.getFullYear()) + '</span>';
+      h += '<button class="dday' + (iso === t ? ' on' : '') + (iso === td ? ' today' : '') + '" data-a="homeDate" data-v="' + iso + '" data-mon="' + esc(mon(iso)) + '"><i' + (PD.has(iso) ? ' class="dot"' : '') + '></i><span>' + dd.toLocaleString('en-GB', { weekday: 'short' }) + '</span><b>' + dd.getDate() + '</b></button>'; }
+    h += '</div></div>';
+    later(() => { try { const el = document.getElementById('dstrip2'), on = el && el.querySelector('.dday.on'); if (el && on) { el.style.scrollBehavior = 'auto'; el.scrollLeft += on.getBoundingClientRect().left - el.getBoundingClientRect().left - (el.clientWidth - on.offsetWidth) / 2; el.style.scrollBehavior = ''; } } catch (e) {} }); }
   h += stockCard();
   { const RQ = dayReqs, withP = RQ.filter(r => paperList(r.req).length), photos = RQ.reduce((n, r) => n + paperList(r.req).length, 0);
     if (RQ.length) h += '<button class="papercard" data-a="paperDay" data-v="' + t + '"><span class="pcic">' + '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="15" rx="3"/><circle cx="12" cy="12.5" r="3.5"/><path d="M8 5l1.5-2h5L16 5"/></svg></span>' +
@@ -1885,6 +1891,15 @@ function batchCard(c, open) { const b = bStats(c), cpN = open ? bCopyable(c) : 0
   if (b.n) h += '<div class="scrow">' + (b.exp ? '<span class="sc no">' + b.exp + ' expired</span>' : '') + (b.soon ? '<span class="sc gd">' + b.soon + ' expire in ' + expDays() + ' days</span>' : '') + (b.n - b.exp - b.soon - b.nod ? '<span class="sc ok">' + (b.n - b.exp - b.soon - b.nod) + ' fine</span>' : '') + (b.nod ? '<span class="sc">' + b.nod + ' no expiry</span>' : '') + (b.cp ? '<span class="sc cpsc">' + b.cp + ' copied · enter qty</span>' : '') + '</div>';
   if (cpN) h += '<div class="row" style="gap:8px"><button class="btn sm" data-a="bCopy">Copy batches from last count · ' + cpN + '</button><label class="chk" style="min-height:0;font-size:12.5px;gap:6px"><input type="checkbox" data-a="bSkipExp"' + (S.cpSkipExp !== false ? ' checked' : '') + '> Skip expired</label></div>';
   return h + '</div>'; }
+function safeSh(fn) { try { return fn(); } catch (e) { return '<div class="row"><h2>Details</h2><button class="btn sm ghost" data-a="closeSheet">Close</button></div><div class="note">Could not show this right now. Close and try again.</div>'; } }
+function shSyncInfo() { const [k, t] = syncLabel(), ch = S.sync.dirty;
+  const kv = (a, b) => '<div class="kv2"><span>' + a + '</span><b>' + b + '</b></div>';
+  let h = '<div class="row"><h2>Cloud backup</h2><button class="btn sm ghost" data-a="closeSheet">Close</button></div><div class="sync s-' + k + '" style="align-self:flex-start"><i></i><span>' + esc(t) + '</span></div>';
+  h += '<div class="card pad col" style="gap:0">' + kv('Last synced', S.sync.at ? fmtDT(S.sync.at) : 'Not yet') + kv('Changes since', ch ? 'Saved on phone, not uploaded' : 'None, all uploaded') +
+    kv('Next upload', !ch ? '–' : !S.sync.auto ? 'When you tap Upload now' : syncErr && S.sync.retryAt ? clk(S.sync.retryAt) + ' (retry)' : clk(syncNext()) + ' · ' + (S.sync.delay != null ? S.sync.delay : 5) + ' min after your last change') +
+    kv('Last upload took', S.sync.lastMs ? fmtLeft(S.sync.lastMs / 1000) : '–') + (syncErr && ch ? kv('Last try', syncErr === 'offline' ? 'No internet' : 'Did not go through') : '') + '</div>';
+  h += syncBusy ? '<button class="btn full" disabled>Uploading ' + syncProg().pct + '% · keep working</button>' : '<button class="btn main full" data-a="syncUp">Upload now · in background</button>';
+  return h + '<div class="note">No waiting screen. A thin bar at the top shows progress, and you can keep entering. Everything is always saved on your phone first.</div>'; }
 function shBatches() { const c = curCount(); if (!c) return ''; const by = ui.bSort || 'art'; let rows = [];
   c.items.forEach((i, idx) => (i.variants || []).forEach((v, k) => { if (v.bno || v.qty !== '' || v.mfd || v.exp) rows.push({ i, idx, v, k, dl: bLeft(v) }); }));
   let h = '<div class="row"><h2>Batch details</h2><button class="btn sm ghost" data-a="closeSheet">Close</button></div><div class="seg"><button data-a="bSort" data-v="art" class="' + (by === 'art' ? 'on' : '') + '">By article</button><button data-a="bSort" data-v="exp" class="' + (by === 'exp' ? 'on' : '') + '">Nearest expiry first</button></div>';
@@ -3270,8 +3285,10 @@ function rpXlsx2(type) {
 async function syncNow(quiet, kind, note) {
   if (!S.sync.url) return;
   if (S.testMode) { if (!quiet) toast('Test mode: cloud backup is paused.'); return; }
-  if (syncBusy) return; syncBusy = true; SYNCP = { phase: 'Preparing', t0: Date.now(), est: S.sync.lastMs || 8000 }; paintSync();
-  if (!quiet) { busy(true, 'Syncing with cloud'); const _sb = setInterval(() => { if (!syncBusy) { clearInterval(_sb); busy(false); } }, 400); }
+  if (syncBusy) { if (!quiet) toast('Already uploading · ' + syncProg().pct + '%. You can keep working.'); return; }
+  if (quiet && S.sync.at && !S.sync.dirtyForce) { const hh = syncHash(); if (hh && hh === S.sync.lastHash) { S.sync.dirty = false; S.sync.firstDirty = 0; S.sync.retryAt = 0; syncErr = ''; paintSync(); return; } }
+  syncBusy = true; SYNCP = { phase: 'Preparing', t0: Date.now(), est: S.sync.lastMs || 8000 }; paintSync();
+  if (!quiet) toast('Uploading in the background. You can keep working.');
   await new Promise(r => setTimeout(r, 30));
   let body = '';
   try {
@@ -3282,10 +3299,10 @@ async function syncNow(quiet, kind, note) {
       tabs: { 'Requests': rowsRequests(), 'Request lines': rowsAllLines(), 'Entries': rowsEntries(), 'Entry items': rowsItems(), 'Pending': rowsPending(), 'Returns': rowsReturns(), 'Stock': rowsStock(),
         'Stores': Object.entries(S.stores).map(([st, v]) => ({ Store: st, Receiver: v.rcv ? rcvLabel(v.rcv) : '', Name: v.rname || '' })) },
       backup: JSON.stringify(bk) };
-    body = JSON.stringify(payload); SYNCP.withAll = withAll;
-  } catch (e) { syncBusy = false; SYNCP = null; syncErr = e.message; paintSync(); return; }
+    body = JSON.stringify(payload); SYNCP.withAll = withAll; SYNCP.hash = syncHash();
+  } catch (e) { syncBusy = false; SYNCP = null; syncErr = e.message; S.sync.fails = (S.sync.fails || 0) + 1; S.sync.retryAt = Date.now() + [1, 2, 5, 10][Math.min(3, S.sync.fails - 1)] * 60000; paintSync(); return; }
   const kb = body.length / 1024, per = S.sync.msPerKB || 6, base = S.sync.baseMs || 4000;
-  SYNCP = { phase: 'Uploading', t0: Date.now(), est: Math.max(2500, base + kb * per), kb, withAll: SYNCP.withAll };
+  SYNCP = { phase: 'Uploading', t0: Date.now(), est: Math.max(2500, base + kb * per), kb, withAll: SYNCP.withAll, hash: SYNCP.hash };
   clearInterval(SYNCT); SYNCT = setInterval(paintSync, 500); paintSync();
   const startedAt = S.sync.changedAt;
   try {
@@ -3296,9 +3313,9 @@ async function syncNow(quiet, kind, note) {
     const ms = Date.now() - SYNCP.t0;
     S.sync.lastMs = ms; S.sync.msPerKB = Math.round(((S.sync.msPerKB || 6) * 0.5 + Math.max(0.5, (ms - (S.sync.baseMs || 4000)) / Math.max(1, kb)) * 0.5) * 100) / 100; S.sync.baseMs = Math.round((S.sync.baseMs || 4000) * 0.7 + Math.min(ms, 6000) * 0.3);
     if (SYNCP.withAll) S.sync.allAt = S.stockAllN + '|' + S.stockAt;
-    S.sync.at = new Date().toISOString(); if (S.sync.changedAt === startedAt) { S.sync.dirty = false; S.sync.firstDirty = 0; } setTimeout(() => syncPhotos(true), 800); syncErr = ''; syncBusy = false; SYNCP = null; clearInterval(SYNCT); writeLocal(); paintSync();
-    if (!quiet) { toast('Backed up to Google Drive and Sheet in ' + fmtLeft(ms / 1000) + '.'); render(); if (ui.sheet && ui.sheet.kind === 'backups') loadBackups(); }
-  } catch (e) { syncBusy = false; SYNCP = null; clearInterval(SYNCT); syncErr = e.message; paintSync(); if (!quiet) toast(e.message === 'offline' ? 'Offline. Saved on phone; it uploads by itself when internet is back.' : 'Backup failed: ' + e.message + '. It will retry by itself.'); }
+    S.sync.at = new Date().toISOString(); S.sync.lastHash = SYNCP.hash || ''; S.sync.fails = 0; S.sync.retryAt = 0; if (S.sync.changedAt === startedAt) { S.sync.dirty = false; S.sync.firstDirty = 0; } else { S.sync.firstDirty = Date.now(); } setTimeout(() => syncPhotos(true), 800); syncErr = ''; syncBusy = false; SYNCP = null; clearInterval(SYNCT); writeLocal(); paintSync();
+    if (!quiet) { toast('Uploaded in ' + fmtLeft(ms / 1000) + '.'); if (ui.sheet && ui.sheet.kind === 'backups') loadBackups(); else if (ui.sheet && ui.sheet.kind === 'syncInfo') renderSheet(); }
+  } catch (e) { syncBusy = false; SYNCP = null; clearInterval(SYNCT); syncErr = (e && e.message) || 'failed'; S.sync.fails = (S.sync.fails || 0) + 1; S.sync.retryAt = Date.now() + [1, 2, 5, 10][Math.min(3, S.sync.fails - 1)] * 60000; paintSync(); if (ui.sheet && ui.sheet.kind === 'syncInfo') renderSheet(); if (!quiet) toast(syncErr === 'offline' ? 'Offline. Saved on phone; it uploads by itself when internet is back.' : 'Not uploaded this time. It will try again at ' + clk(S.sync.retryAt) + '.'); }
 }
 async function apiGet(q) { const r = await fetch(S.sync.url + (S.sync.url.includes('?') ? '&' : '?') + q); const j = await r.json(); if (!j.ok) throw new Error(j.error || 'failed'); return j; }
 async function apiPost(o) { const r = await fetch(S.sync.url, { method: 'POST', body: JSON.stringify(o) }); const j = await r.json(); if (!j.ok) throw new Error(j.error || 'failed'); return j; }
@@ -3721,54 +3738,78 @@ function areaChart(A, B, labels) {
 function kpi(k, cat, label, val, sub, dl, pts, a, v) {
   return '<button class="kp2" data-a="' + a + '"' + (v ? ' data-v="' + v + '"' : '') + '><span class="kl">' + nic(k, cat, 30, 10, 16) + label + '</span>' + spark(pts, CAT[cat][1]) + '<b class="kv">' + val + '</b><span class="ks">' + sub + '</span>' + (dl || '') + '</button>';
 }
+function dashData() {
+  const per = ui.dper || 'today', rg = dashRange(per), t = today(), PL = plan(), D = { per, rg, t, PL };
+  const sf = (k, fn, dv) => { try { D[k] = fn(); } catch (e) { D[k] = dv; } };
+  sf('RQ', () => requests().filter(r => inR(r.date, rg.a, rg.b)).map(r => Object.assign(r, reqState(r, PL))), []);
+  sf('pend', () => S.lines.filter(isPending), []);
+  sf('ready', () => D.pend.filter(l => PL[l.id] === 'issue'), []);
+  sf('cur', () => dashNums(rg.a, rg.b), { slips: 0, iArts: 0, rets: 0, rArts: 0, E: [], R: [] });
+  sf('short', () => { const A = {}; D.pend.forEach(l => { const a = A[l.code] = A[l.code] || { code: l.code, name: itemName(l.code), uom: itemUom(l.code), stock: S.stock[l.code] ? Number(S.stock[l.code].qty) || 0 : 0, need: 0, reqs: new Set(), stores: new Set() }; a.need += Number(l.qty) || 0; a.reqs.add(l.req); a.stores.add(l.store); });
+    return Object.values(A).map(a => Object.assign(a, { need: Math.round(a.need * 1000) / 1000, after: Math.round((a.stock - a.need) * 1000) / 1000 })).filter(a => a.after < 0).sort((x, y) => x.after - y.after); }, []);
+  sf('notOn', () => S.returns.filter(r => !r.serial), []);
+  sf('own', () => (S.counts || []).filter(c => c.date === t && c.mode !== 'emp').sort((x, y) => (y.id || 0) - (x.id || 0))[0] || null, null);
+  sf('emp', () => (EMP().sessions || []).filter(x => x.status !== 'void' && x.status !== 'discarded' && String(x.createdAt || '').slice(0, 10) === t).sort((x, y) => String(y.createdAt).localeCompare(String(x.createdAt)))[0] || null, null);
+  sf('tasks', () => taskList().map(x => [x[0], x[1], taskStatus(x[0], t)]), []);
+  sf('exp', () => expiryRows().filter(r => r.left <= expDays()), []);
+  sf('zw', () => zwRows().filter(r => r.alert), []);
+  return D;
+}
+function dTile(o) { return '<button class="dt2' + (o.wide ? ' wide' : '') + (o.sm ? ' sm' : '') + '" data-a="' + (o.a || 'dashSh') + '"' + (o.v != null ? ' data-v="' + esc(o.v) + '"' : '') + '><span class="dch">' + ico('right', 14) + '</span><span class="dl"><i class="dd-' + (o.dot || 'na') + '"></i>' + o.label + '</span><b class="' + (o.vc || '') + '">' + o.val + (o.unit ? '<small>' + o.unit + '</small>' : '') + '</b>' + (o.det ? '<span class="ddet">' + o.det + '</span>' : '') + (o.extra || '') + '</button>'; }
 function vDash() {
-  const per = ui.dper || 'today', rg = dashRange(per), cur = dashNums(rg.a, rg.b), prev = dashNums(rg.pa, rg.pb), PL = plan();
-  const pend = S.lines.filter(isPending), ready = pend.filter(l => PL[l.id] === 'issue').length, oldest = pend.reduce((m, l) => Math.max(m, days(l.date)), 0);
-  const notOn = S.returns.filter(r => !r.serial).length;
-  const s7 = (fn) => series(7, fn);
-  let h = '<main style="padding-top:4px">';
+  const D = dashData(), per = D.per, rg = D.rg, t = D.t, T = (fn) => { try { return fn(); } catch (e) { return ''; } };
+  let h = '<main style="padding-top:4px" class="dash3">';
   if (S.updateInfo && S.updateInfo.newer) h += '<button class="banner t-in tap" data-a="goUpdate" style="border:0"><b>Update ' + esc(S.updateInfo.tag) + ' available.</b> Tap to install.</button>';
   if (!S.me.name) h += '<button class="banner t-pt tap" data-a="goProfile" style="border:0"><b>Add your name and emp code</b> so entries and PDFs show who made them.</button>';
   h += '<div class="per2">' + [['today', 'Today'], ['week', 'Week'], ['month', 'Month']].map(([k, l]) => '<button data-a="dPer" data-v="' + k + '" class="' + (per === k ? 'on' : '') + '">' + l + '</button>').join('') + '</div>';
-  h += '<div class="act2"><button class="ab2 dark" data-a="newReq">' + SV(NI.plus, 22, 2.4) + '<b>New issue</b><small>Add a request</small></button><button class="ab2 pink" data-a="newReturn">' + SV(NI.ret, 22, 2.2) + '<b>New return</b><small>' + esc(nextReturnNo(today())) + ' next</small></button><button class="ab2 soon" data-a="gateSoon">' + SV(NI.gate, 22) + '<b>Gate pass</b><small>Coming soon</small></button></div>';
-  h += '<div class="kgrid">' +
-    kpi('issue', 'issue', 'Issued', num(cur.slips), 'slips · ' + num(cur.iArts) + ' articles', delta(cur.slips, prev.slips, rg.vs, true), s7(d => S.entries.filter(e => entryDate(e) === d).length), 'doneOpen') +
-    kpi('ret', 'rep', 'Returns', num(cur.rets), 'entries · ' + num(cur.rArts) + ' articles', delta(cur.rets, prev.rets, rg.vs, false), s7(d => S.returns.filter(r => retDay(r) === d).length), 'tab', 'ret') +
-    kpi('list', 'count', 'Pending', num(pend.length), 'articles' + (oldest ? ' · oldest ' + oldest + (oldest === 1 ? ' day' : ' days') : ''), oldest > 2 ? '<span class="dl2 dn">Needs attention</span>' : '<span class="dl2 up">On time</span>', s7(d => S.lines.filter(l => l.status === 'waiting' && l.date <= d).length), 'tab', 'pend') +
-    kpi('done', 'cuims', 'Ready now', num(ready), 'articles in stock', '<span class="dl2 eq">' + (notOn ? notOn + ' return' + (notOn === 1 ? '' : 's') + ' not on CUIMS' : 'Returns all on CUIMS') + '</span>', s7(() => ready), 'tab', 'iss') + '</div>';
-  { const n = per === 'month' ? Number(today().slice(8, 10)) : 7, ds = series(Math.max(2, n), d => d), A = ds.map(d => S.entries.filter(e => entryDate(e) === d).length), B = ds.map(d => S.returns.filter(r => retDay(r) === d).length);
-    const lab = ds.map(d => per === 'month' ? String(Number(d.slice(8, 10))) : new Date(d + 'T12:00').toLocaleString('en-GB', { weekday: 'short' }));
-    h += '<div class="card chart2"><div class="row" style="justify-content:space-between"><b class="ct">Issues vs returns</b><span class="pill2">' + (per === 'month' ? 'This month' : 'Last 7 days') + '</span></div>' +
-      '<div class="big2"><div><b style="color:#2856D8">' + num(A.reduce((a, b) => a + b, 0)) + '</b><span>slips issued</span></div><div><b style="color:#E0458C">' + num(B.reduce((a, b) => a + b, 0)) + '</b><span>returns</span></div><div><b>' + num(ds.reduce((n, d) => n + S.entries.filter(e => entryDate(e) === d).reduce((m, e) => m + (e.items.length || Number(e.count) || 0), 0), 0)) + '</b><span>articles issued</span></div></div>' +
-      areaChart(A, B, lab) + '<div class="lg3"><span><i style="background:#2856D8"></i>Issues</span><span><i style="background:#E0458C"></i>Returns</span></div></div>'; }
-  h += '<div class="card live2">' + nic('pulse', 'cuims', 42, 14) + '<span class="lt"><b>Live stock · Ration Store</b><span>' + esc(stockAge()) + '</span></span><button class="btn sm main" data-a="openMgr">Update</button></div>';
-  { const t = today(), R = requests().filter(r => r.date === t).map(r => Object.assign(r, reqState(r, PL))).filter(r => r.st !== 'done'), f = ui.dflt || 'all';
-    const fl = { all: R, ready: R.filter(r => r.can.length), wait: R.filter(r => !r.can.length) };
-    h += '<div class="shead"><div><h2>Today\'s requests</h2><span>' + R.length + ' open</span></div><button class="lnk" data-a="tab" data-v="iss">Open Issues</button></div>';
-    if (R.length) {
-      h += '<div class="fch">' + [['all', 'All'], ['ready', 'Ready'], ['wait', 'Waiting for stock']].map(([k, l]) => '<button data-a="dFlt" data-v="' + k + '" class="' + (f === k ? 'on' : '') + '">' + l + '<i>' + fl[k].length + '</i></button>').join('') + '</div>';
-      const L = fl[f].slice(0, 4);
-      h += '<div class="card rql">' + (L.length ? L.map(r => { const tot = r.lines.length, did = r.iss.length, pc = tot ? Math.round(did / tot * 100) : 0;
-        return '<button class="rq2" data-a="openReq" data-v="' + esc(r.req) + '"><span class="rqm"><span class="rn2">' + esc(r.req) + '</span> <b>' + esc(r.store) + '</b><span class="rqs">' + r.w.length + ' left of ' + tot + ' · ' + r.can.length + ' ready now</span><span class="pg2"><i style="width:' + pc + '%"></i></span></span><span class="bd2 ' + (r.st === 'full' ? 'g' : r.can.length ? 'y' : 'r') + '">' + (r.st === 'full' ? 'Ready' : r.can.length ? 'Part ready' : 'No stock') + '</span></button>'; }).join('') : '<div class="note" style="padding:14px">Nothing here.</div>') + '</div>';
-    } else h += '<div class="card pad note">No open requests today.</div>'; }
-  { const top = {}; cur.E.forEach(e => { top[e.store] = (top[e.store] || 0) + (e.items.length || Number(e.count) || 0); });
-    const T = Object.entries(top).sort((a, b) => b[1] - a[1]).slice(0, 5), mx = T.length ? T[0][1] : 1;
-    const L = taskList(), dn = L.filter(t => taskStatus(t[0], today()) === 'done').length, pc = L.length ? Math.round(dn / L.length * 100) : 0;
-    h += '<div class="two2"><button class="card tk2" data-a="taskLog"><span class="ring2" style="background:conic-gradient(#5B3FD0 0 ' + pc + '%,#ECE6FF ' + pc + '% 100%)"><i>' + dn + '/' + L.length + '</i></span><span><b>Today\'s tasks</b><span>' + (L.length - dn ? (L.length - dn) + ' left' : 'All done') + '</span></span></button>' +
-      '<button class="card tp2" data-a="consOpen"><b>Top stores · ' + esc(rg.lbl.toLowerCase()) + '</b>' + (T.length ? T.map(([s, n]) => '<span class="hb2"><span>' + esc(s) + '</span><span class="tr2"><i style="width:' + Math.max(6, Math.round(n / mx * 100)) + '%"></i></span><b>' + n + '</b></span>').join('') : '<span class="note">No issues yet</span>') + '</button></div>'; }
-  { const A = alertList().slice(0, 3);
-    if (A.length) h += '<div class="shead"><div><h2>Needs attention</h2></div><button class="lnk" data-a="alerts">See all</button></div><div class="card rql">' + A.map(alertRow).join('') + '</div>'; }
-  { const F = [];
-    S.entries.slice(-40).forEach(e => F.push({ at: e.at || entryDate(e), k: 'issue', c: 'issue', t: 'Slip ' + e.slip + ' issued', s: e.store + ' · ' + (e.items.length || e.count || 0) + ' articles' + (e.serial ? ' · serial ' + e.serial : '') }));
-    S.returns.slice(-20).forEach(r => F.push({ at: r.cuimsAt || (retDay(r) + 'T' + (r.time || '12:00')), k: 'ret', c: 'rep', t: 'Return ' + r.no + (r.serial ? ' on CUIMS' : ' saved'), s: r.store + ' · ' + r.items.length + ' articles' + (r.serial ? ' · serial ' + r.serial : '') }));
-    if (S.stockAt) F.push({ at: S.stockAt, k: 'pulse', c: 'cuims', t: 'Live stock updated', s: 'Ration Store' });
-    const er = ERP().runs[0]; if (er && er.doneAt) F.push({ at: er.doneAt, k: 'warn', c: 'stock', t: 'ERP Variance finished', s: erpRows(er).filter(x => erpFOk('err', x)).length + ' differences' });
-    const L = F.filter(x => x.at).sort((a, b) => (new Date(b.at).getTime() || 0) - (new Date(a.at).getTime() || 0)).slice(0, 5);
-    if (L.length) h += '<div class="shead"><div><h2>Recent activity</h2></div></div><div class="card feed2">' + L.map(x => '<div class="fi2">' + nic(x.k, x.c, 34, 11, 17) + '<span><b>' + esc(x.t) + '</b><span>' + esc(x.s) + '</span></span><em>' + esc(String(x.at).length > 10 ? hm12(x.at) : fmtShort(x.at)) + '</em></div>').join('') + '</div>'; }
-  h += '<div class="hcredit2">' + APP_NAME + ' · Built by ' + esc(S.me.builder || S.me.name || 'JV') + '</div>';
+  const rl = per === 'today' ? 'today' : per === 'week' ? 'this week' : 'this month';
+  h += '<div class="dsl">ISSUES<span>tap any box for details</span></div><div class="dg">';
+  h += T(() => { const open = D.RQ.filter(r => r.st !== 'done').length, done = D.RQ.length - open, pc = D.RQ.length ? Math.round(done / D.RQ.length * 100) : 0;
+    return dTile({ v: 'req', dot: open ? 'bl' : 'ok', label: 'Requests ' + rl, val: num(D.RQ.length), det: D.RQ.length ? num(done) + ' done · <span class="' + (open ? 'red' : 'grn') + '">' + num(open) + ' open</span>' : 'No requests', extra: '<span class="dbar"><i style="width:' + pc + '%;background:#2BB673"></i></span>' }); });
+  h += T(() => { const n = new Set(D.ready.map(l => l.req)).size; return dTile({ v: 'ready', dot: D.ready.length ? 'ok' : 'na', label: 'Ready to issue', val: num(D.ready.length), unit: 'articles', vc: D.ready.length ? 'grn' : '', det: D.ready.length ? 'in ' + n + ' request' + (n === 1 ? '' : 's') : 'Nothing ready now' }); });
+  h += T(() => { const E = D.cur.E.slice().sort((x, y) => String(x.slip).localeCompare(String(y.slip), undefined, { numeric: true })); return dTile({ v: 'slips', dot: E.length ? 'ok' : 'na', label: 'Slips done', val: num(E.length), unit: E.length ? '· ' + num(D.cur.iArts) + ' art.' : '', det: E.length ? 'Slip ' + esc(E[0].slip) + (E.length > 1 ? ' – ' + esc(E[E.length - 1].slip) : '') : 'None ' + rl }); });
+  h += T(() => dTile({ v: 'short', dot: D.short.length ? 'no' : 'ok', label: 'Short of stock', val: num(D.short.length), unit: 'articles', vc: D.short.length ? 'red' : 'grn', det: D.short.length ? esc(D.short[0].name.length > 16 ? D.short[0].name.slice(0, 15) + '…' : D.short[0].name) + ' −' + num(-D.short[0].after) + (D.short.length > 1 ? ' · +' + (D.short.length - 1) + ' more' : '') : 'Stock covers all pending' }));
+  h += T(() => { const P = D.pend, rq = new Set(P.map(l => l.req)).size, st = new Set(P.map(l => l.store)).size, old = P.reduce((m, l) => Math.max(m, days(l.date)), 0), a0 = P.filter(l => days(l.date) <= 0).length, a1 = P.filter(l => days(l.date) === 1).length, a2 = P.length - a0 - a1, tot = Math.max(1, P.length);
+    return dTile({ v: 'pend', wide: 1, dot: !P.length ? 'ok' : old > 2 ? 'no' : old ? 'gd' : 'bl', label: 'Pending (all days)', val: num(P.length), unit: 'articles', det: P.length ? 'from ' + rq + ' request' + (rq === 1 ? '' : 's') + ' · ' + st + ' store' + (st === 1 ? '' : 's') + (old ? ' · oldest <span class="' + (old > 2 ? 'red' : 'amb') + '">' + old + (old === 1 ? ' day' : ' days') + '</span>' : '') : 'Nothing pending',
+      extra: P.length ? '<span class="dbar"><i style="width:' + (a0 / tot * 100) + '%;background:#2BB673"></i><i style="width:' + (a1 / tot * 100) + '%;background:#E8A33D"></i><i style="width:' + (a2 / tot * 100) + '%;background:#E0245E"></i></span><span class="ddet"><i class="lg" style="background:#2BB673"></i>' + a0 + ' today <i class="lg" style="background:#E8A33D"></i>' + a1 + ' yesterday <i class="lg" style="background:#E0245E"></i>' + a2 + ' older</span>' : '' }); });
+  h += '</div><div class="dsl">RETURNS &amp; STOCK</div><div class="dg dg3">';
+  h += T(() => dTile({ v: 'rets', sm: 1, dot: D.cur.rets ? 'bl' : 'na', label: 'Returns', val: num(D.cur.rets), det: num(D.cur.rArts) + (D.cur.rArts === 1 ? ' article' : ' articles') }));
+  h += T(() => dTile({ v: 'noncuims', sm: 1, dot: D.notOn.length ? 'gd' : 'ok', label: 'Not on CUIMS', val: num(D.notOn.length), vc: D.notOn.length ? 'amb' : '', det: D.notOn.length ? esc(D.notOn[0].no || '') + (D.notOn.length > 1 ? ' +' + (D.notOn.length - 1) : '') : 'All on CUIMS' }));
+  h += T(() => { const at = S.stockAt, fresh = at && Date.now() - new Date(at).getTime() < 24 * 3600e3, n = Object.keys(S.stock || {}).length; return dTile({ v: 'stock', sm: 1, dot: !at ? 'no' : fresh ? 'ok' : 'gd', label: 'Live stock', val: at ? (isoOf(new Date(at)) === t ? clk(at).replace(/ (AM|PM)$/, '') : fmtShort(isoOf(new Date(at)))) : '–', unit: at && isoOf(new Date(at)) === t ? clk(at).slice(-2) : '', det: at ? n.toLocaleString('en-IN') + ' items' : 'Not uploaded' }); });
+  h += '</div>';
+  { const tk = D.tasks, dn = tk.filter(x => x[2] === 'done').length;
+    h += '<div class="dsl">DAILY WORK<span>' + dn + ' of ' + tk.length + ' tasks done</span></div><div class="dg">';
+    h += T(() => { const c = D.own; if (!c) return dTile({ a: 'taskOpen', v: 'count', sm: 1, dot: 'no', label: 'Own cycle count', val: '–', det: 'Not started today' }); const n = (c.items || []).length, k = (c.items || []).filter(i => i.physical !== '' && i.physical != null).length, lk = c.status === 'done';
+      return dTile({ a: 'taskOpen', v: 'count', sm: 1, dot: lk ? 'ok' : 'gd', label: 'Own cycle count', val: num(k), unit: '/ ' + n, det: lk ? '<span class="grn">Locked' + (c.doneAt ? ' ' + clk(c.doneAt) : '') + '</span>' : '<span class="amb">Counting · not locked</span>' }); });
+    h += T(() => { const x = D.emp; if (!x) return dTile({ a: 'empOpen', sm: 1, dot: 'na', label: 'Emp cycle count', val: '–', det: 'Not started today' }); const n = (x.people || []).length, lk = x.status === 'done';
+      return dTile({ a: 'empOpen', sm: 1, dot: lk ? 'ok' : 'gd', label: 'Emp cycle count', val: num(n), unit: n === 1 ? 'person' : 'people', det: lk ? '<span class="grn">Locked' + (x.doneAt ? ' ' + clk(x.doneAt) : '') + '</span>' : '<span class="amb">In progress</span>' }); });
+    h += T(() => dTile({ a: 'taskLog', wide: 1, sm: 1, dot: dn === tk.length ? 'ok' : new Date().getHours() >= 18 ? 'no' : 'gd', label: 'Today\'s tasks', val: dn, unit: '/ ' + tk.length, extra: '<span class="dchips">' + tk.map(x => '<span class="' + (x[2] === 'done' ? 'c-ok' : x[2] === 'skip' ? 'c-gy' : 'c-no') + '">' + esc(x[1]) + '</span>').join('') + '</span>' }));
+    h += T(() => { const ex = D.exp, gone = ex.filter(r => r.left < 0).length; return dTile({ a: 'expOpen', sm: 1, dot: gone ? 'no' : ex.length ? 'gd' : 'ok', label: 'Expiring batches', val: num(ex.length), vc: gone ? 'red' : ex.length ? 'amb' : '', det: ex.length ? (gone ? gone + ' expired · ' : '') + 'within ' + expDays() + ' days' : 'None within ' + expDays() + ' days' }); });
+    h += T(() => dTile({ a: 'zwOpen', sm: 1, dot: D.zw.length ? 'no' : 'ok', label: 'Zero-stock watch', val: num(D.zw.length), vc: D.zw.length ? 'red' : 'grn', det: D.zw.length ? 'above zero' : 'All OK' }));
+    h += '</div>'; }
+  h += '<div class="dfab"><button class="btn main" data-a="newReq">' + ico('plus', 16) + ' New issue</button><button class="btn dret" data-a="newReturn">' + ico('plus', 16) + ' New return</button></div>';
   return h + '</main>';
 }
-/* ---- alerts (bell) ---- */
+function shDash() {
+  const k = (ui.sheet || {}).v, D = dashData(), rl = D.rg.lbl.toLowerCase(), go = (a, v, l, main) => '<button class="btn full' + (main ? ' main' : '') + '" data-a="dashGo" data-v="' + esc(a + '|' + (v || '')) + '">' + l + '</button>';
+  const head = t => '<div class="row"><h2>' + t + '</h2><button class="btn sm ghost" data-a="closeSheet">Close</button></div>', big = A => '<div class="dbig">' + A.map(([v, l, c]) => '<div><b class="' + (c || '') + '">' + v + '</b><span>' + l + '</span></div>').join('') + '</div>';
+  const rq = r => { const tot = r.lines.length; return '<button class="drow" data-a="openReq" data-v="' + esc(r.req) + '"><span class="rn2">' + esc(r.req) + '</span><b>' + esc(r.store) + '</b><span class="ddet">' + r.w.length + ' left of ' + tot + ' · ' + r.can.length + ' ready</span>' + pill(r.st === 'done' ? 'Done' : r.st === 'full' ? 'Ready' : r.st === 'part' ? 'Part ready' : 'No stock', r.st === 'done' || r.st === 'full' ? 'c-ok' : r.st === 'part' ? 'c-gd' : 'c-no') + '</button>'; };
+  const list = (L, f, empty, max) => L.length ? '<div class="card dlist">' + L.slice(0, max || 60).map(f).join('') + '</div>' + (L.length > (max || 60) ? '<div class="note">Showing ' + (max || 60) + ' of ' + L.length + '.</div>' : '') : '<div class="card pad note">' + empty + '</div>';
+  if (k === 'req') { const R = D.RQ.slice().sort((a, b) => (a.st === 'done') - (b.st === 'done')), open = R.filter(r => r.st !== 'done').length; return head('Requests · ' + rl) + big([[R.length, 'requests'], [R.length - open, 'done', 'grn'], [open, 'open', open ? 'red' : '']]) + list(R, rq, 'No requests ' + rl + '.') + go('tab', 'iss', 'Open Issues', 1); }
+  if (k === 'ready') { const ids = new Set(D.ready.map(l => l.req)), R = requests().map(r => Object.assign(r, reqState(r, D.PL))).filter(r => ids.has(r.req) && r.can.length); return head('Ready to issue') + big([[D.ready.length, 'articles', 'grn'], [R.length, 'requests'], [new Set(R.map(r => r.store)).size, 'stores']]) + list(R, rq, 'Nothing is ready right now.') + go('tab', 'iss', 'Open Issues', 1); }
+  if (k === 'slips') { const E = D.cur.E.slice().sort((a, b) => String(b.at || '').localeCompare(String(a.at || ''))); return head('Slips done · ' + rl) + big([[E.length, 'slips'], [num(D.cur.iArts), 'articles'], [new Set(E.map(e => e.store)).size, 'stores']]) +
+    list(E, e => '<div class="drow"><span class="rn2">' + esc(e.slip) + '</span><b>' + esc(e.store || '') + '</b><span class="ddet">' + ((e.items || []).length || Number(e.count) || 0) + ' articles' + (e.at ? ' · ' + clk(e.at) : '') + '</span></div>', 'No slips ' + rl + '.') + go('doneOpen', '', 'Open done list', 1); }
+  if (k === 'short') { const L = D.short; return head('Short of stock · ' + L.length + ' article' + (L.length === 1 ? '' : 's')) + big([['−' + num(-L.reduce((n, a) => n + a.after, 0)), 'total short', 'red'], [new Set(L.flatMap(a => [...a.reqs])).size, 'requests waiting'], [new Set(L.flatMap(a => [...a.stores])).size, 'stores']]) +
+    list(L, a => '<div class="drow"><b>' + esc(a.name) + '</b><span class="rn2">' + a.reqs.size + ' req' + (a.reqs.size === 1 ? '' : 's') + '</span><span class="dv red">' + num(a.stock) + ' / ' + num(a.need) + ' · −' + num(-a.after) + '</span></div>', 'Stock covers everything pending.') + (L.length ? go('pendShort', '', 'Pending PDF · only short', 1) : '') + go('artsOpen', '', 'Open Pending articles'); }
+  if (k === 'pend') { const G = {}; D.pend.forEach(l => { const g = G[l.store] = G[l.store] || { st: l.store, n: 0, r: new Set(), old: 0 }; g.n++; g.r.add(l.req); g.old = Math.max(g.old, days(l.date)); }); const L = Object.values(G).sort((a, b) => b.old - a.old || b.n - a.n);
+    return head('Pending · all days') + big([[D.pend.length, 'articles'], [new Set(D.pend.map(l => l.req)).size, 'requests'], [L.length, 'stores']]) + list(L, g => '<div class="drow"><b>' + esc(g.st) + '</b><span class="ddet">' + g.n + ' articles · ' + g.r.size + ' req' + (g.r.size === 1 ? '' : 's') + '</span><span class="dv ' + (g.old > 2 ? 'red' : g.old ? 'amb' : '') + '">' + (g.old ? g.old + (g.old === 1 ? ' day' : ' days') : 'today') + '</span></div>', 'Nothing pending.') + go('tab', 'pend', 'Open Pending', 1) + go('artsOpen', '', 'Pending articles'); }
+  if (k === 'rets' || k === 'noncuims') { const L = (k === 'rets' ? D.cur.R : D.notOn).slice().sort((a, b) => String(retDay(b)).localeCompare(String(retDay(a))));
+    return head(k === 'rets' ? 'Returns · ' + rl : 'Returns not on CUIMS') + big([[L.length, 'returns'], [L.reduce((n, r) => n + (r.items || []).length, 0), 'articles'], [L.filter(r => !r.serial).length, 'not on CUIMS', L.some(r => !r.serial) ? 'amb' : '']]) +
+      list(L, r => '<div class="drow"><span class="rn2">' + esc(r.no || '') + '</span><b>' + esc(r.store || '') + '</b><span class="ddet">' + (r.items || []).length + ' articles · ' + esc(fmtShort(retDay(r))) + '</span>' + pill(r.serial ? 'On CUIMS' : 'Not on CUIMS', r.serial ? 'c-ok' : 'c-gd') + '</div>', k === 'rets' ? 'No returns ' + rl + '.' : 'All returns are on CUIMS.') + go('tab', 'ret', 'Open Returns', 1); }
+  if (k === 'stock') { const V = Object.values(S.stock || {}), z = V.filter(x => !(x.qty > 0)).length; return head('Live stock') + big([[V.length.toLocaleString('en-IN'), 'items'], [z.toLocaleString('en-IN'), 'at zero'], [D.short.length, 'short for pending', D.short.length ? 'red' : '']]) + '<div class="card pad note">' + esc(stockAge()) + '</div>' + go('openMgr', '', 'Update stock', 1) + go('tab', 'stock', 'Open Stock'); }
+  return head('Details') + '<div class="note">Nothing to show.</div>';
+}
+
 function alertDays() { return ((S.uiPrefs || {}).alertDays) || 3; }
 function alertList() {
   const A = [], PL = plan(), t = today(), N = alertDays();
@@ -3863,7 +3904,7 @@ function renderSheet() {
   const el = document.getElementById('sheet');
   if (!ui.sheet) { el.innerHTML = ''; return; }
   const k = ui.sheet.kind;
-  const body = k === 'late' ? shLate() : k === 'batches' ? shBatches() : k === 'empCp' ? shEmpCp() : k === 'empZoom' ? '<div class="row"><h2>Signed sheet</h2><button class="btn sm ghost" data-a="closeSheet">Close</button></div><img src="' + esc(ui.sheet.src) + '" style="width:100%;border-radius:14px">' : k === 'zwAdd' ? shZwAdd() : k === 'link' ? shLink() : k === 'retBatch' ? shRetBatch() : k === 'paperDay' ? shPaperDay() : k === 'manReq' ? shManReq() : k === 'mslips' ? shMslips() : k === 'reqStatus' ? shReqStatus() : k === 'corr' ? shCorr() : k === 'batch' ? shBatch() : k === 'newReq' ? shNewReq() : k === 'export' ? shExport() : k === 'erpArt' ? shErpArt() : k === 'erpStock' ? shErpStock() : k === 'zrImp' ? shZrImp() : k === 'rai' ? shRai() : k === 'artHist' ? shArtHist() : k === 'rcvFind' ? shRcvFind() : k === 'empXl' ? shEmpXl() : k === 'pdfPrev' ? shPdfPrev() : k === 'cadd' ? shCountAdd() : k === 'rcorr' ? shRcorr() : k === 'signPad' ? shSignPad() : k === 'signPrev' ? shSignPrev() : k === 'crop' ? shCrop() : k === 'backups' ? shBackups() : k === 'start' ? shStart() : k === 'upload' ? shUpload() : k === 'entry' ? shEntry() : k === 'return' ? shReturn() : k === 'editReq' ? shEditReq() : k === 'bulk' ? shBulk() : k === 'mark' ? shMark() : '';
+  const body = k === 'syncInfo' ? safeSh(shSyncInfo) : k === 'dash' ? safeSh(shDash) : k === 'late' ? shLate() : k === 'batches' ? shBatches() : k === 'empCp' ? shEmpCp() : k === 'empZoom' ? '<div class="row"><h2>Signed sheet</h2><button class="btn sm ghost" data-a="closeSheet">Close</button></div><img src="' + esc(ui.sheet.src) + '" style="width:100%;border-radius:14px">' : k === 'zwAdd' ? shZwAdd() : k === 'link' ? shLink() : k === 'retBatch' ? shRetBatch() : k === 'paperDay' ? shPaperDay() : k === 'manReq' ? shManReq() : k === 'mslips' ? shMslips() : k === 'reqStatus' ? shReqStatus() : k === 'corr' ? shCorr() : k === 'batch' ? shBatch() : k === 'newReq' ? shNewReq() : k === 'export' ? shExport() : k === 'erpArt' ? shErpArt() : k === 'erpStock' ? shErpStock() : k === 'zrImp' ? shZrImp() : k === 'rai' ? shRai() : k === 'artHist' ? shArtHist() : k === 'rcvFind' ? shRcvFind() : k === 'empXl' ? shEmpXl() : k === 'pdfPrev' ? shPdfPrev() : k === 'cadd' ? shCountAdd() : k === 'rcorr' ? shRcorr() : k === 'signPad' ? shSignPad() : k === 'signPrev' ? shSignPrev() : k === 'crop' ? shCrop() : k === 'backups' ? shBackups() : k === 'start' ? shStart() : k === 'upload' ? shUpload() : k === 'entry' ? shEntry() : k === 'return' ? shReturn() : k === 'editReq' ? shEditReq() : k === 'bulk' ? shBulk() : k === 'mark' ? shMark() : '';
   const sc = el.querySelector('.sheet') ? el.querySelector('.sheet').scrollTop : 0;
   el.innerHTML = '<div class="sheetbg" data-a="bgClose"><div class="sheet" role="dialog" aria-modal="true">' + body + '</div></div>';
   el.querySelector('.sheet').scrollTop = sc;
@@ -4013,7 +4054,7 @@ function itemCat(code) {
   if (!code) return 'misc';
   const k = itemCatGuess(code); if (itemName(code) === 'Unknown item') return k;
   S.itemCatAuto[code] = k;
-  clearTimeout(itemCat.t); itemCat.t = setTimeout(() => save(true), 800);
+  clearTimeout(itemCat.t); itemCat.t = setTimeout(() => { try { writeLocal(); } catch (e) {} }, 800);
   return k;
 }
 function itemCatGuess(code) {
@@ -4720,6 +4761,12 @@ window.jvRelock = () => { if (!ui.locked) { ui.locked = true; render(); renderSh
 
 /* ---------------- actions ---------------- */
 const later = fn => setTimeout(fn, 0);
+document.addEventListener('scroll', ev => { const el = ev.target; if (!el || el.id !== 'dstrip2') return; clearTimeout(el._t); el._t = setTimeout(() => { try { const r0 = el.getBoundingClientRect(), x = r0.left + el.clientWidth / 2, B = [...el.querySelectorAll('.dday')]; const c = B.find(b => b.getBoundingClientRect().right >= x) || B[B.length - 1], m = document.getElementById('dsmon'); if (c && m) m.textContent = c.dataset.mon; } catch (e) {} }, 60); }, true);
+const SRCH = {};
+function srch(id, fn, ms) { clearTimeout((SRCH[id] || {}).t); SRCH[id] = { fn, t: setTimeout(() => { delete SRCH[id]; try { fn(); } catch (e) {} }, ms || 320) }; }
+function srchFlush() { Object.keys(SRCH).forEach(id => { const x = SRCH[id]; clearTimeout(x.t); delete SRCH[id]; try { x.fn(); } catch (e) {} }); }
+const SHINT = '<div class="note shint">Keep typing… searches when you pause or press Search.</div>';
+const sOne = q => { q = String(q || '').trim(); return q.length === 1 && !/\d/.test(q); };
 function focusKey(el) { if (!el) return null; for (const a of ['data-in', 'data-f', 'data-it', 'data-set', 'data-store-rcv', 'data-store-name', 'data-nr', 'data-bt', 'data-cnt', 'data-vdt', 'data-bv', 'data-var']) if (el.hasAttribute && el.hasAttribute(a)) return [a, el.getAttribute(a), el.selectionStart]; return null; }
 function refocus(k) { if (!k) return; const el = document.querySelector('[' + k[0] + '="' + CSS.escape(k[1]) + '"]'); if (el) { el.focus(); try { if (k[2] != null) el.setSelectionRange(k[2], k[2]); else if (el.type === 'number') { const v = el.value; el.value = ''; el.value = v; } } catch (e) {} } }
 function blankItem() { return { code: '', name: '', uom: '', qty: '', remark: '' }; }
@@ -4729,6 +4776,7 @@ function cleanItems(items) { return items.map(i => { fillItemMeta(i); return { c
 document.addEventListener('keydown', ev => {
   if (ev.key !== 'Enter') return;
   const el = ev.target;
+  if (el && el.type === 'search') { srchFlush(); if (!(el.dataset && (el.dataset.bt === 'q' || el.dataset.nr === 'q'))) { try { el.blur(); } catch (e) {} } }
   if (el.dataset && el.dataset.bt === 'q') { ev.preventDefault(); const f = document.querySelector('#bthits .hit'); if (f) f.click(); }
   else if (el.dataset && el.dataset.bq) { ev.preventDefault(); const [gi, ii] = el.dataset.bq.split('|'); ui.form.groups[+gi].items[+ii].qty = el.value; renderSheet(); const i = document.querySelector('[data-bt="q"]'); if (i) { i.focus(); i.scrollIntoView({ block: 'center' }); } }
   else if (el.dataset && el.dataset.nr === 'q') { ev.preventDefault(); const f = document.querySelector('[data-a=nrPick]'); if (f) f.click(); }
@@ -4764,7 +4812,7 @@ document.addEventListener('click', async ev => {
     case 'goUpdate': ui.tab = 'set'; ui.view = null; render(); setTimeout(() => { const u = document.getElementById('upd'); if (u) u.scrollIntoView(); }, 50); break;
     case 'upload': ui.upload = null; ui.sheet = { kind: 'upload' }; renderSheet(); break;
     case 'template': template(); break;
-    case 'openReq': { if (ui.view !== 'req') { const ids = []; document.querySelectorAll('[data-a="openReq"][data-v]').forEach(x => { if (!ids.includes(x.dataset.v)) ids.push(x.dataset.v); }); ui.reqList = ids.length > 1 ? ids : null; }
+    case 'openReq': { if (ui.view !== 'req') { const ids = []; document.querySelectorAll('[data-a="openReq"][data-v]').forEach(x => { if (!ids.includes(x.dataset.v)) ids.push(x.dataset.v); }); ui.reqList = ids.length > 1 ? ids : null; } if (ui.sheet && (ui.sheet.kind === 'dash')) { ui.sheet = null; renderSheet(); }
       ui.lastReq = v; ui.view = 'req'; ui.req = v; render(); window.scrollTo(0, 0); break; }
     case 'reqGo': goReq(+v); break;
     case 'funToggle': S.funMode = t.checked; save(true); toast('Kitty mode ' + (S.funMode ? 'on' : 'off') + '.'); break;
@@ -5109,7 +5157,8 @@ document.addEventListener('click', async ev => {
       if (!f.p && !c.has) { toast('Enter the password.'); break; }
       N.setCred(v, u, f.p ? f.p : '__keep__', f.auto != null ? f.auto : c.auto !== false); ui.cred[v] = {}; render(); toast('Login saved on this phone.'); break; }
     case 'credDel': if (N && N.setCred && await uiConfirm('Remove the saved login?', 'Delete', true)) { N.setCred(v, '', '', false); ui.cred = ui.cred || {}; ui.cred[v] = {}; render(); toast('Login removed.'); } break;
-    case 'homeDate': ui.homeDate = v === today() ? null : v; ui.tab = 'home'; ui.view = null; render(); window.scrollTo(0, 0); break;
+    case 'homeDate': { ui.homeDate = v === today() ? null : v; if (ui.tab === 'home') ui.tab = 'iss'; ui.view = null; const y = window.scrollY; render(); window.scrollTo(0, y); break; }
+    case 'hdPick': { const b = document.querySelector('[data-hdate]'); if (b) openCal(b, () => {}); break; }
     case 'cntHold': { const c = curCount(); if (!c || countLocked(c)) break; c.inclHold = !c.inclHold; S.cntHold = S.cntHold || {}; S.cntHold[c.mode === 'emp' ? 'emp' : 'own'] = c.inclHold; save(); { const y = window.scrollY; render(); window.scrollTo(0, y); } break; }
     case 'caOpen': { const c = curCount(); if (!c || countLocked(c)) break; ui.caq = ''; allLoad().then(() => { if (ui.sheet && ui.sheet.kind === 'cadd') renderSheet(); }); ui.sheet = { kind: 'cadd' }; renderSheet(); break; }
     case 'caKeep': S.caKeep = !!t.checked; save(true); break;
@@ -5311,6 +5360,9 @@ document.addEventListener('click', async ev => {
     case 'bAdd': { const r = bSrc(v); if (!r) break; const first = !r.V.length, base = r.it ? r.it.physical : r.v ? r.v.cnt : ''; r.V.push({ qty: first && base !== '' && base != null ? String(base) : '', bno: '', mfd: '', exp: '' }); r.done(); ui.bEdit = v + '|' + (r.V.length - 1); save(); { const y = window.scrollY; render(); window.scrollTo(0, y); } break; }
     case 'bDel': { const K = bKey(v), r = bSrc(K.src); if (!r || !r.V[K.k]) break; r.V.splice(K.k, 1); r.done(); if (r.it && !r.V.length) r.it.physical = ''; ui.bEdit = null; save(); { const y = window.scrollY; render(); window.scrollTo(0, y); } break; }
     case 'ownSheet': { const c = curCount(); if (!c) break; ui.countExportId = c.id; openExport('ownSheet'); break; }
+    case 'dashSh': ui.sheet = { kind: 'dash', v }; renderSheet(); break;
+    case 'dashGo': { const [a1, v1] = String(v).split('|'); ui.sheet = null; renderSheet(); later(() => { const b = document.createElement('button'); b.dataset.a = a1; if (v1) b.dataset.v = v1; b.style.display = 'none'; document.body.appendChild(b); b.click(); b.remove(); }); break; }
+    case 'pendShort': { const pp = rptPref('pending'); pp.lay = 'cons'; pp.pShort = true; save(true); openExport('pending'); break; }
     case 'bView': ui.sheet = { kind: 'batches' }; renderSheet(); break;
     case 'bSort': ui.bSort = v; renderSheet(); break;
     case 'bSkipExp': S.cpSkipExp = !!t.checked; save(); { const y = window.scrollY; render(); window.scrollTo(0, y); } break;
@@ -5392,7 +5444,8 @@ document.addEventListener('click', async ev => {
     case 'expClear': { const [cid, idx, k] = v.split('|'); const c = (S.counts || []).find(x => String(x.id) === cid); if (c && await uiConfirm('Mark this batch as cleared (used, issued or removed)? It leaves the tracker.')) { c.items[+idx].variants[+k].cleared = true; save(); render(); } break; }
     case 'countRepick': { const c = (S.counts || []).find(x => String(x.id) === String(ui.countId)); if (c && c.items.every(i => i.physical === '' || i.physical == null)) { S.counts = S.counts.filter(x => x !== c); const n = todayCount(true); if (n) ui.countId = n.id; save(); render(); toast('New list picked.'); } break; }
     case 'tasksTog': S.uiPrefs = S.uiPrefs || {}; S.uiPrefs.tasksOpen = !S.uiPrefs.tasksOpen; writeLocal(); render(); break;
-    case 'syncTap': if (S.sync.url) syncNow(false); else { ui.tab = 'set'; ui.setPage = 'cloud'; ui.view = null; render(); } break;
+    case 'syncTap': if (S.sync.url) { ui.sheet = { kind: 'syncInfo' }; renderSheet(); } else { ui.tab = 'set'; ui.setPage = 'cloud'; ui.view = null; render(); } break;
+    case 'syncUp': S.sync.retryAt = 0; syncNow(false); renderSheet(); break;
     case 'catTog': { const pp = rptPref(ui.sheet.type); pp.catOff = pp.catOff || []; const i = pp.catOff.indexOf(v); if (i < 0) pp.catOff.push(v); else pp.catOff.splice(i, 1); save(true); renderSheet(); break; }
     case 'catAll': { const pp = rptPref(ui.sheet.type); pp.catOff = v === 'on' ? [] : ARTS_CATS.map(x => x[0]); save(true); renderSheet(); break; }
     case 'pcPick': { const pp = rptPref('pending'); pp.pPick = pp.pPick || []; const i = pp.pPick.indexOf(v); if (i < 0) pp.pPick.push(v); else pp.pPick.splice(i, 1); save(true); renderSheet(); break; }
@@ -5548,7 +5601,7 @@ document.addEventListener('input', ev => {
   const el = ev.target;
   if (el.dataset.in === 'slip' || el.dataset.in === 'rcv') { const k = focusKey(el); ui.sheet[el.dataset.in] = el.dataset.in === 'slip' ? el.value.trim().toUpperCase() : el.value.toUpperCase().replace(/[^A-Z0-9]/g, ''); renderSheet(); refocus(k); return; }
   if (el.dataset.in === 'erpQ') { ui.erp.q = el.value; ui.erp.more = false; const k = focusKey(el); clearTimeout(ui.eqT); ui.eqT = setTimeout(() => { const y = window.scrollY; render(); window.scrollTo(0, y); refocus(k); }, 220); return; }
-  if (el.dataset.in === 'q') { ui.search.q = el.value; clearTimeout(ui.sT); ui.sT = setTimeout(() => { const box = document.getElementById('sres'); if (box) box.innerHTML = sResults(searchRecords()); }, 120); return; }
+  if (el.dataset.in === 'q') { ui.search.q = el.value; srch('q', () => { const box = document.getElementById('sres'); if (box) box.innerHTML = sResults(searchRecords()); }); return; }
   if (el.dataset.pkq) { ui.picker.q = el.value; const box = document.querySelector('#picker .pklist'); if (box) box.innerHTML = pickList(); return; }
   if (el.dataset.bk) { ui.sheet[el.dataset.bk] = el.value; return; }
   if (el.dataset.cr) { const [w, k] = el.dataset.cr.split('|'); ui.cred = ui.cred || {}; ui.cred[w] = ui.cred[w] || {}; ui.cred[w][k] = el.value; return; }
@@ -5589,8 +5642,8 @@ document.addEventListener('input', ev => {
   if (el.dataset.zr) { ui.zr.v = el.value; ui.zr.off = {}; const b = document.getElementById('zrprev'); if (b) b.innerHTML = zrPreview(); return; }
   if (el.dataset.zwp != null || el.dataset.zwg != null) { const c = el.dataset.zwp != null ? el.dataset.zwp : el.dataset.zwg, w = zwW(c); w.pend = w.pend || {}; if (el.dataset.zwp != null) w.pend.physQty = el.value; else w.pend.grnQty = el.value; save(true); return; }
   if (el.dataset.zw) { ui.zw.q = el.value; clearTimeout(ui.kT); ui.kT = setTimeout(() => { const b = document.getElementById('zwres'); if (b) b.innerHTML = zwResults(); }, 120); return; }
-  if (el.dataset.zwadd) { ui.sheet.q = el.value; clearTimeout(ui.kT); ui.kT = setTimeout(() => { const b = document.getElementById('zwaddres'); if (b) b.innerHTML = zwAddResults(); }, 120); return; }
-  if (el.dataset.stk) { ui.stk.q = el.value; clearTimeout(ui.kT); ui.kT = setTimeout(() => { const b = document.getElementById('stkres'); if (b) b.innerHTML = stockResults(); }, 120); return; }
+  if (el.dataset.zwadd) { ui.sheet.q = el.value; srch('zw', () => { const b = document.getElementById('zwaddres'); if (b) b.innerHTML = sOne(ui.sheet.q) ? SHINT : zwAddResults(); }); return; }
+  if (el.dataset.stk) { ui.stk.q = el.value; srch('stk', () => { const b = document.getElementById('stkres'); if (b) b.innerHTML = sOne(ui.stk.q) ? SHINT : stockResults(); }); return; }
   if (el.dataset.retno) { ui.form._autoNo = false; ui.form.no = el.value.toUpperCase(); const sp = el.parentNode.querySelector('.rcvname'); if (sp) { const d = S.returns.some(x => String(x.no).toUpperCase() === el.value.trim().toUpperCase() && x.id !== ui.form.id); sp.className = 'rcvname ' + (d ? 'new' : 'ok'); sp.textContent = d ? 'Already used. Next free: ' + nextReturnNo(ui.form.recvDate || today()) : RET_RE.test(el.value.trim()) ? 'Free to use' : 'Format R-DDMM-NN'; } return; }
   if (el.dataset.f === 'recvDate' && ui.sheet && ui.sheet.kind === 'return') { ui.form.recvDate = el.value; renderSheet(); return; }
   if (el.dataset.clq) { ui.clq = el.value; clearTimeout(ui.clT); ui.clT = setTimeout(() => { const b = document.getElementById('clres'); if (b) b.innerHTML = clResults(); }, 120); return; }
@@ -5601,20 +5654,21 @@ document.addEventListener('input', ev => {
   if (el.dataset.rb) { const [g, k] = el.dataset.rb.split('|'); ui.form.groups[+g][k] = k === 'by' ? el.value.toUpperCase().replace(/[^A-Z0-9]/g, '') : el.value; return; }
   if (el.dataset.rbr) { const [g, r, k] = el.dataset.rbr.split('|'); ui.form.groups[+g].rows[+r][k] = k === 'code' ? el.value.toUpperCase() : el.value;
     if (k === 'code') { const c = el.value.trim().toUpperCase(), sp = el.parentNode.querySelector('.rbname'); if (sp) sp.textContent = c ? (S.stock[c] ? itemName(c) + ' · ' + itemUom(c) : 'code not in stock list') : ''; } return; }
-  if (el.dataset.mg) { const k = el.dataset.mg; ui.mg[k] = el.value; ui.mg.sel = {}; if (k === 'q') { clearTimeout(ui.mgT); ui.mgT = setTimeout(() => { const b = document.getElementById('mgres'); if (b) b.innerHTML = mgResults(); }, 120); } else render(); return; }
+  if (el.dataset.mg) { const k = el.dataset.mg; ui.mg[k] = el.value; ui.mg.sel = {}; if (k === 'q') { srch('mg', () => { const b = document.getElementById('mgres'); if (b) b.innerHTML = mgResults(); }); } else render(); return; }
+  if (el.dataset.hdate) { if (el.value) { ui.homeDate = el.value === today() ? null : el.value; const y = window.scrollY; render(); window.scrollTo(0, y); } return; }
   if (el.dataset.artsday) { ui.arts.dayPick = el.value || today(); ui.arts.sel = {}; render(); return; }
-  if (el.dataset.arts) { ui.arts.q = el.value; clearTimeout(ui.aT); ui.aT = setTimeout(() => { const b = document.getElementById('artsres'); if (b) b.innerHTML = artsResults(); }, 120); return; }
+  if (el.dataset.arts) { ui.arts.q = el.value; srch('arts', () => { const b = document.getElementById('artsres'); if (b) b.innerHTML = artsResults(); }); return; }
   if (el.dataset.asc) { autoStockCfg()[el.dataset.asc] = el.value.trim(); save(true); return; }
   if (el.dataset.mr) { const k = el.dataset.mr; ui.form[k] = k === 'rcv' ? el.value.toUpperCase().replace(/[^A-Z0-9]/g, '') : el.value; return; }
   if (el.dataset.ms) { const [i, k] = el.dataset.ms.split('|'); ui.form.slips[+i][k] = k === 'slip' ? el.value.toUpperCase() : el.value; return; }
   if (el.dataset.tk) { ui.newTask = el.value; return; }
   if (el.dataset.nr) { const k = el.dataset.nr; ui.form[k] = k === 'rcv' ? el.value.toUpperCase().replace(/[^A-Z0-9]/g, '') : el.value;
     if (k === 'store') { const d = (S.stores[el.value] || {}).rcv; if (d && !ui.form.rcv) ui.form.rcv = d; }
-    if (k === 'q') { const box = document.getElementById('nrhits'); if (box) box.innerHTML = nrHits(); return; }
+    if (k === 'q') { srch('nr', () => { const box = document.getElementById('nrhits'); if (box) box.innerHTML = sOne(ui.form.q) ? SHINT : nrHits(); }); return; }
     if (k === 'req') ui.form._reqEdited = true;
     if (k === 'date' && !ui.form._reqEdited) { ui.form.req = nextReqNo(ui.form.date); const fk = focusKey(el); renderSheet(); refocus(fk); return; }
     if (k === 'req' || k === 'slip') { const fk = focusKey(el); renderSheet(); refocus(fk); } return; }
-  if (el.dataset.bt) { const k = el.dataset.bt; ui.form[k] = el.value; if (k === 'date') { renderSheet(); return; } if (k === 'q') { const box = document.getElementById('bthits'); if (box) box.innerHTML = batchHits(ui.form.act); } return; }
+  if (el.dataset.bt) { const k = el.dataset.bt; ui.form[k] = el.value; if (k === 'date') { renderSheet(); return; } if (k === 'q') { srch('bt', () => { const box = document.getElementById('bthits'); if (box) box.innerHTML = sOne(ui.form.q) ? SHINT : batchHits(ui.form.act); }); } return; }
   if (el.dataset.bg) { const [gi, k] = el.dataset.bg.split('|'); if (k === 'req') ui.form.groups[+gi]._auto = false; ui.form.groups[+gi][k] = k === 'rcv' ? el.value.toUpperCase().replace(/[^A-Z0-9]/g, '') : k === 'slip' ? el.value.toUpperCase() : el.value; return; }
   if (el.dataset.bq) { const [gi, ii] = el.dataset.bq.split('|').map(Number); ui.form.groups[gi].items[ii].qty = el.value; return; }
   if (el.dataset.nrq != null) { ui.form.items[+el.dataset.nrq].qty = el.value; const b = document.querySelector('[data-a=nrSave]'); if (b) { const f = ui.form; b.disabled = !(f.store && f.req && f.items.length && f.items.every(x => parseFloat(x.qty) > 0)); } return; }
