@@ -396,6 +396,7 @@ try { const _rd = render; render = function () { _rd.apply(this, arguments); try
     if (!v && t === 'reg') app.querySelectorAll('.tools2 [data-a="countLog"],.tools2 [data-a="vrList"],.tools2 [data-a="doneOpen"]').forEach(e => e.remove());
     if (v === 'sGp') app.querySelectorAll('[data-a="sGo"][data-v="sTakers"],[data-a="sGo"][data-v="sReps"]').forEach(e => { e.dataset.a = e.dataset.v === 'sTakers' ? 'goPeople' : 'goMess'; delete e.dataset.v; });
     VIEW_TAB.sTakers = 'stock'; VIEW_TAB.sReps = 'stock';
+    [app, document.getElementById('sheet')].forEach(root => { if (!root) return; const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT); let n; while ((n = w.nextNode())) { const t = n.nodeValue; if (/Daily Count Cycle|Employee Cycle Count|Own cycle count|Emp cycle count/.test(t) && !(n.parentNode && /INPUT|TEXTAREA|OPTION/.test(n.parentNode.tagName))) n.nodeValue = t.replace(/Daily Count Cycle/g, 'High Value count').replace(/Employee Cycle Count/g, 'Other Articles count').replace(/Own cycle count/g, 'High Value count').replace(/Emp cycle count/g, 'Other Articles count'); } });
   } catch (e) {} }; } catch (e) {}
 }
 
@@ -496,5 +497,50 @@ try { const _rd = render; render = function () { _rd.apply(this, arguments); try
       jpill('reg', 'mail', 'mail', 'blue', 'Email tools', 'Test an email · Office Gmail · Report settings', '<div class="jgrid4">' + gi('mtOpen', 'ws', 'send', 'teal', 'Test an email') + gi('openGmail', null, 'mail', 'blue', 'Office Gmail') + gi('sGo', 'sRep', 'gear', 'ink', 'Report settings') + '</div>');
     const nx = left[0]; return h + (nx ? fab('goSend', nx, 'Check &amp; send ' + T4[nx].name.replace(' Articles', '').replace(' Daily', '').replace(' Cycle', ''), 'send') : '') + '</main>';
   }; } catch (e) {}
+}
+
+/* ---------- 16. live preview while designing PDF and Excel ---------- */
+{
+  const LV = { key: '', html: '', t: null, busy: false };
+  const colN = a => { let n = 0; for (const ch of a) n = n * 26 + (ch.charCodeAt(0) - 64); return n - 1; };
+  function lvPer(t) { const k = ui.lvPer || 'day', d = today(); return perOf(k === 'part' ? 'p1' : k, d); }
+  function lvKey(t) { return JSON.stringify([t, ui.lvMode || 'pdf', ui.lvPer || 'day', DZ(t), S.rs, (R2().role || {})[t], R2().files, R2().logo, S.me, (S.counts || []).length, (S.ws || []).length]); }
+  function xlHtml(sheets) {
+    return sheets.map(sh => { const M = {}; (sh.merges || []).forEach(m => { const x = m.match(/^([A-Z]+)(\d+):([A-Z]+)(\d+)$/); if (!x) return; const r = +x[2] - 1, c0 = colN(x[1]), c1 = colN(x[3]); M[r + '|' + c0] = c1 - c0 + 1; for (let c = c0 + 1; c <= c1; c++) M[r + '|' + c] = 0; });
+      const rows = sh.rows.slice(0, 80).map((row, ri) => '<tr' + (row.h ? ' style="height:' + Math.round(row.h * 1.1) + 'px"' : '') + '>' + (row.cells || []).map((c, ci) => { const span = M[ri + '|' + ci]; if (span === 0) return ''; const st = c.s || {};
+        return '<td' + (span > 1 ? ' colspan="' + span + '"' : '') + ' style="' + (st.bg ? 'background:#' + st.bg + ';' : '') + (st.c ? 'color:#' + st.c + ';' : '') + (st.b ? 'font-weight:700;' : '') + (st.h ? 'text-align:' + st.h + ';' : '') + (st.sz ? 'font-size:' + Math.max(9, st.sz) + 'px;' : '') + '">' + esc(c.v == null ? '' : String(c.v)).replace(/\n/g, '<br>') + '</td>'; }).join('') + '</tr>').join('');
+      return '<div class="jxl"><div class="jxlt">' + esc(sh.name) + (sh.protect && S.rs.xlLock !== false ? ' · locked' : '') + (sh.rows.length > 80 ? ' · first 80 rows' : '') + '</div><div class="jxlw"><table>' + rows + '</table></div></div>'; }).join('');
+  }
+  async function lvBuild(t) {
+    const p = lvPer(t), mode = ui.lvMode || 'pdf';
+    if (mode === 'xl') { let cap = null; const ob = XLW.book; XLW.book = sh => { cap = sh; return ob(sh); }; try { mkXlsx(t, p); } finally { XLW.book = ob; } return cap ? xlHtml(cap) : '<div class="pvmsg">No Excel for this report.</div>'; }
+    const doc = mkPdf(t, p); if (!doc) return '<div class="pvmsg">Nothing to show for this period yet.</div>';
+    let bytes = null; PDFCAP = d => { bytes = d.output('arraybuffer'); }; pdfSave(doc, fileName(t, p, 'pdf')); PDFCAP = null;
+    const lib = await pdfjsLoad(), pdf = await lib.getDocument({ data: new Uint8Array(bytes) }).promise, out = [];
+    for (let i = 1; i <= Math.min(pdf.numPages, 6); i++) { const pg = await pdf.getPage(i), vp = pg.getViewport({ scale: 1.6 }), cv = document.createElement('canvas'); cv.width = vp.width; cv.height = vp.height; await pg.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise; out.push('<img src="' + cv.toDataURL('image/jpeg', 0.82) + '" alt="Page ' + i + '">'); }
+    return out.join('') + '<div class="jlvn">' + pdf.numPages + ' page' + (pdf.numPages === 1 ? '' : 's') + ' · ' + esc(fileName(t, p, 'pdf')) + '</div>';
+  }
+  function lvRun() {
+    const box = document.getElementById('jlvBox'), st = document.getElementById('jlvSt'); if (!box || !ui.dz) return; const t = ui.dz.t, k = lvKey(t);
+    if (LV.html && LV.key === k) { box.innerHTML = LV.html; if (st) st.textContent = 'Up to date'; return; }
+    if (LV.html) box.innerHTML = LV.html; if (st) st.textContent = 'Updating…';
+    clearTimeout(LV.t); LV.t = setTimeout(async () => { const k2 = lvKey(t); try { const html = await lvBuild(t); LV.key = k2; LV.html = html; const b = document.getElementById('jlvBox'), s2 = document.getElementById('jlvSt'); if (b && ui.view === 'dzPdf') { b.innerHTML = html; if (s2) s2.textContent = lvKey(t) === k2 ? 'Up to date' : 'Updating…'; if (lvKey(t) !== k2) lvRun(); } }
+      catch (e) { const b = document.getElementById('jlvBox'); if (b) b.innerHTML = '<div class="pvmsg">' + ((ui.lvMode || 'pdf') === 'pdf' ? 'The PDF viewer needs internet the first time. Tap See exact PDF.' : 'Could not build the Excel preview: ' + esc(e.message || e)) + '</div>'; const s2 = document.getElementById('jlvSt'); if (s2) s2.textContent = ''; } }, 350);
+  }
+  try { const _dz = XV.dzPdf; XV.dzPdf = function () { let h = _dz(); const t = ui.dz.t, a = h.indexOf('<div class="dzmini">'), b = h.indexOf('<div class="seg"', a);
+    const parts = (t === 'hv' || t === 'oa' || t === 'ws') ? [['day', 'Day'], ['part', '1–10'], ['month', 'Month closing']] : [['day', 'Day'], ['month', 'Month closing']];
+    const panel = '<div class="jlive"><div class="jlvh"><b>Live preview</b><span id="jlvSt">Updating…</span></div>' +
+      '<div class="jlvbar"><div class="jsub" style="margin:0">' + [['pdf', 'PDF'], ['xl', 'Excel']].map(([k, l]) => '<button data-a="lvMode" data-v="' + k + '" class="' + ((ui.lvMode || 'pdf') === k ? 'on' : '') + '">' + l + '</button>').join('') + '</div><div class="jsub" style="margin:0">' + parts.map(([k, l]) => '<button data-a="lvPer" data-v="' + k + '" class="' + ((ui.lvPer || 'day') === k ? 'on' : '') + '">' + l + '</button>').join('') + '</div></div>' +
+      '<div id="jlvBox" class="jlvbox' + ((ui.lvMode || 'pdf') === 'xl' ? ' xl' : '') + '">' + (LV.html || '<div class="pvmsg">Making the preview…</div>') + '</div>' +
+      '<div class="grid2" style="margin-top:8px"><button class="btn sm" data-a="dzSample" data-v="' + t + '">Open exact PDF</button><button class="btn sm" data-a="lvXl" data-v="' + t + '">Open exact Excel</button></div></div>';
+    if (a >= 0 && b > a) h = h.slice(0, a) + panel + h.slice(b); else h = injAfterHeader(h, panel);
+    setTimeout(lvRun, 0); return h; }; } catch (e) {}
+  XA.lvMode = v => { ui.lvMode = v; LV.key = ''; LV.html = ''; const y = window.scrollY; render(); window.scrollTo(0, y); };
+  XA.lvPer = v => { ui.lvPer = v; LV.key = ''; LV.html = ''; const y = window.scrollY; render(); window.scrollTo(0, y); };
+  XA.lvXl = t => { const p = lvPer(t); try { saveBlobB64(mkXlsx(t, p), fileName(t, p, 'xlsx'), XMIME); } catch (e) { toast('Could not make the Excel: ' + e.message); } };
+  /* any change on the designer (typing included) refreshes the preview */
+  document.addEventListener('input', ev => { if (ui.view === 'dzPdf' && ev.target && ev.target.closest && ev.target.closest('#app')) { clearTimeout(LV.it); LV.it = setTimeout(() => { ev.target.dispatchEvent(new Event('change', { bubbles: true })); }, 600); } });
+  /* Excel options page also shows the live Excel */
+  try { const _lk = XV.sLook; XV.sLook = function () { const h = _lk(); return h.replace('<div class="sect">On every Excel</div>', '<div class="sect">On every Excel</div><div class="note" style="margin:0 4px 8px">See it live: Report settings → a report → Design PDF → Excel.</div>'); }; } catch (e) {}
 }
 })();

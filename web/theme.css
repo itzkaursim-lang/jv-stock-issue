@@ -192,3 +192,91 @@ main.jtabp{padding-bottom:150px}
 .jpb .dt2{background:#F4F2F6 !important;box-shadow:none !important}
 .jtabp .hrange{margin:0 0 6px;border-radius:18px}
 .jfab{left:44px !important;right:44px !important;width:auto !important;max-width:420px;margin:0 auto;transform:none !important}
+
+/* ===== inner screens: every old component mapped to the new set ===== */
+/* page header: back chip + big title + one grey line */
+header.top{padding:14px 16px 6px !important}
+header.top .btn.sm.ghost,header.top [data-a="back"],header.top [data-a="sGo"],header.top [data-a="jBack"],header.top [data-a="tab"]{background:rgba(255,255,255,.75) !important;border:0 !important;box-shadow:var(--jedge) !important;color:var(--jink) !important;font-weight:700 !important;padding:7px 14px !important;min-height:0 !important;height:auto !important}
+header.top .sub{font-size:13px !important;line-height:1.4;margin-top:4px}
+/* section titles look like tier titles */
+main .sect,#app .sect{font-size:19px !important;font-weight:800 !important;color:var(--jink) !important;letter-spacing:-.02em !important;text-transform:none !important;margin:20px 4px 8px !important}
+main .sect::before{content:'';display:inline-block;width:8px;height:8px;border-radius:9px;background:var(--jink);margin-right:8px;vertical-align:middle;position:relative;top:-2px}
+.shead h2,main h2{font-size:18px !important;font-weight:800 !important;letter-spacing:-.02em}
+.card h2,.card h3{font-size:16px !important}
+/* stat boxes: white glass, number coloured by status (no pastel blocks) */
+.tile{background:var(--jglass) !important;background-image:none !important;box-shadow:var(--jedge),0 6px 18px rgba(20,20,30,.04) !important;border-radius:22px !important;padding:12px 14px !important;color:var(--jink) !important}
+.tile b{font-size:28px !important;font-weight:800 !important;letter-spacing:-.04em !important}
+.tile span{font-size:12px !important;font-weight:600 !important;color:var(--jmute) !important}
+.tile.t-ok b{color:#138049 !important}.tile.t-no b{color:#C73A1D !important}.tile.t-pt b,.tile.t-gd b{color:#B85B12 !important}.tile.t-in b{color:#5541C9 !important}
+.tile.t-ok,.tile.t-no,.tile.t-pt,.tile.t-in,.tile.t-gd{background-color:transparent !important}
+.grid3>div,.grid3>button{border-radius:22px !important}
+/* rows */
+.srow{padding:12px 14px !important;border-bottom:1px solid rgba(0,0,0,.05) !important;gap:12px !important}
+.srow .ic{border-radius:13px !important;width:40px !important;height:40px !important}
+.srow .tx b{font-size:15px}.srow .tx span{font-size:12px;color:var(--jmute)}
+.kvr{font-size:13.5px !important;border-bottom:1px solid rgba(0,0,0,.05) !important}
+/* fields: one style */
+label.f,.f{font-size:12.5px !important;font-weight:700 !important;color:#6F6C78 !important;gap:5px !important}
+label.f input:not([type=checkbox]):not([type=radio]),label.f select,label.f textarea,.card input[type=text],.card input[type=number],.card input[type=tel],.card input[type=email],.card input[type=password],.card input[type=url],.card input[type=time],.card select,.card textarea,main>input,main>select{border:1.5px solid #E4E1EA !important;border-radius:15px !important;background:#fff !important;min-height:50px !important;padding:0 14px !important;font:600 15px 'DM Sans',sans-serif !important;color:var(--jink) !important;box-shadow:none !important}
+.card textarea,label.f textarea{padding:12px 14px !important;min-height:90px !important}
+.datebtn{border-radius:15px !important;min-height:50px !important;border:1.5px solid #E4E1EA !important;font:600 15px 'DM Sans',sans-serif !important}
+.datebtn.empty{color:#9A97A3 !important;font-weight:500 !important}
+.pickbtn{border-radius:99px !important;border:0 !important;background:rgba(255,255,255,.75) !important;box-shadow:var(--jedge) !important;font-weight:700 !important;min-height:40px !important}
+.sbox{border:0 !important;background:rgba(255,255,255,.75) !important;box-shadow:var(--jedge) !important}
+.sbox:focus-within{box-shadow:0 0 0 2px var(--jink) !important}
+.fbar{gap:10px !important}
+/* buttons: only two kinds */
+.btn{min-height:48px;font-weight:700 !important;background:#fff !important;border:1.5px solid var(--jink) !important;color:var(--jink) !important;box-shadow:none !important}
+.btn.main,.btn.primary{background:var(--jink) !important;color:#fff !important}
+.btn.sm{min-height:36px !important;padding:0 14px !important;font-size:13px !important}
+.btn:disabled,.btn[disabled]{opacity:.35 !important}
+.btn.danger,.danger-t,.btn.red{color:#C73A1D !important;border-color:#F3C4B8 !important}
+.grid2>.btn{min-width:0}
+/* status pills: 4 colours only */
+.c-ok,.jst.ok,.jtag.ok{background:#DDF3E6 !important;color:#138049 !important}
+.c-gd,.c-pt,.jst.warn,.jtag.warn{background:#FFEBD9 !important;color:#B85B12 !important}
+.c-no,.jst.bad{background:#FFE1DA !important;color:#C73A1D !important}
+.c-in,.c-bl,.jtag{background:#E9E4FF !important;color:#5541C9 !important}
+.c-gy{background:#F0EEF4 !important;color:#6F6C78 !important}
+.c-ok,.c-gd,.c-pt,.c-no,.c-in,.c-gy,.c-bl{border-radius:99px !important;font-weight:800 !important}
+/* notes and banners */
+.note{color:#6F6C78 !important;font-size:12.5px !important;line-height:1.45}
+.banner,.okbox{border-radius:20px !important;border:0 !important}
+.card.pad.note{text-align:center;color:#8C8996 !important}
+/* live-stock card: same as a row, no yellow block */
+.stockcard{background:var(--jglass) !important;box-shadow:var(--jedge) !important;border:0 !important}
+.stockcard .sci{background:linear-gradient(140deg,#7B8CFF,#3142D8) !important;color:#fff !important;border-radius:14px !important}
+.stockcard.warn .sci{background:linear-gradient(140deg,#FFC38A,#E8893A) !important}
+.stockcard .scgo{background:var(--jink) !important;color:#fff !important;border-radius:99px !important}
+/* checks, radios, switches */
+input[type=checkbox],input[type=radio]{accent-color:var(--jink)}
+.chk,.zwck{border-color:var(--jink) !important}
+.chk.on,.zwck.on{background:var(--jink) !important}
+.sw{background:#D6D3DD !important}.sw.on{background:var(--jink) !important}
+/* segmented and chips */
+.seg2{background:rgba(255,255,255,.55) !important;border-radius:99px !important;padding:4px !important;box-shadow:var(--jedge) !important;border:0 !important}
+.seg2 button{border-radius:99px !important}.seg2 button.on{background:#fff !important;color:var(--jink) !important;box-shadow:0 3px 10px rgba(0,0,0,.08) !important}
+.fchips{gap:6px !important}
+/* gate pass run rows */
+.gprow{border-bottom:1px solid rgba(0,0,0,.05) !important}
+.gpi.ok{background:#DDF3E6 !important;color:#138049 !important}.gpi.bad{background:#FFE1DA !important;color:#C73A1D !important}.gpi.run{background:#FFEBD9 !important;color:#B85B12 !important}
+.gpbar i{background:var(--jink) !important}
+.gpsum>div{background:var(--jglass) !important;border-radius:18px !important;box-shadow:var(--jedge)}
+/* request cards */
+.rcard .reqno{background:var(--jink) !important;color:#fff !important;border-radius:99px !important}
+.stag{border-radius:99px !important}
+/* ERP-style dark step cards keep ink */
+.btn.go,.erpgo{background:var(--jink) !important;color:#fff !important}
+/* sheets (bottom pop-ups) use the same pieces */
+.sheet .row h2{font-size:22px !important;font-weight:800 !important;letter-spacing:-.03em}
+.sheet .card{box-shadow:none !important;background:#fff !important}
+/* live preview while designing */
+.jlive{position:sticky;top:64px;z-index:6;background:rgba(247,246,249,.96);backdrop-filter:blur(14px);border-radius:26px;padding:12px;margin:4px 0 12px;box-shadow:0 10px 26px rgba(0,0,0,.08),var(--jedge)}
+.jlvh{display:flex;justify-content:space-between;align-items:center;margin:0 4px 8px}.jlvh b{font-size:16px}.jlvh span{font-size:11.5px;font-weight:700;color:#138049}
+.jlvbar{display:flex;gap:8px;justify-content:space-between;flex-wrap:wrap;margin-bottom:8px}.jlvbar .jsub button{padding:6px 11px !important;font-size:12px !important}
+.jlvbox{height:240px;overflow:auto;border-radius:16px;background:#D9D7DE;padding:8px;-webkit-overflow-scrolling:touch}
+.jlvbox img{display:block;width:100%;margin:0 0 8px;border-radius:4px;box-shadow:0 2px 10px rgba(0,0,0,.18);background:#fff}
+.jlvn{font-size:11px;color:#6F6C78;text-align:center;padding:2px 0 4px}
+.jlvbox.xl{background:#fff;padding:0}
+.jxl{margin-bottom:10px}.jxlt{position:sticky;left:0;font:700 11.5px 'DM Sans',sans-serif;color:#fff;background:#1E7A46;padding:5px 10px;border-radius:12px 12px 0 0;display:inline-block;margin:6px 6px 0}
+.jxlw{overflow:auto}.jxlw table{border-collapse:collapse;font:11px Calibri,Arial,sans-serif;min-width:100%}.jxlw td{border:1px solid #E3E1E8;padding:3px 6px;white-space:nowrap;color:#1A1828}
