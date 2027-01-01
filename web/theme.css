@@ -274,9 +274,12 @@ input[type=checkbox],input[type=radio]{accent-color:var(--jink)}
 .jlive{position:sticky;top:64px;z-index:6;background:rgba(247,246,249,.96);backdrop-filter:blur(14px);border-radius:26px;padding:12px;margin:4px 0 12px;box-shadow:0 10px 26px rgba(0,0,0,.08),var(--jedge)}
 .jlvh{display:flex;justify-content:space-between;align-items:center;margin:0 4px 8px}.jlvh b{font-size:16px}.jlvh span{font-size:11.5px;font-weight:700;color:#138049}
 .jlvbar{display:flex;gap:8px;justify-content:space-between;flex-wrap:wrap;margin-bottom:8px}.jlvbar .jsub button{padding:6px 11px !important;font-size:12px !important}
-.jlvbox{height:240px;overflow:auto;border-radius:16px;background:#D9D7DE;padding:8px;-webkit-overflow-scrolling:touch}
+.jlvbox{height:210px;overflow:auto;border-radius:16px;background:#D9D7DE;padding:8px;-webkit-overflow-scrolling:touch}
 .jlvbox img{display:block;width:100%;margin:0 0 8px;border-radius:4px;box-shadow:0 2px 10px rgba(0,0,0,.18);background:#fff}
 .jlvn{font-size:11px;color:#6F6C78;text-align:center;padding:2px 0 4px}
 .jlvbox.xl{background:#fff;padding:0}
 .jxl{margin-bottom:10px}.jxlt{position:sticky;left:0;font:700 11.5px 'DM Sans',sans-serif;color:#fff;background:#1E7A46;padding:5px 10px;border-radius:12px 12px 0 0;display:inline-block;margin:6px 6px 0}
 .jxlw{overflow:auto}.jxlw table{border-collapse:collapse;font:11px Calibri,Arial,sans-serif;min-width:100%}.jxlw td{border:1px solid #E3E1E8;padding:3px 6px;white-space:nowrap;color:#1A1828}
+.jscope{display:grid;grid-template-columns:1fr 1fr;gap:6px}.jscope button{display:flex;align-items:center;gap:8px;border:0 !important;background:#F2F0F4 !important;border-radius:14px !important;padding:9px 10px !important;font:700 12.5px 'DM Sans',sans-serif !important;color:var(--jink) !important;min-height:0 !important;box-shadow:none !important;text-align:left}
+.jscope i{width:18px;height:18px;border-radius:6px;border:2px solid #C9C5D3;flex:none;display:flex;align-items:center;justify-content:center;font-style:normal;font-size:11px;color:#fff}.jscope .on i{background:var(--jink);border-color:var(--jink)}
+.jlg{padding:4px 12px 12px;background:#FAF9FB}.jrow3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-top:4px}

@@ -543,4 +543,93 @@ try { const _rd = render; render = function () { _rd.apply(this, arguments); try
   /* Excel options page also shows the live Excel */
   try { const _lk = XV.sLook; XV.sLook = function () { const h = _lk(); return h.replace('<div class="sect">On every Excel</div>', '<div class="sect">On every Excel</div><div class="note" style="margin:0 4px 8px">See it live: Report settings → a report → Design PDF → Excel.</div>'); }; } catch (e) {}
 }
+
+/* ---------- 17. whole-app PDF & Excel look · Logins & IDs in one place ---------- */
+{
+  const G = () => { S.rs.g = S.rs.g || { paper: 'a4', orient: 'auto', size: 'n', scope: { hv: true, oa: true, ws: true, ex: true, reg: true } }; return S.rs.g; };
+  const REGS = [['issue', 'Issue register'], ['ret', 'Return register'], ['pending', 'Pending report']];
+  /* paper size (and direction for registers) for every PDF */
+  try { const _pd = pdfDoc; pdfDoc = function (landscape) {
+    const g = G(); if (window.jspdf && window.jspdf.jsPDF && !window.jspdf.__jv) { const J = window.jspdf.jsPDF; const JJ = function (o) { o = Object.assign({}, o || {}); if (G().paper === 'legal' && (!o.format || o.format === 'a4')) o.format = 'legal'; return new J(o); }; JJ.prototype = J.prototype; Object.assign(JJ, J); JJ.API = J.API; window.jspdf.jsPDF = JJ; window.jspdf.__jv = 1; }
+    if (!window.__jvMk && g.scope.reg !== false && g.orient !== 'auto') landscape = g.orient === 'l';
+    return _pd(landscape); }; } catch (e) {}
+  try { const _mk = mkPdf; mkPdf = function () { window.__jvMk = 1; try { return _mk.apply(this, arguments); } finally { window.__jvMk = 0; } }; } catch (e) {}
+  /* page numbers on or off */
+  try { const _st = stampA; stampA = function (doc, name) { if (S.rs.pageNo !== false) return _st(doc, name); const t = doc.text.bind(doc); doc.text = function (x) { if (typeof x === 'string' && /^Page \d+ of \d+$/.test(x)) return doc; return t.apply(doc, arguments); }; try { return _st(doc, name); } finally { doc.text = t; } }; } catch (e) {}
+  /* Excel: plain rows when colours are off */
+  try { const _xs = xSheet; xSheet = function () { const sh = _xs.apply(this, arguments); if (S.rs.xlColor === false) sh.rows.forEach((r, i) => { if (i >= (sh.freeze || 0)) (r.cells || []).forEach(c => { if (c.s) { delete c.s.bg; c.s.c = '1A1828'; } }); }); return sh; }; } catch (e) {}
+  const sameAsG = t => { const d = DZ(t), g = G(); return (d.orient || 'auto') === g.orient && (d.size || 'n') === g.size && (d.wm !== false) === !!S.rs.wm && (d.desig !== false) === !!S.rs.desig && !!d.signs.mgr === !!(S.mgr && S.mgr.on) && !!d.signs.me === !!S.rs.meBox; };
+  const SW2 = (a, v, on, t, s) => '<div class="srow"><span class="tx"><b>' + t + '</b>' + (s ? '<span>' + s + '</span>' : '') + '</span>' + SW(a, v, on) + '</div>';
+  XV.gLook = function () {
+    const g = G(), sc = g.scope, all = ['hv', 'oa', 'ws', 'ex', 'reg'], on = all.filter(k => sc[k] !== false).length;
+    let h = vHead('PDF &amp; Excel<br>whole app', 'One look for every file · live preview', 'jBackSet');
+    const files = [['hv', 'HV count'], ['oa', 'Other count'], ['ws', 'Wastage'], ['ex', 'Expiry'], ['issue', 'Issue register'], ['ret', 'Return register']], cur = ui.gPv || 'hv';
+    h += '<div class="jlive"><div class="jlvh"><b>Live preview</b><span id="gSt">Updating…</span></div><div class="jlvbar"><div class="jsub" style="margin:0">' + [['pdf', 'PDF'], ['xl', 'Excel']].map(([k, l]) => '<button data-a="gPvM" data-v="' + k + '" class="' + ((ui.gPvM || 'pdf') === k ? 'on' : '') + '">' + l + '</button>').join('') + '</div></div><div class="jsub" style="margin:0 0 8px;flex-wrap:nowrap;overflow-x:auto">' + files.filter(f => (ui.gPvM || 'pdf') === 'pdf' || T4[f[0]]).map(([k, l]) => '<button data-a="gPv" data-v="' + k + '" class="' + (cur === k ? 'on' : '') + '" style="white-space:nowrap">' + l + '</button>').join('') + '</div><div id="gBox" class="jlvbox' + ((ui.gPvM || 'pdf') === 'xl' ? ' xl' : '') + '">' + (ui._gHtml || '<div class="pvmsg">Making the preview…</div>') + '</div></div>';
+    const ch = (a, v, l, o) => CH(a, v, l, o);
+    h += '<div class="jtier"><em>1</em><b>Page</b></div><div class="jwc" style="padding:10px 12px"><div class="jfl">Paper</div><div class="fchips">' + [['a4', 'A4'], ['legal', 'Legal']].map(([k, l]) => ch('gSet', 'paper|' + k, l, g.paper === k)).join('') + '</div><div class="jfl">Direction</div><div class="fchips">' + [['auto', 'Auto'], ['p', 'Portrait'], ['l', 'Landscape']].map(([k, l]) => ch('gSet', 'orient|' + k, l, g.orient === k)).join('') + '</div><div class="jfl">Text size (daily reports)</div><div class="fchips">' + [['s', 'Small'], ['n', 'Normal'], ['l', 'Large']].map(([k, l]) => ch('gSet', 'size|' + k, l, g.size === k)).join('') + '</div><div class="jfl">Font</div><div class="fchips">' + ch('rsFont', 'dm', 'DM Sans', S.rs.pdfFont !== 'helvetica') + ch('rsFont', 'helvetica', 'Helvetica', S.rs.pdfFont === 'helvetica') + '</div></div>';
+    h += '<div class="jtier"><em>2</em><b>Top &amp; bottom</b></div><div class="jwc">' + SW2('gRs', 'desig', S.rs.desig, 'My name, designation, emp code', esc(meLine2())) + SW2('gRs', 'wm', S.rs.wm, 'Watermark', esc(((S.me.name || '') + ' · ' + (S.me.emp || '')).toUpperCase()) + ', very light') + SW2('gRs', 'pageNo', S.rs.pageNo !== false, 'Page numbers at the bottom', '') + SW2('gMgr', '1', !!(S.mgr && S.mgr.on), 'Store Manager sign box', esc([S.mgr && S.mgr.name, S.mgr && S.mgr.emp].filter(Boolean).join(' · '))) + SW2('gRs', 'meBox', !!S.rs.meBox, 'My own sign box', 'Only if you sign by hand') + '</div>';
+    h += '<div class="jtier"><em>3</em><b>Excel</b></div><div class="jwc">' + SW2('gRs', 'xlLock', S.rs.xlLock !== false, 'Lock sheets (values only)', 'Readers can search and filter, not edit') + SW2('gRs', 'xlSearch', S.rs.xlSearch !== false, 'Search tab', 'Type an item code, see that article') + SW2('gRs', 'xlColor', S.rs.xlColor !== false, 'Coloured rows', 'Green match, red mismatch, light stripes') + '</div>';
+    h += '<div class="jtier"><em>4</em><b>Use it for</b><span>' + on + ' of 5</span></div><div class="jwc" style="padding:10px 12px"><div class="jscope">' + [['hv', 'HV count'], ['oa', 'Other count'], ['ws', 'Wastage'], ['ex', 'Expiry'], ['reg', 'Registers & lists']].map(([k, l]) => '<button data-a="gScope" data-v="' + k + '" class="' + (sc[k] !== false ? 'on' : '') + '"><i>' + (sc[k] !== false ? '✓' : '') + '</i>' + l + '</button>').join('') + '</div></div>';
+    h += '<button class="btn main" style="width:100%;margin-top:6px" data-a="gApply">Apply to ' + on + '</button><div class="note" style="margin:6px 4px">A report whose columns or title you changed keeps them. Only page, top &amp; bottom and Excel change. Registers &amp; lists = Issue, Return, Pending, Consumption, Done list, ERP, Zero-stock, count sheets.</div>';
+    setTimeout(gRun, 0); return h + '</main>';
+  };
+  XA.jBackSet = () => { ui.view = null; ui.tab = 'set'; ui.setPage = null; render(); window.scrollTo(0, 0); };
+  const gk = () => JSON.stringify([ui.gPv || 'hv', ui.gPvM || 'pdf', S.rs, S.mgr && S.mgr.on, ['hv', 'oa', 'ws', 'ex'].map(t => DZ(t))]);
+  let gT = null, gKey = '';
+  async function gBuild() {
+    const k = ui.gPv || 'hv', m = ui.gPvM || 'pdf', p = perOf('day', today());
+    if (m === 'xl') { const t = T4[k] ? k : 'hv'; let cap = null; const ob = XLW.book; XLW.book = sh => { cap = sh; return ob(sh); }; try { mkXlsx(t, p); } finally { XLW.book = ob; } return cap ? document.createRange && (window.__jvXlHtml ? window.__jvXlHtml(cap) : '') : ''; }
+    let doc; if (T4[k]) { doc = mkPdf(k, p); if (!doc) return '<div class="pvmsg">Nothing to show yet.</div>'; let bytes = null; PDFCAP = d => { bytes = d.output('arraybuffer'); }; pdfSave(doc, fileName(k, p, 'pdf')); PDFCAP = null; doc = bytes; }
+    else { const d = await pdfMake(k); doc = d.output('arraybuffer'); }
+    const lib = await pdfjsLoad(), pdf = await lib.getDocument({ data: new Uint8Array(doc) }).promise, out = [];
+    for (let i = 1; i <= Math.min(pdf.numPages, 4); i++) { const pg = await pdf.getPage(i), vp = pg.getViewport({ scale: 1.5 }), cv = document.createElement('canvas'); cv.width = vp.width; cv.height = vp.height; await pg.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise; out.push('<img src="' + cv.toDataURL('image/jpeg', .82) + '">'); }
+    return out.join('') + '<div class="jlvn">' + pdf.numPages + ' page' + (pdf.numPages === 1 ? '' : 's') + '</div>';
+  }
+  function gRun() { const b = document.getElementById('gBox'), st = document.getElementById('gSt'); if (!b) return; const k = gk(); if (k === gKey && ui._gHtml) { b.innerHTML = ui._gHtml; if (st) st.textContent = 'Up to date'; return; } if (st) st.textContent = 'Updating…';
+    clearTimeout(gT); gT = setTimeout(async () => { const k2 = gk(); try { const html = await gBuild(); gKey = k2; ui._gHtml = html; const bb = document.getElementById('gBox'), s2 = document.getElementById('gSt'); if (bb && ui.view === 'gLook') { bb.innerHTML = html; if (s2) s2.textContent = gk() === k2 ? 'Up to date' : 'Updating…'; if (gk() !== k2) gRun(); } }
+      catch (e) { const bb = document.getElementById('gBox'); if (bb) bb.innerHTML = '<div class="pvmsg">' + ((ui.gPvM || 'pdf') === 'pdf' ? 'The PDF viewer needs internet the first time.' : 'Could not build the Excel preview.') + '</div>'; const s2 = document.getElementById('gSt'); if (s2) s2.textContent = ''; } }, 350); }
+  XA.gPv = v => { ui.gPv = v; ui._gHtml = ''; render(); };
+  XA.gPvM = v => { ui.gPvM = v; ui._gHtml = ''; if (v === 'xl' && !T4[ui.gPv || 'hv']) ui.gPv = 'hv'; render(); };
+  XA.gSet = v => { const [k, x] = v.split('|'); G()[k] = x; save(); const y = window.scrollY; render(); window.scrollTo(0, y); };
+  XA.gRs = k => { S.rs[k] = (k === 'pageNo' || k === 'xlLock' || k === 'xlSearch' || k === 'xlColor') ? S.rs[k] === false : !S.rs[k]; if (k === 'desig') S.rs.emp = S.rs.desig; save(); const y = window.scrollY; render(); window.scrollTo(0, y); };
+  XA.gMgr = () => { S.mgr = S.mgr || {}; S.mgr.on = !S.mgr.on; save(); const y = window.scrollY; render(); window.scrollTo(0, y); };
+  XA.gScope = k => { const sc = G().scope; sc[k] = sc[k] === false; save(); const y = window.scrollY; render(); window.scrollTo(0, y); };
+  XA.gApply = () => { const g = G(); let n = 0; ['hv', 'oa', 'ws', 'ex'].forEach(t => { if (g.scope[t] === false) return; const d = DZ(t); d.orient = g.orient; d.size = g.size; d.wm = !!S.rs.wm; d.desig = !!S.rs.desig; d.signs.mgr = !!(S.mgr && S.mgr.on); d.signs.me = !!S.rs.meBox; n++; }); save(); ui._gHtml = ''; render(); toast('Applied to ' + (n + (g.scope.reg !== false ? 1 : 0)) + (n + (g.scope.reg !== false ? 1 : 0) === 1 ? ' file type' : ' file types') + '.'); };
+  XA.goGLook = () => { ui.view = 'gLook'; render(); window.scrollTo(0, 0); };
+  /* share the Excel table renderer from section 16 */
+  try { window.__jvXlHtml = sheets => sheets.map(sh => '<div class="jxl"><div class="jxlt">' + esc(sh.name) + '</div><div class="jxlw"><table>' + sh.rows.slice(0, 60).map(r => '<tr>' + (r.cells || []).map(c => { const st = c.s || {}; return '<td style="' + (st.bg ? 'background:#' + st.bg + ';' : '') + (st.c ? 'color:#' + st.c + ';' : '') + (st.b ? 'font-weight:700;' : '') + '">' + esc(c.v == null ? '' : String(c.v)) + '</td>'; }).join('') + '</tr>').join('') + '</table></div></div>').join(''); } catch (e) {}
+
+  /* ---- Logins & IDs ---- */
+  const LOGINS = [
+    ['cuims', 'CUIMS · staff.cuchd.in', [['emp', 'My Issue login', 'Issues, returns, verify, link serials', 'blue'], ['mgr', 'Ration Store manager', 'Live stock report, ERP Variance', 'blue']]],
+    ['gp', 'Gate pass · staff2027', [['emp2', 'My gate pass login', 'Create, find, status', 'violet'], ['mgr2', 'Manager approval', 'Approve gate passes', 'violet']]]];
+  XV.logins = function () {
+    const c = cred(), R = R2(), lt = R.loginTest || {}, tested = { emp2: lt.emp, mgr2: lt.mgr }, open = ui.lgOpen;
+    const st = (w) => { const x = c[w] || {}; if (!x.u || !x.has) return pl('jpR', 'Not set'); const t = tested[w]; if (t) return t.ok ? pl('jpG', 'Works') : pl('jpR', 'Failed'); return w === 'emp' || w === 'mgr' ? pl('jpG', 'Saved') : pl('jpA', 'Not tested'); };
+    const ready = ['emp', 'mgr', 'emp2', 'mgr2'].filter(w => (c[w] || {}).u && (c[w] || {}).has).length + (R.gmailAt ? 1 : 0) + (S.sync && S.sync.url ? 1 : 0);
+    let h = vHead('Logins &amp; IDs', ready + ' of 6 ready · saved on this phone only', 'jBackSet');
+    LOGINS.forEach(([k, title, L], i) => { h += '<div class="jtier"><em>' + (i + 1) + '</em><b>' + title + '</b></div><div class="jwc">';
+      L.forEach(([w, t, s, g]) => { const x = c[w] || {}; h += '<button class="jli" data-a="lgOpen" data-v="' + w + '">' + th(k === 'gp' ? 'gate' : 'key', g) + '<span class="tx"><b>' + t + '</b><span>' + esc((x.u || 'No ID') + ' · ' + s) + '</span></span>' + st(w) + '</button>';
+        if (open === w) { const f = (ui.cred || {})[w] || {}; h += '<div class="jlg"><div class="jf"><span class="jfl">User ID</span><input class="jin" type="text" data-lgu="' + w + '" value="' + esc(f.u != null ? f.u : x.u || '') + '" autocomplete="off" autocapitalize="none"></div><div class="jf"><span class="jfl">Password</span><input class="jin" type="password" data-lgp="' + w + '" placeholder="' + (x.has ? 'Saved · type to change · never shown' : 'Type to set · never shown') + '" autocomplete="new-password"></div><div class="jrow3"><button class="btn main sm" data-a="lgSave" data-v="' + w + '">Save</button><button class="btn sm" data-a="lgTest" data-v="' + w + '">Test</button><button class="btn sm" style="color:#C73A1D;border-color:#F3C4B8" data-a="lgDel" data-v="' + w + '">Remove</button></div></div>'; } });
+      h += '</div>'; });
+    h += '<div class="jtier"><em>3</em><b>Email &amp; cloud</b></div><div class="jwc">' + li('sGo', 'sMail', 'mail', 'orange', 'Office Gmail', 'mess.executive@cumail.in · own window, no phone data', R.gmailAt ? pl('jpG', 'Signed in') : pl('jpA', 'Sign in')) + li('setPage2', 'cloud', 'gear', 'teal', 'Cloud backup', S.sync && S.sync.url ? 'Google Sheet link · ' + (S.sync.at ? 'last ' + clk(S.sync.at) : 'not yet') : 'No link yet', S.sync && S.sync.url ? pl('jpG', S.sync.at ? 'Synced' : 'Set') : pl('jpR', 'Not set')) + '</div>';
+    h += '<button class="btn main" style="width:100%;margin-top:8px" data-a="lgTestAll">Test all logins now</button><div class="note" style="margin:6px 4px">The same IDs fill in by themselves wherever the app logs in. Change one here and every task uses the new one. Passwords never leave this phone and are never in backups.</div>';
+    return h + '</main>';
+  };
+  XA.lgOpen = w => { ui.lgOpen = ui.lgOpen === w ? null : w; const y = window.scrollY; render(); window.scrollTo(0, y); };
+  XA.lgSave = w => { if (!N || !N.setCred) { toast('Needs the app (APK).'); return; } const c = cred()[w] || {}, u = ((document.querySelector('[data-lgu="' + w + '"]') || {}).value || '').trim(), p = (document.querySelector('[data-lgp="' + w + '"]') || {}).value || '';
+    if (!u) { toast('Enter the User ID.'); return; } if (!p && !c.has) { toast('Enter the password.'); return; } N.setCred(w, u, p || '__keep__', c.auto !== false); const lt = R2().loginTest || {}; if (w === 'emp2') delete lt.emp; if (w === 'mgr2') delete lt.mgr; save(); ui.lgOpen = null; render(); toast('Saved on this phone.'); };
+  XA.lgDel = async w => { if (!N || !N.setCred) return; if (!(await uiConfirm('Remove this saved login?', 'Remove', true))) return; N.setCred(w, '', '', false); ui.lgOpen = null; render(); toast('Removed.'); };
+  XA.lgTest = w => { if (w === 'emp2' || w === 'mgr2') { if (gpRun({ kind: 'logintest', who: w === 'emp2' ? 'emp' : 'mgr', bg: true, url: w === 'emp2' ? GP_URL : GP_APPR })) toast('Testing in the background…'); } else if (w === 'mgr') { try { openLiveStock(); } catch (e) {} } else { try { if (N && N.openSite) N.openSite(); } catch (e) {} } };
+  XA.lgTestAll = () => { try { XA.gpTest(); } catch (e) {} try { if (N && N.gmailCheck && R2().gmailAt) N.gmailCheck(); } catch (e) {} try { if (S.sync && S.sync.url) syncNow(true); } catch (e) {} toast('Testing gate pass logins and cloud…'); };
+  XA.setPage2 = v => { ui.view = null; ui.tab = 'set'; ui.setPage = v; render(); window.scrollTo(0, 0); };
+  XA.goLogins = () => { ui.view = 'logins'; render(); window.scrollTo(0, 0); };
+  VIEW_TAB.gLook = ''; VIEW_TAB.logins = '';
+  /* Settings home: "Most used" first */
+  try { const _vs = vSet; vSet = function () { let h = _vs(); if (ui.setPage) return h; const c = cred(), miss = ['emp', 'mgr', 'emp2', 'mgr2'].filter(w => !((c[w] || {}).u && (c[w] || {}).has)).length;
+    const top = '<div class="jtier"><em>1</em><b>Most used</b></div><div class="jwc">' + li('goLogins', null, 'key', 'green', 'Logins &amp; IDs', 'CUIMS · Gate pass · Office Gmail · Cloud', miss ? pl('jpA', miss + ' to set') : pl('jpG', 'All set')) + li('goGLook', null, 'doc', 'pink', 'PDF &amp; Excel · whole app', 'One look for every file · live preview') + '</div><div class="jtier"><em>2</em><b>Everything else</b></div>';
+    const i = h.indexOf('<div class="jpill'); return i >= 0 ? h.slice(0, i) + top + h.slice(i) : h; }; } catch (e) {}
+}
+/* first open: draw again now that every screen is loaded, so Home shows the new look at once */
+try { if (document.getElementById('app')) render(); } catch (e) {}
 })();
