@@ -664,7 +664,7 @@ public class MainActivity extends AppCompatActivity {
             s.setUserAgentString(DESKTOP_UA); s.setUseWideViewPort(true); s.setLoadWithOverviewMode(true); s.setSupportZoom(true); s.setBuiltInZoomControls(true); s.setDisplayZoomControls(false);
             w.setWebViewClient(new WebViewClient() {
                 @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) { String hst = r.getUrl().getHost(); if (hst != null && (hst.endsWith("google.com") || hst.endsWith("googleusercontent.com") || hst.endsWith("gstatic.com"))) return false; openExternal(r.getUrl().toString()); return true; }
-                @Override public void onPageFinished(WebView v, String url) { fillGmailBody(); }
+                @Override public void onPageFinished(WebView v, String url) { fillGmailBody(); if (gmailTesting) v.evaluateJavascript(GM_LOCK, null); }
             });
             w.setWebChromeClient(new WebChromeClient() {
                 @Override public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams p) {
@@ -679,7 +679,7 @@ public class MainActivity extends AppCompatActivity {
         }
         String u = GMAIL_HOME; gmailPend = null;
         if (json != null) { try { JSONObject o = new JSONObject(json);
-            gmailText = o.optString("text", "");
+            gmailText = o.optString("text", ""); gmailTesting = o.optBoolean("test", false);
             u = GMAIL_HOME + "?view=cm&fs=1&tf=1&to=" + Uri.encode(o.optString("to")) + "&cc=" + Uri.encode(o.optString("cc")) + "&su=" + Uri.encode(o.optString("subject")) + (gmailText.isEmpty() ? "" : "&body=" + Uri.encode(gmailText));
             gmailPend = o.optString("html", ""); } catch (Exception ignored) { } }
         else gmailFiles = "[]";
@@ -698,8 +698,8 @@ public class MainActivity extends AppCompatActivity {
             "var t=setInterval(function(){n++;var b=box();if(b){if(!bodyDone){try{while(b.firstChild)b.removeChild(b.firstChild);T.forEach(function(c){b.appendChild(mk(c));});b.dispatchEvent(new Event('input',{bubbles:true}));}catch(e){}bodyDone=true;}" +
             "if(!filesDone&&n>2){filesDone=attach(b);}}if((bodyDone&&filesDone)||n>160)clearInterval(t);},500);})(" +
             (gmailPend.isEmpty() ? "null" : gmailPend) + "," + (gmailFiles == null || gmailFiles.isEmpty() ? "[]" : gmailFiles) + ")";
-        gmailView.evaluateJavascript(js, null);
-        h.postDelayed(() -> { if (gmailView != null) gmailView.evaluateJavascript(js, null); }, 4000);
+        gmailView.evaluateJavascript(js, null); if (gmailTesting) gmailView.evaluateJavascript(GM_LOCK, null);
+        h.postDelayed(() -> { if (gmailView != null) { gmailView.evaluateJavascript(js, null); if (gmailTesting) gmailView.evaluateJavascript(GM_LOCK, null); } }, 4000);
     }
 
     /* Gmail in front (with a bottom bar) or hidden behind the app (still loaded, so the app can check and send) */
@@ -707,7 +707,9 @@ public class MainActivity extends AppCompatActivity {
     void gmailFront(boolean front) {
         if (gmailView == null) return;
         gmailView.setVisibility(View.VISIBLE);
-        if (gmailBar == null) {
+        if (gmailBar != null && gmailBarTest != gmailTesting) { root.removeView(gmailBar); gmailBar = null; }
+        if (gmailBar == null && gmailTesting) { gmailBarTest = true; gmailBar = gmailTestBar(); }
+        if (gmailBar == null) { gmailBarTest = false;
             gmailBar = new android.widget.LinearLayout(this); gmailBar.setOrientation(android.widget.LinearLayout.HORIZONTAL); gmailBar.setPadding(dp(12), dp(10), dp(12), dp(10));
             android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable(); bg.setColor(0xFF1A1828); bg.setCornerRadius(dp(22)); gmailBar.setBackground(bg); gmailBar.setElevation(dp(8));
             String[][] bs = {{"Back to app", "back"}, {"Check & send in app", "check"}};
@@ -728,7 +730,61 @@ public class MainActivity extends AppCompatActivity {
         "var subj=(document.querySelector('input[name=subjectbox]')||{}).value||'';" +
         "var names=q('[aria-label],div,span,a').filter(function(e){return (!body||!body.contains(e))&&e.children.length<=1&&/\\.(pdf|xlsx)$/i.test((e.textContent||'').trim());}).map(function(e){return e.textContent.trim();});" +
         "var up=q('[role=progressbar]').length;var sendBtn=q('div[role=button]').filter(function(b){return /^send/i.test(b.getAttribute('data-tooltip')||b.getAttribute('aria-label')||b.textContent||'');})[0];" +
-        "return JSON.stringify({ok:true,rec:Array.from(new Set(rec)),subject:subj,bodyLen:body?body.innerText.length:0,sig:!!(body&&/Regards/i.test(body.innerText)),table:!!(body&&body.querySelector('table')),files:Array.from(new Set(names)),uploading:up,canSend:!!sendBtn,sent:/message sent/i.test(document.body.innerText)});}catch(e){return JSON.stringify({ok:false,err:String(e)});}})()";
+        "return JSON.stringify({ok:true,rec:Array.from(new Set(rec)),subject:subj,bodyLen:body?body.innerText.length:0,html:body?body.innerHTML.slice(0,200000):'',sig:!!(body&&/Regards/i.test(body.innerText)),table:!!(body&&body.querySelector('table')),files:Array.from(new Set(names)),uploading:up,canSend:!!sendBtn,sent:/message sent/i.test(document.body.innerText)});}catch(e){return JSON.stringify({ok:false,err:String(e)});}})()";
+
+    /* ---- Email test mode: Send locked, draft discarded, only [JV TEST] mails cleaned from Drafts and Trash ---- */
+    boolean gmailTesting = false, gmailBarTest = false;
+    static final String GM_CLICK = "function ck(b){['mousedown','mouseup','click'].forEach(function(k){b.dispatchEvent(new MouseEvent(k,{bubbles:true,cancelable:true,view:window}));});}" +
+        "function lab(b){return ((b.getAttribute('data-tooltip')||b.getAttribute('aria-label')||b.textContent||'')+'').trim();}" +
+        "function vis(e){return !!(e&&(e.offsetWidth||e.offsetHeight||e.getClientRects().length));}";
+    static final String GM_LOCK = "(function(){if(window.__jvLock)return;window.__jvLock=1;function isSend(e){var b=e.target&&e.target.closest&&e.target.closest('div[role=button],button');if(!b)return false;var s=((b.getAttribute('data-tooltip')||b.getAttribute('aria-label')||b.textContent||'')+'').trim();return /^send\\b/i.test(s)&&!/later|schedule/i.test(s);}" +
+        "['pointerdown','pointerup','mousedown','mouseup','click','touchstart','touchend'].forEach(function(k){document.addEventListener(k,function(e){if(isSend(e)){e.stopImmediatePropagation();e.preventDefault();}},true);});" +
+        "document.addEventListener('keydown',function(e){if((e.ctrlKey||e.metaKey)&&(e.key==='Enter'||e.keyCode===13)){e.stopImmediatePropagation();e.preventDefault();}},true);" +
+        "try{var d=document.createElement('div');d.textContent='TEST: the Send button is blocked while testing';d.style.cssText='position:fixed;top:0;left:0;right:0;z-index:2147483647;background:#C8184A;color:#fff;font:bold 13px Arial;text-align:center;padding:6px;pointer-events:none';(document.body||document.documentElement).appendChild(d);}catch(e){}})()";
+    static final String GM_DISCARD = "(function(){" + GM_CLICK + "var b=Array.prototype.slice.call(document.querySelectorAll('div[role=button],button')).filter(function(x){return vis(x)&&/^Discard draft/i.test(lab(x));})[0];if(!b)return JSON.stringify({r:'nobtn'});ck(b);return JSON.stringify({r:'clicked'});})()";
+    static final String GM_ROWS = "(function(SEL){try{" + GM_CLICK + "var main=document.querySelector('div[role=main]');" +
+        "var rows=main?Array.prototype.slice.call(main.querySelectorAll('tr.zA')).filter(vis):[];var txt=main?main.innerText:'';" +
+        "var empty=/No (messages|conversations) matched|Nothing in Trash|No drafts|No sent messages|Trash is empty/i.test(txt);" +
+        "var onSearch=/#search\\//.test(location.hash);var t=0,o=0,sel=0,selOther=0;" +
+        "rows.forEach(function(r){var c=r.querySelector('[role=checkbox]');var on=c&&c.getAttribute('aria-checked')==='true';if(/JV TEST/.test(r.innerText)){t++;if(SEL&&c&&!on){ck(c);}if(c)sel++;}else{o++;if(on)selOther++;}});" +
+        "return JSON.stringify({rows:rows.length,test:t,other:o,sel:sel,selOther:selOther,empty:empty,ready:onSearch&&(rows.length>0||empty)});}catch(e){return JSON.stringify({err:String(e)});}})";
+    static final String GM_ACT = "(function(L){" + GM_CLICK + "var main=document.querySelector('div[role=main]');var rows=main?Array.prototype.slice.call(main.querySelectorAll('tr.zA')).filter(vis):[];" +
+        "var bad=rows.filter(function(r){var c=r.querySelector('[role=checkbox]');return c&&c.getAttribute('aria-checked')==='true'&&!/JV TEST/.test(r.innerText);}).length;if(bad)return JSON.stringify({r:'unsafe'});" +
+        "var re=L==='drafts'?/^Discard drafts$/i:/^Delete forever$/i;var b=Array.prototype.slice.call(document.querySelectorAll('div[role=button],button')).filter(function(x){return vis(x)&&re.test(lab(x));})[0];if(!b)return JSON.stringify({r:'nobtn'});ck(b);return JSON.stringify({r:'clicked'});})";
+    static final String GM_CONFIRM = "(function(){" + GM_CLICK + "var d=Array.prototype.slice.call(document.querySelectorAll('[role=alertdialog],[role=dialog]')).filter(vis)[0];if(!d)return JSON.stringify({r:'none'});var b=Array.prototype.slice.call(d.querySelectorAll('button,div[role=button]')).filter(function(x){return /^(OK|Delete forever|Discard drafts?)$/i.test(lab(x));})[0];if(!b)return JSON.stringify({r:'nobtn'});ck(b);return JSON.stringify({r:'clicked'});})()";
+    void mtReport(String step, String v) { appView.evaluateJavascript("window.jvMailTest&&window.jvMailTest('" + step + "'," + (v == null || v.isEmpty() ? "null" : v) + ")", null); }
+    void gmailCleanRun(String step) {
+        if (gmailView == null) { mtReport(step, JSONObject.quote("{\"err\":\"Gmail is closed\"}")); return; }
+        String js;
+        switch (step) {
+            case "discard": js = GM_DISCARD; break;
+            case "pick": js = GM_ROWS + "(true)"; break;
+            case "scan": js = GM_ROWS + "(false)"; break;
+            case "act:drafts": js = GM_ACT + "('drafts')"; break;
+            case "act:trash": js = GM_ACT + "('trash')"; break;
+            case "confirm": js = GM_CONFIRM; break;
+            case "go:drafts": case "go:trash": case "go:sent": {
+                gmailPend = null; String box = step.substring(3);
+                String q = "in:" + box + " subject:\"JV TEST\"" + ("sent".equals(box) ? " newer_than:2d" : "");
+                gmailView.loadUrl(GMAIL_HOME + "#search/" + Uri.encode(q)); mtReport(step, JSONObject.quote("{\"ok\":true}")); return; }
+            case "end": gmailTesting = false; gmailPend = null; gmailView.loadUrl(GMAIL_HOME); gmailFront(false); mtReport(step, JSONObject.quote("{\"ok\":true}")); return;
+            default: mtReport("bad", JSONObject.quote("{\"err\":\"unknown step\"}")); return;
+        }
+        gmailView.evaluateJavascript(js, v -> mtReport(step, v));
+    }
+    android.widget.LinearLayout gmailTestBar() {
+        android.widget.LinearLayout col = new android.widget.LinearLayout(this); col.setOrientation(android.widget.LinearLayout.VERTICAL); col.setPadding(dp(10), dp(10), dp(10), dp(10));
+        android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable(); bg.setColor(0xFF1A1828); bg.setCornerRadius(dp(22)); col.setBackground(bg); col.setElevation(dp(8));
+        android.widget.LinearLayout r1 = new android.widget.LinearLayout(this); r1.setOrientation(android.widget.LinearLayout.HORIZONTAL); col.addView(r1);
+        String[][] bs = {{"Back to app", "back", "1"}, {"Looks right · discard", "ok", "1"}, {"Something is wrong · discard and report", "bad", "2"}};
+        for (String[] b : bs) { android.widget.TextView t = new android.widget.TextView(this); t.setText(b[0]); t.setTextColor(0xFFFFFFFF); t.setTextSize(14); t.setTypeface(null, android.graphics.Typeface.BOLD); t.setGravity(android.view.Gravity.CENTER); t.setPadding(dp(10), dp(12), dp(10), dp(12));
+            android.graphics.drawable.GradientDrawable tb = new android.graphics.drawable.GradientDrawable(); tb.setColor(b[1].equals("ok") ? 0xFF2BB673 : b[1].equals("bad") ? 0xFFC8184A : 0xFF3A3850); tb.setCornerRadius(dp(14)); t.setBackground(tb);
+            t.setOnClickListener(v -> { gmailFront(false); if (!b[1].equals("back")) appView.evaluateJavascript("window.jvMtDecide&&window.jvMtDecide('" + b[1] + "')", null); });
+            if (b[2].equals("1")) { android.widget.LinearLayout.LayoutParams lp = new android.widget.LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f); lp.setMargins(dp(4), 0, dp(4), 0); r1.addView(t, lp); }
+            else { android.widget.LinearLayout.LayoutParams lp = new android.widget.LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT); lp.setMargins(dp(4), dp(8), dp(4), 0); col.addView(t, lp); } }
+        FrameLayout.LayoutParams flp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, android.view.Gravity.BOTTOM); flp.setMargins(dp(12), 0, dp(12), dp(14));
+        root.addView(col, flp); return col;
+    }
     void gmailReport(String raw) { appView.evaluateJavascript("window.jvMailState&&window.jvMailState(" + raw + ")", null); }
 
 
@@ -934,9 +990,15 @@ public class MainActivity extends AppCompatActivity {
                 return true; } catch (Exception e) { return false; }
         }
         @JavascriptInterface public void gmailCompose(String json) { if ("app".equals(who)) runOnUiThread(() -> openGmail(json)); }
+        @JavascriptInterface public void gmailSignOut() { if (!"app".equals(who)) return; runOnUiThread(() -> {
+            try { if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) { androidx.webkit.Profile pr = ProfileStore.getInstance().getOrCreateProfile("orgmail"); pr.getCookieManager().removeAllCookies(null); pr.getCookieManager().flush(); try { pr.getWebStorage().deleteAllData(); } catch (Throwable ignored) { } } } catch (Throwable ignored) { }
+            if (gmailView != null) { try { gmailView.clearCache(true); gmailView.clearHistory(); gmailView.loadUrl("about:blank"); root.removeView(gmailView); gmailView.destroy(); } catch (Throwable ignored) { } gmailView = null; }
+            if (gmailBar != null) gmailBar.setVisibility(View.GONE); gmailIsFront = false; File d = new File(getCacheDir(), "mail"); File[] fs = d.listFiles(); if (fs != null) for (File f : fs) f.delete(); show("app"); }); }
         @JavascriptInterface public void gmailShow(boolean front) { if ("app".equals(who)) runOnUiThread(() -> gmailFront(front)); }
         @JavascriptInterface public void gmailCheck() { if ("app".equals(who)) runOnUiThread(() -> { if (gmailView == null) { gmailReport(JSONObject.quote("{\"ok\":false,\"err\":\"closed\"}")); return; } gmailView.evaluateJavascript(GMAIL_READ, v -> gmailReport(v)); }); }
-        @JavascriptInterface public void gmailSend() { if ("app".equals(who)) runOnUiThread(() -> { if (gmailView == null) return; gmailView.evaluateJavascript("(function(){var b=Array.prototype.slice.call(document.querySelectorAll('div[role=button]')).filter(function(x){return /^send/i.test(x.getAttribute('data-tooltip')||x.getAttribute('aria-label')||x.textContent||'');})[0];if(!b)return 'nobtn';['mousedown','mouseup','click'].forEach(function(t){b.dispatchEvent(new MouseEvent(t,{bubbles:true,cancelable:true,view:window}));});return 'clicked';})()", v -> h.postDelayed(() -> gmailView.evaluateJavascript(GMAIL_READ, r -> gmailReport(r)), 3500)); }); }
+        @JavascriptInterface public void gmailSend() { if ("app".equals(who)) runOnUiThread(() -> { if (gmailView == null || gmailTesting) { if (gmailTesting) toast("Test mode: Send is blocked."); return; } gmailView.evaluateJavascript("(function(){var b=Array.prototype.slice.call(document.querySelectorAll('div[role=button]')).filter(function(x){return /^send/i.test(x.getAttribute('data-tooltip')||x.getAttribute('aria-label')||x.textContent||'');})[0];if(!b)return 'nobtn';['mousedown','mouseup','click'].forEach(function(t){b.dispatchEvent(new MouseEvent(t,{bubbles:true,cancelable:true,view:window}));});return 'clicked';})()", v -> h.postDelayed(() -> gmailView.evaluateJavascript(GMAIL_READ, r -> gmailReport(r)), 3500)); }); }
+        @JavascriptInterface public void gmailClean(String step) { if ("app".equals(who) && step != null) runOnUiThread(() -> gmailCleanRun(step)); }
+        @JavascriptInterface public void copyText(String t) { if (!"app".equals(who)) return; runOnUiThread(() -> { try { android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE); cm.setPrimaryClip(android.content.ClipData.newPlainText("JV report", t)); } catch (Exception ignored) { } }); }
         @JavascriptInterface public void gmailOpen() { if ("app".equals(who)) runOnUiThread(() -> openGmail(null)); }
         @JavascriptInterface public String getCred() {
             if ("app".equals(who)) return "";

@@ -65,13 +65,13 @@ function stampA(doc, name) {
     const n = doc.getNumberOfPages(), W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight(), fn = String(name || doc._jvTitle || '').replace(/\.pdf$/i, '');
     for (let i = 1; i <= n; i++) {
       doc.setPage(i);
-      if (S.rs.wm && S.me.name) { try { if (doc.GState) doc.setGState(new doc.GState({ opacity: 0.06 })); } catch (e) {}
+      if (S.rs.wm && doc._jvWm !== false && S.me.name) { try { if (doc.GState) doc.setGState(new doc.GState({ opacity: 0.06 })); } catch (e) {}
         doc.setTextColor(26, 24, 40); doc.setFont('helvetica', 'bold'); doc.setFontSize(30);
         doc.text((S.me.name + ' · ' + (S.me.emp || '')).toUpperCase(), W / 2, H / 2, { align: 'center', angle: 28 });
         try { if (doc.GState) doc.setGState(new doc.GState({ opacity: 1 })); } catch (e) {} }
       doc.setFillColor(26, 24, 40); doc.rect(0, H - 7, W, 7, 'F');
       doc.setFont('helvetica', 'normal'); doc.setFontSize(6.8); doc.setTextColor(201, 197, 218);
-      doc.text(doc.splitTextToSize(fn, W - 60)[0] || '', 12, H - 2.6); doc.text('Page ' + i + ' of ' + n, W - 12, H - 2.6, { align: 'right' });
+      doc.text('Page ' + i + ' of ' + n, W - 12, H - 2.6, { align: 'right' }); void fn;
     }
   } catch (e) {}
 }
@@ -158,7 +158,11 @@ XA.dataToPhone = () => { try { const t = JSON.stringify(S), b64 = btoa(unescape(
 (function () {
   const _pdfDoc = pdfDoc;
   pdfDoc = function (landscape) {
-    const doc = _pdfDoc(landscape); if (!doc || !window.JV_PDF_FONT || (S.rs && S.rs.pdfFont === 'helvetica')) return doc;
+    const doc = _pdfDoc(landscape); if (!doc) return doc;
+    try { if (doc.autoTable && !doc._jvAT) { const at = doc.autoTable.bind(doc); doc._jvAT = 1;
+      doc.autoTable = function (o) { try { o = Object.assign({}, o); o.styles = Object.assign({ overflow: 'linebreak' }, o.styles || {}, { overflow: 'linebreak' });
+        if (o.columnStyles) { const cs = {}; Object.keys(o.columnStyles).forEach(k => { const c = Object.assign({}, o.columnStyles[k]); if (typeof c.cellWidth === 'number' && c.cellWidth > 18) { delete c.cellWidth; } cs[k] = c; }); o.columnStyles = cs; } } catch (e) {} return at(o); }; } } catch (e) {}
+    if (!window.JV_PDF_FONT || (S.rs && S.rs.pdfFont === 'helvetica')) return doc;
     try {
       doc.addFileToVFS('DMSans-Regular.ttf', JV_PDF_FONT.regular); doc.addFont('DMSans-Regular.ttf', 'DMSans', 'normal');
       doc.addFileToVFS('DMSans-Bold.ttf', JV_PDF_FONT.bold); doc.addFont('DMSans-Bold.ttf', 'DMSans', 'bold');

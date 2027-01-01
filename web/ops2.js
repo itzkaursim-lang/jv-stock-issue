@@ -40,12 +40,29 @@ function doneCounts(emp, d) { return (S.counts || []).filter(c => c.status === '
 function hvDay(d) { const L = doneCounts(false, d); if (!L.length) return null; const pk = R2().pick[d]; return L.find(c => String(c.id) === String(pk)) || L.slice().sort((a, b) => String(b.doneAt || '').localeCompare(String(a.doneAt || '')))[0]; }
 function oaDay(d) { return doneCounts(true, d); }
 function sessOf(c) { return (EMP().sessions.find(k => String(k.id) === String(c.emp)) || { people: [] }); }
+/* ---------- report designs (one place): page, header, tiles, table columns, sign boxes ---------- */
+const COLS = {
+  hv: [['code', 'Item code', 'n'], ['name', 'Item', 'w'], ['uom', 'UOM', 'n'], ['sys', 'System stock', 'r'], ['exp', 'Expected', 'r'], ['phys', 'Counted', 'r'], ['diff', 'Difference', 'r'], ['res', 'Result', 'n'], ['rem', 'Remarks', 'w'], ['bat', 'Batches', 'w']],
+  ws: [['gp', 'Gate pass no.', 'n'], ['csr', 'Copy / Sr no.', 'n'], ['mess', 'Mess · representative', 'w'], ['taker', 'Taken by · vehicle · mobile', 'w'], ['inout', 'In / Out', 'n'], ['gross', 'Gross KG', 'r'], ['drum', 'Drum KG', 'r'], ['net', 'Net KG', 'r']],
+  ex: [['code', 'Item code', 'n'], ['name', 'Item', 'w'], ['bno', 'Batch no', 'n'], ['qty', 'Qty', 'r'], ['exp', 'Expiry', 'n'], ['left', 'Days left', 'r'], ['status', 'Status', 'n'], ['act', 'Action', 'w']]
+};
+COLS.oa = COLS.hv.concat([['by', 'Counted by', 'w']]);
+const COL_OFF = { rem: 1, bat: 1, by: 1 };
+const SORTS = { hv: [['list', 'My list order'], ['code', 'Item code'], ['name', 'Item name'], ['diff', 'Biggest difference']], oa: [['list', 'Count order'], ['code', 'Item code'], ['name', 'Item name'], ['diff', 'Biggest difference']], ws: [['sr', 'Sr no.'], ['gp', 'Gate pass'], ['mess', 'Mess']], ex: [['exp', 'Expiry date'], ['name', 'Item name']] };
+function DZ(t) { S.dz = S.dz || {}; const d = S.dz[t] = S.dz[t] || {}; const def = { orient: 'auto', size: 'n', wm: true, title: '', sub: ['store', 'date'], desig: true, tiles: null, sort: SORTS[t][0][0], wrap: true, total: t === 'ws', signs: { mgr: true, me: false, custom: [] } };
+  Object.keys(def).forEach(k => { if (d[k] === undefined) d[k] = JSON.parse(JSON.stringify(def[k])); });
+  if (!d.cols) d.cols = COLS[t].map(([k, l]) => ({ k, on: !COL_OFF[k], label: l }));
+  COLS[t].forEach(([k, l]) => { if (!d.cols.some(c => c.k === k)) d.cols.push({ k, on: false, label: l }); });
+  return d; }
+const FS = { s: 7, n: 8.2, l: 9.6 };
 function cRows(c) {
   return (c.items || []).filter(i => i.physical !== '' && i.physical != null && !isNaN(parseFloat(i.physical))).map(i => {
-    const df = diffOf(i, c), ph = parseFloat(i.physical); return { code: i.code, name: i.name || itemName(i.code), uom: i.uom || '', sys: r1(ph - df), phys: r1(ph), diff: df, ok: df === 0, by: i.by || 0, c }; });
+    const df = diffOf(i, c), ph = parseFloat(i.physical);
+    return { code: i.code, name: i.name || itemName(i.code), uom: i.uom || '', sysStock: r1(Number(i.system) || 0), sys: r1(ph - df), phys: r1(ph), diff: df, ok: df === 0, by: i.by || 0, c,
+      rem: i.remark || i.rem || '', bat: (i.variants || []).filter(v => v && (v.qty || v.exp)).map(v => [v.qty, v.mfd ? fmtShort(v.mfd) : '', v.exp ? fmtShort(v.exp) : ''].filter(Boolean).join(' · ')).join('\n') }; });
 }
 function dayRows(t, d) { if (t === 'hv') { const c = hvDay(d); return c ? cRows(c) : []; } return oaDay(d).flatMap(cRows); }
-function stat(rows) { const n = rows.length, m = rows.filter(r => r.ok).length; return { n, m, mm: n - m, acc: n ? Math.round(m / n * 1000) / 10 : 0 }; }
+function stat(rows) { const n = rows.length, m = rows.filter(r => r.ok).length; return { n, m, mm: n - m, acc: n ? Math.round(m / n * 1000) / 10 : 0, ex: rows.filter(r => r.diff > 0).length, sh: rows.filter(r => r.diff < 0).length }; }
 function wsIn(p) { return R2() && S.ws.filter(w => w.date >= p.from && w.date <= p.to && !w.void).sort((a, b) => (a.date + pad(a.sr || 0)).localeCompare(b.date + pad(b.sr || 0))); }
 function wsNet(w) { return r1(nmb(w.gross) - nmb(w.drum)); }
 function exBand(left) { return left < 0 ? 'exp' : left <= 15 ? 'd15' : left <= 45 ? 'd45' : 'safe'; }
@@ -54,62 +71,88 @@ function exRows(asOf) {
   const R = R2(); return expiryRows().map(r => { const left = Math.round((new Date(r.exp + 'T00:00:00') - new Date(asOf + 'T00:00:00')) / 864e5), b = exBand(left);
     return Object.assign({}, r, { left, band: b, act: R.exAct[r.code + '|' + r.exp + '|' + (r.bno || '')] || R.exWords[b] || '' }); });
 }
-
-/* ---------- summary numbers (used by PDF tiles, Excel pills and email body) ---------- */
-function summary(t, p) {
-  if (t === 'ws') { const L = wsIn(p); return [['Gate passes', L.length], ['Gross KG', fmtN(L.reduce((s, w) => s + nmb(w.gross), 0))], ['Empty drums KG', fmtN(L.reduce((s, w) => s + nmb(w.drum), 0))], ['Net wastage KG', fmtN(L.reduce((s, w) => s + wsNet(w), 0))]]; }
-  if (t === 'ex') { const L = exRows(p.to); const c = k => L.filter(r => r.band === k).length; return [['Expired', c('exp')], ['Within 15 days', c('d15')], ['16–45 days', c('d45')], ['Safe', c('safe')]]; }
+function tileDefs(t, p) {
+  if (t === 'ws') { const L = wsIn(p), by = {}; L.forEach(w => by[w.mess] = (by[w.mess] || 0) + wsNet(w)); const big = Object.entries(by).sort((a, b) => b[1] - a[1])[0];
+    return [['Gate passes', L.length], ['Gross KG', fmtN(L.reduce((s, w) => s + nmb(w.gross), 0))], ['Empty drums KG', fmtN(L.reduce((s, w) => s + nmb(w.drum), 0))], ['Net wastage KG', fmtN(L.reduce((s, w) => s + wsNet(w), 0))], ['Messes', Object.keys(by).length], ['Biggest mess', big ? big[0] : '–']]; }
+  if (t === 'ex') { const L = exRows(p.to); const c = k => L.filter(r => r.band === k).length; return [['Expired', c('exp')], ['Within 15 days', c('d15')], ['16–45 days', c('d45')], ['Safe', c('safe')], ['Batches', L.length]]; }
   const D = perDates(p), all = D.flatMap(d => dayRows(t, d)), s = stat(all), dc = D.filter(d => dayRows(t, d).length).length;
-  if (p.kind === 'day') return [['Articles counted', s.n], ['Matched', s.m], ['Mismatch', s.mm], ['Inventory accuracy', s.acc + '%']];
-  return [['Days counted', dc], ['Checks', s.n], ['Matched', s.m], ['Mismatch', s.mm], ['Inventory accuracy', s.acc + '%']];
+  if (p.kind === 'day') return [['Articles counted', s.n], ['Matched', s.m], ['Mismatch', s.mm], ['Inventory accuracy', s.acc + '%'], ['Excess', s.ex], ['Short', s.sh]];
+  return [['Days counted', dc], ['Checks', s.n], ['Matched', s.m], ['Mismatch', s.mm], ['Inventory accuracy', s.acc + '%'], ['Excess', s.ex], ['Short', s.sh]];
 }
-const TILEC = { Matched: [43, 182, 115], Mismatch: [224, 36, 94], Expired: [224, 36, 94], 'Within 15 days': [214, 120, 20] };
+function summary(t, p, keys) { const all = tileDefs(t, p), pick = keys || DZ(t).tiles; if (!pick || !pick.length) return all.slice(0, p.kind === 'day' || t === 'ws' || t === 'ex' ? 4 : 5);
+  return pick.map(k => all.find(x => x[0] === k)).filter(Boolean).slice(0, 5); }
+const TILEC = { Matched: [43, 182, 115], Mismatch: [224, 36, 94], Expired: [224, 36, 94], 'Within 15 days': [214, 120, 20], Short: [224, 36, 94], Excess: [41, 84, 191] };
 
 /* ---------- PDF ---------- */
 const GRN = [232, 247, 238], RED = [253, 232, 238], AMB = [255, 243, 222];
 function tbl(doc, y, head, body, o) {
-  o = o || {}; doc.autoTable(Object.assign({}, TSTYLE, { startY: y, head: [head], body, margin: { left: 12, right: 12, top: 14, bottom: 14 }, theme: 'plain',
-    headStyles: Object.assign({}, TSTYLE.headStyles, { fillColor: [26, 24, 40] }), alternateRowStyles: { fillColor: [249, 248, 252] } }, o));
+  o = o || {}; const fs = FS[doc._jvSize || 'n'];
+  doc.autoTable(Object.assign({}, TSTYLE, { startY: y, head: [head], body, margin: { left: 12, right: 12, top: 14, bottom: 14 }, theme: 'plain',
+    headStyles: Object.assign({}, TSTYLE.headStyles, { fillColor: [26, 24, 40], fontSize: fs }), alternateRowStyles: { fillColor: [249, 248, 252] } }, o, { styles: Object.assign({}, TSTYLE.styles, { fontSize: fs, overflow: 'linebreak' }, o.styles || {}, { fontSize: (o.styles && o.styles.fontSize) ? Math.min(o.styles.fontSize, fs) : fs }) }));
   return doc.lastAutoTable.finalY;
 }
 function boxesFor(t, p, extra) {
-  const R = R2(), b = R.boxes[t] || { me: false, mgr: true }, L = (extra || []).slice();
-  if (b.me) L.push(meBox('Reported by', '')); if (b.mgr && S.mgr && S.mgr.name) L.push(mgrBox(''));
+  const g = DZ(t).signs, L = (extra || []).slice();
+  (g.custom || []).forEach(n => { if (n && n.trim()) L.push([n.trim(), '', '', '']); });
+  if (g.me) L.push(meBox('Reported by', '')); if (g.mgr && S.mgr && S.mgr.name) L.push(mgrBox(''));
   return L;
 }
 function signAt(doc, t, p, extra) { const L = boxesFor(t, p, extra); if (!L.length) return; const H = doc.internal.pageSize.getHeight(); let y = doc.lastAutoTable ? doc.lastAutoTable.finalY + 10 : 60; if (y + 30 > H - 12) { doc.addPage(); y = 18; } signBoxes(doc, y, L, true); }
-function lockedAt(t, p) { if (t === 'hv' && p.kind === 'day') { const c = hvDay(p.from); return c ? c.doneAt || c.date : new Date().toISOString(); } return new Date().toISOString(); }
-function headA(doc, t, p, sub) {
-  window.PDFROLE = (R2().role[t]) || T4[t].role;
-  const y = cleanHead(doc, T4[t].name, (S.me.storeName || 'Ration Store') + ' · ' + p.label + (sub ? ' · ' + sub : ''), null, null);
-  const when = lockedAt(t, p); doc.setFont('helvetica', 'normal'); doc.setFontSize(7); doc.setTextColor(107, 111, 118);
-  return cleanTiles(doc, y + 4, summary(t, p), TILEC) + (when ? 0 : 0);
+function lockedAt(t, p) { if (t === 'hv' && p.kind === 'day') { const c = hvDay(p.from); return c ? c.doneAt || c.date : ''; } return ''; }
+function subLine(t, p, extra) { const d = DZ(t), out = [], wd = iso => ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][new Date(iso + 'T00:00:00').getDay()];
+  (d.sub || []).forEach(k => { if (k === 'store') out.push(S.me.storeName || 'Ration Store'); if (k === 'date') out.push(p.label); if (k === 'weekday' && p.kind === 'day') out.push(wd(p.from)); if (k === 'made') out.push('made ' + hrs(new Date().toISOString())); if (k === 'locked') { const l = lockedAt(t, p); if (l) out.push('locked ' + hrs(l)); } });
+  if (extra) out.push(extra); return out.join(' · '); }
+function headA(doc, t, p, sub, title, tiles) {
+  const d = DZ(t); window.PDFROLE = (R2().role[t]) || T4[t].role; const keep = [S.rs.desig, S.rs.emp]; if (!d.desig) { S.rs.desig = false; S.rs.emp = false; }
+  let y; try { y = cleanHead(doc, title || d.title || T4[t].name, subLine(t, p, sub), null, null); } finally { S.rs.desig = keep[0]; S.rs.emp = keep[1]; }
+  return cleanTiles(doc, y + 4, tiles || summary(t, p), TILEC);
 }
 function mkPdf(t, p) {
-  const land = p.kind !== 'day' && t !== 'ex' || t === 'ws', doc = pdfDoc(land); if (!doc) return null;
+  const d = DZ(t), auto = p.kind !== 'day' && t !== 'ex' || t === 'ws', land = d.orient === 'l' ? true : d.orient === 'p' ? (p.kind !== 'day' && t !== 'ex' && t !== 'ws' ? true : false) : auto, doc = pdfDoc(land); if (!doc) return null;
+  doc._jvSize = d.size || 'n'; doc._jvWm = d.wm !== false;
   try { if (t === 'hv' || t === 'oa') p.kind === 'day' ? pdfCountDay(doc, t, p) : pdfMatrix(doc, t, p);
     else if (t === 'ws') p.kind === 'day' ? pdfWsDay(doc, p) : pdfWsRange(doc, p);
     else pdfExpiry(doc, p);
   } finally { window.PDFROLE = null; }
   return doc;
 }
-function cntHead() { return ['#', 'Item code', 'Item', 'UOM', 'System', 'Physical', 'Difference', 'Result']; }
-const CNT_COLS = { 0: { cellWidth: 8 }, 1: { cellWidth: 18 }, 3: { cellWidth: 14 }, 4: { cellWidth: 20, halign: 'right' }, 5: { cellWidth: 20, halign: 'right' }, 6: { cellWidth: 22, halign: 'right' }, 7: { cellWidth: 22 } };
-function cntBody(rows) { return rows.map((r, i) => [i + 1, r.code, r.name, r.uom, fmtN(r.sys), fmtN(r.phys), r.ok ? '0' : sgn(r.diff), r.ok ? 'Matched' : r.diff > 0 ? 'Excess' : 'Short']); }
-function colorRes(col) { return h => { if (h.section !== 'body') return; const v = String(h.cell.raw == null ? '' : h.cell.raw); if (h.column.index === col || h.column.index === col - 1) { if (/Matched|^0$/.test(String(h.row.raw[col]))) { if (h.column.index === col) { h.cell.styles.textColor = [22, 130, 80]; h.cell.styles.fontStyle = 'bold'; } } else { h.cell.styles.textColor = [200, 24, 74]; h.cell.styles.fontStyle = 'bold'; } } void v; }; }
+/* one table builder for the daily tables of all 4 reports: chosen columns, names, order, sort, total */
+function valOf(t, k, r) {
+  if (t === 'hv' || t === 'oa') return { code: r.code, name: r.name, uom: r.uom, sys: fmtN(r.sysStock), exp: fmtN(r.sys), phys: fmtN(r.phys), diff: r.ok ? '0' : sgn(r.diff), res: r.ok ? 'Matched' : r.diff > 0 ? 'Excess' : 'Short', rem: r.rem, bat: r.bat, by: ((sessOf(r.c).people || [])[r.by] || {}).name || '' }[k];
+  if (t === 'ws') return { gp: (r.gp && r.gp.no) || '', csr: 'Copy ' + (r.copy || 2) + ' / ' + (r.sr || ''), mess: r.mess + (r.rep ? '\n' + pplLine(r.rep) : ''), taker: [r.taker, r.vehicle, r.mobile].filter(Boolean).join('\n'), inout: (r.inT || '') + ' / ' + (r.outT || ''), gross: fmtN(r.gross), drum: fmtN(r.drum), net: fmtN(wsNet(r)) }[k];
+  return { code: r.code, name: r.name, bno: r.bno || '', qty: fmtN(r.qty) + ' ' + (r.uom || ''), exp: fmtLong(r.exp), left: r.left < 0 ? 'Expired ' + (-r.left) + ' d ago' : String(r.left), status: EXB[r.band], act: r.act }[k];
+}
+function sortRows(t, rows) { const s = DZ(t).sort, R = rows.slice(), num = x => +((String(x).match(/\/(\d+)$/) || [0, 0])[1]);
+  if (s === 'code') R.sort((a, b) => String(a.code).localeCompare(String(b.code))); else if (s === 'name') R.sort((a, b) => String(a.name).localeCompare(String(b.name)));
+  else if (s === 'diff') R.sort((a, b) => Math.abs(b.diff || 0) - Math.abs(a.diff || 0)); else if (s === 'gp') R.sort((a, b) => num(a.gp && a.gp.no) - num(b.gp && b.gp.no));
+  else if (s === 'mess') R.sort((a, b) => String(a.mess).localeCompare(String(b.mess))); else if (s === 'name' && t === 'ex') R.sort((a, b) => String(a.name).localeCompare(String(b.name)));
+  else if (s === 'list' && t === 'hv' && (S.countList || []).length) { const o = S.countList; R.sort((a, b) => (o.indexOf(a.code) < 0 ? 1e6 : o.indexOf(a.code)) - (o.indexOf(b.code) < 0 ? 1e6 : o.indexOf(b.code))); }
+  return R; }
+function dayTable(doc, t, y, rows) {
+  const d = DZ(t), cols = d.cols.filter(c => c.on && COLS[t].some(x => x[0] === c.k)), kind = k => (COLS[t].find(x => x[0] === k) || [])[2];
+  const R = sortRows(t, rows), head = ['#'].concat(cols.map(c => c.label)), body = R.map((r, i) => [i + 1].concat(cols.map(c => valOf(t, c.k, r) == null ? '' : valOf(t, c.k, r))));
+  if (d.total && t === 'ws' && R.length) body.push([''].concat(cols.map(c => c.k === 'gross' ? fmtN(R.reduce((s, w) => s + nmb(w.gross), 0)) : c.k === 'drum' ? fmtN(R.reduce((s, w) => s + nmb(w.drum), 0)) : c.k === 'net' ? fmtN(R.reduce((s, w) => s + wsNet(w), 0)) : c.k === cols[0].k ? 'Total' : '')));
+  const cs = { 0: { cellWidth: 7 } }; cols.forEach((c, i) => { const kk = kind(c.k); if (kk === 'r') cs[i + 1] = { halign: 'right' }; if (c.k === 'net') cs[i + 1] = { halign: 'right', fontStyle: 'bold' }; });
+  const ri = cols.findIndex(c => c.k === 'res' || c.k === 'status') + 1, di = cols.findIndex(c => c.k === 'diff') + 1;
+  return tbl(doc, y, head, body, { columnStyles: cs, didParseCell: h => { if (h.section !== 'body') return; const r = R[h.row.index]; if (!r) { h.cell.styles.fontStyle = 'bold'; return; }
+    if ((t === 'hv' || t === 'oa') && (h.column.index === ri || h.column.index === di)) { h.cell.styles.fontStyle = 'bold'; h.cell.styles.textColor = r.ok ? [22, 130, 80] : [200, 24, 74]; }
+    if (t === 'ex' && h.column.index === ri) { h.cell.styles.fontStyle = 'bold'; h.cell.styles.textColor = r.band === 'exp' ? [200, 24, 74] : r.band === 'd15' ? [190, 100, 10] : r.band === 'd45' ? [138, 106, 31] : [22, 130, 80]; } } });
+}
 function pdfCountDay(doc, t, p) {
   const d = p.from; let y = headA(doc, t, p);
-  if (t === 'hv') { const c = hvDay(d); if (!c) { doc.text('No High Value count locked for this day.', 12, y + 6); } else tbl(doc, y, cntHead(), cntBody(cRows(c)), { columnStyles: CNT_COLS, didParseCell: colorRes(7) }); signAt(doc, t, p); return; }
+  if (t === 'hv') { const c = hvDay(d); if (!c) { doc.text('No High Value count locked for this day.', 12, y + 6); } else dayTable(doc, t, y, cRows(c)); signAt(doc, t, p); return; }
   const L = oaDay(d); if (!L.length) { doc.text('No Other Articles count locked for this day.', 12, y + 6); return; }
   const per = []; L.forEach(c => { const x = sessOf(c); (x.people || []).forEach((q, pi) => { const rows = cRows(c).filter(r => (r.by || 0) === pi); if (rows.length) per.push({ q, rows }); }); });
   tbl(doc, y, ['#', 'Counted by', 'Emp code', 'Articles', 'Matched', 'Mismatch', 'Accuracy'], per.map((g, i) => { const s = stat(g.rows); return [i + 1, g.q.name || 'Employee', g.q.code || g.q.emp || '', s.n, s.m, s.mm, s.acc + '%']; }));
   signAt(doc, t, p);
   per.forEach(g => { doc.addPage(); const s = stat(g.rows);
-    const yy = cleanHead(doc, T4.oa.name, (S.me.storeName || 'Ration Store') + ' · ' + p.label + ' · ' + (g.q.name || 'Employee'));
-    const y2 = cleanTiles(doc, yy + 4, [['Articles counted', s.n], ['Matched', s.m], ['Mismatch', s.mm], ['Inventory accuracy', s.acc + '%']], TILEC);
-    tbl(doc, y2, cntHead(), cntBody(g.rows), { columnStyles: CNT_COLS, didParseCell: colorRes(7) });
+    const y2 = headA(doc, t, p, g.q.name || 'Employee', null, [['Articles counted', s.n], ['Matched', s.m], ['Mismatch', s.mm], ['Inventory accuracy', s.acc + '%']]);
+    dayTable(doc, t, y2, g.rows);
     signAt(doc, t, p, [['Counted by', g.q.name || '', [g.q.code || g.q.emp, g.q.desig].filter(Boolean).join(' · '), '']]); });
 }
+function pdfWsDay(doc, p) { const y = headA(doc, 'ws', p); const L = wsIn(p); if (!L.length) { doc.text('No wastage entries for this day.', 12, y + 6); return; } dayTable(doc, 'ws', y, L); signAt(doc, 'ws', p); }
+
+function colorRes(col) { return h => { if (h.section !== 'body') return; const v = String(h.cell.raw == null ? '' : h.cell.raw); if (h.column.index === col || h.column.index === col - 1) { if (/Matched|^0$/.test(String(h.row.raw[col]))) { if (h.column.index === col) { h.cell.styles.textColor = [22, 130, 80]; h.cell.styles.fontStyle = 'bold'; } } else { h.cell.styles.textColor = [200, 24, 74]; h.cell.styles.fontStyle = 'bold'; } } void v; }; }
 function matrix(t, p) {
   const D = perDates(p).filter(d => dayRows(t, d).length), arts = new Map(), cell = {};
   D.forEach(d => dayRows(t, d).forEach(r => { if (!arts.has(r.code)) arts.set(r.code, r); cell[r.code + '|' + d] = r; }));
@@ -134,9 +177,6 @@ function pdfMatrix(doc, t, p) {
   }
   signAt(doc, t, p);
 }
-function wsHead() { return ['#', 'Gate pass no.', 'Copy / Sr no.', 'Mess · representative', 'Taken by · vehicle · mobile', 'In', 'Out', 'Gross KG', 'Drum KG', 'Net KG']; }
-function wsBody(L) { return L.map((w, i) => [i + 1, (w.gp && w.gp.no) || '', 'Copy ' + (w.copy || 2) + ' / ' + (w.sr || ''), w.mess + '\n' + pplLine(w.rep), [w.taker, w.vehicle, w.mobile].filter(Boolean).join('\n'), w.inT || '', w.outT || '', fmtN(w.gross), fmtN(w.drum), fmtN(wsNet(w))]); }
-function pdfWsDay(doc, p) { const y = headA(doc, 'ws', p); const L = wsIn(p); if (!L.length) { doc.text('No wastage entries for this day.', 12, y + 6); return; } tbl(doc, y, wsHead(), wsBody(L), { styles: Object.assign({}, TSTYLE.styles, { fontSize: 7.6 }), columnStyles: { 0: { cellWidth: 8 }, 1: { cellWidth: 30 }, 2: { cellWidth: 24 }, 3: { cellWidth: 52 }, 4: { cellWidth: 46 }, 5: { cellWidth: 16 }, 6: { cellWidth: 16 }, 7: { cellWidth: 26, halign: 'right' }, 8: { cellWidth: 26, halign: 'right' }, 9: { cellWidth: 29, halign: 'right', fontStyle: 'bold' } } }); signAt(doc, 'ws', p); }
 function wsColor(n) { const [a, b] = R2().wsRng; return n < a ? GRN : n <= b ? AMB : RED; }
 function pdfWsRange(doc, p) {
   let y = headA(doc, 'ws', p); const L = wsIn(p); if (!L.length) { doc.text('No wastage entries in this period.', 12, y + 6); return; }
@@ -154,9 +194,7 @@ function pdfWsRange(doc, p) {
 function pdfExpiry(doc, p) {
   const y = headA(doc, 'ex', p, 'as of ' + fmtLong(p.to)), L = exRows(p.to).filter(r => r.band !== 'safe' || p.kind !== 'month');
   if (!L.length) { doc.text('No batches with expiry dates recorded.', 12, y + 6); return; }
-  tbl(doc, y, ['#', 'Item code', 'Item', 'Batch no', 'Qty', 'Expiry', 'Days left', 'Status', 'Action'], L.map((r, i) => [i + 1, r.code, r.name, r.bno || '', fmtN(r.qty) + ' ' + (r.uom || ''), fmtLong(r.exp), r.left < 0 ? 'Expired ' + (-r.left) + ' d ago' : r.left, EXB[r.band], r.act]),
-    { styles: Object.assign({}, TSTYLE.styles, { fontSize: 7.8 }), didParseCell: h => { if (h.section !== 'body') return; const b = L[h.row.index].band; if (h.column.index === 7) { h.cell.styles.fontStyle = 'bold'; h.cell.styles.textColor = b === 'exp' ? [200, 24, 74] : b === 'd15' ? [190, 100, 10] : b === 'd45' ? [138, 106, 31] : [22, 130, 80]; } } });
-  signAt(doc, 'ex', p);
+  dayTable(doc, 'ex', y, L); signAt(doc, 'ex', p);
 }
 
 /* ---------- Excel (protected, values only) ---------- */
@@ -199,10 +237,13 @@ function mkXlsx(t, p) {
       const body = M.order.map(code => [code, M.arts.get(code).name].concat(M.D.map(d => { const r = M.cell[code + '|' + d]; return r ? (r.ok ? r.phys : fmtN(r.phys) + ' (' + sgn(r.diff) + ')') : ''; })));
       body.push(['', 'Accuracy'].concat(M.D.map(d => stat(dayRows(t, d)).acc + '%')));
       sheets.push(xSheet('Matrix', t, p, head, body, { left: 2, color: (ri, ci) => { if (ci < 2) return null; const code = body[ri][0]; if (!code) return { b: 1 }; const r = M.cell[code + '|' + M.D[ci - 2]]; return r ? { bg: r.ok ? 'E8F7EE' : 'FDE8EE', c: r.ok ? '168250' : 'C8184A', b: 1 } : null; } })); }
-    const head = (p.kind === 'day' ? [] : ['Date']).concat(['Item code', 'Item', 'UOM', 'System', 'Physical', 'Difference', 'Result'], t === 'oa' ? ['Counted by'] : []);
-    const body = all.map(r => (p.kind === 'day' ? [] : [fmtLong(r.d)]).concat([r.code, r.name, r.uom, r.sys, r.phys, r.ok ? 0 : r.diff, r.ok ? 'Matched' : r.diff > 0 ? 'Excess' : 'Short'], t === 'oa' ? [((sessOf(r.c).people || [])[r.by] || {}).name || ''] : []));
-    const ri = head.indexOf('Result'); const det = xSheet(p.kind === 'day' ? 'Count' : 'Detailed', t, p, head, body, { color: (r, ci) => (ci === ri || ci === ri - 1) ? (body[r][ri] === 'Matched' ? { c: '168250', b: 1 } : { c: 'C8184A', b: 1 }) : null });
-    sheets.push(det); const fr = det.freeze + 1; if (body.length) sheets.push(searchSheet(t, p, { name: det.name, first: fr, last: fr + body.length - 1, heads: head, code: head.indexOf('Item code'), nm: head.indexOf('Item') }));
+    const cols = DZ(t).cols.filter(c => c.on && COLS[t].some(x => x[0] === c.k)), numv = (k, r) => k === 'sys' ? r.sysStock : k === 'exp' ? r.sys : k === 'phys' ? r.phys : k === 'diff' ? (r.ok ? 0 : r.diff) : valOf(t, k, r);
+    const head = (p.kind === 'day' ? [] : ['Date']).concat(cols.map(c => c.label)), R = p.kind === 'day' ? sortRows(t, all) : all;
+    const body = R.map(r => (p.kind === 'day' ? [] : [fmtLong(r.d)]).concat(cols.map(c => { const v = numv(c.k, r); return v == null ? '' : v; })));
+    const ri = head.indexOf((cols.find(c => c.k === 'res') || {}).label), di = head.indexOf((cols.find(c => c.k === 'diff') || {}).label);
+    const det = xSheet(p.kind === 'day' ? 'Count' : 'Detailed', t, p, head, body, { color: (r, ci) => (ci === ri || ci === di) && ci >= 0 ? (R[r] && R[r].ok ? { c: '168250', b: 1 } : { c: 'C8184A', b: 1 }) : null });
+    const ci = cols.findIndex(c => c.k === 'code'), ni = cols.findIndex(c => c.k === 'name'), off = p.kind === 'day' ? 0 : 1;
+    sheets.push(det); const fr = det.freeze + 1; if (body.length && S.rs.xlSearch !== false && ci >= 0) sheets.push(searchSheet(t, p, { name: det.name, first: fr, last: fr + body.length - 1, heads: head, code: ci + off, nm: ni >= 0 ? ni + off : ci + off }));
   } else if (t === 'ws') {
     const L = wsIn(p), head = ['Date', 'Gate pass no.', 'Copy', 'Sr no.', 'Mess', 'Representative', 'Emp code', 'Taken by', 'Vehicle', 'Mobile', 'In', 'Out', 'Gross KG', 'Drum KG', 'Net KG'];
     const body = L.map(w => [fmtLong(w.date), (w.gp && w.gp.no) || '', w.copy || 2, w.sr || '', w.mess, (S.ppl[w.rep] || {}).name || '', w.rep || '', w.taker || '', w.vehicle || '', w.mobile || '', w.inT || '', w.outT || '', nmb(w.gross), nmb(w.drum), wsNet(w)]);
@@ -223,17 +264,38 @@ function fileName(t, p, ext) { return T4[t].file + '_' + p.file + '.' + ext; }
 function pdfB64(t, p) { const doc = mkPdf(t, p); if (!doc) return null; let out = null; PDFCAP = d => { out = d.output('datauristring').split(',')[1]; }; pdfSave(doc, fileName(t, p, 'pdf')); PDFCAP = null; return out; }
 
 /* ---------- email ---------- */
-function mailSubject(t, p) { if (t === 'ex') { const s = summary('ex', p); return T4.ex.name + ' | ' + p.subj + ' | ' + s[0][1] + ' expired · ' + (s[1][1] + s[2][1]) + ' within 45 days | ' + (S.me.storeName || 'Ration Store'); } return T4[t].name + ' | ' + p.subj + ' | ' + (S.me.storeName || 'Ration Store'); }
-function sigHtml() { let pg = ''; try { pg = N && N.info ? JSON.parse(N.info()).pages || '' : ''; } catch (e) {} const base = location.protocol === 'https:' ? location.href.replace(/[?#].*$/, '').replace(/[^\/]*$/, '') : pg, logo = S.r2.logo || (base ? base + 'img/cu_logo.png' : ''), mob = base + 'img/mobile.png';
-  return '<table cellpadding="0" cellspacing="0" style="font-family:Arial,sans-serif;border-collapse:collapse;margin-top:6px"><tr><td style="background:#C8102E;padding:10px 12px;border-radius:8px 0 0 8px">' + (logo ? '<img src="' + esc(logo) + '" height="64" alt="CU">' : '<b style="color:#fff;font-size:18px">CU</b>') + '</td>' +
-    '<td style="padding:6px 14px;border:1px solid #eee;border-left:0;border-radius:0 8px 8px 0"><div style="font-size:16px;font-weight:bold;color:#1A1828">' + esc(S.me.name) + '</div><div style="font-size:12px;color:#444">' + esc(S.me.desig) + ' · ' + esc(S.me.emp) + '</div>' +
-    '<div style="height:1px;background:#C8102E;margin:6px 0;width:60px"></div><div style="font-size:12px;color:#444">' + esc(S.me.storeName || 'Ration Store') + ' · Chandigarh University</div><div style="font-size:12px;color:#444">' + (base ? '<img src="' + mob + '" height="12" style="vertical-align:middle"> ' : 'Mobile ') + '' + esc(S.me.mobile || '') + '</div></td></tr></table>'; }
-function mailText(t, p, files) { const sm = summary(t, p);
-  return 'Dear Sir,\n\nPlease find attached the ' + T4[t].name + (p.kind === 'month' ? ' month closing report for ' + monName(p.from.slice(0, 7)) : ' for ' + p.label) + '.\n\n' + sm.map(([k, v]) => k + ': ' + v).join('\n') + '\n\nAttached: ' + files.join(', ') + '\n\nThanks & Regards,\n' + S.me.name + '\n' + [S.me.desig, S.me.emp].filter(Boolean).join(' · ') + '\n' + (S.me.storeName || 'Ration Store') + ' · Chandigarh University\nMobile ' + (S.me.mobile || ''); }
+function MZ(t) { S.mz = S.mz || {}; const m = S.mz[t] = S.mz[t] || {}; const def = { subj: t === 'ex' ? ['task', 'date', 'expinfo', 'store'] : ['task', 'date', 'store'], greet: 'Dear Sir,', open: 'Please find attached the {task} for {date}.', band: true, cards: true, cardKeys: null, files: true, close: 'Thanks & Regards,', parts: true, sig: { logo: true, desig: true, emp: true, store: true, mobile: true, line: true } };
+  Object.keys(def).forEach(k => { if (m[k] === undefined) m[k] = JSON.parse(JSON.stringify(def[k])); }); return m; }
+const SUBJ = [['task', 'Task'], ['date', 'Date / range'], ['store', 'Ration Store'], ['expinfo', 'Expired · 45 days'], ['net', 'Net KG'], ['gp', 'Gate passes'], ['acc', 'Accuracy']];
+function mailSubject(t, p) { const all = tileDefs(t, p), tv = k => (all.find(x => x[0] === k) || [])[1];
+  const part = k => k === 'task' ? T4[t].name : k === 'date' ? p.subj : k === 'store' ? (S.me.storeName || 'Ration Store') : k === 'expinfo' && t === 'ex' ? tv('Expired') + ' expired · ' + ((tv('Within 15 days') || 0) + (tv('16–45 days') || 0)) + ' within 45 days' : k === 'net' && t === 'ws' ? tv('Net wastage KG') + ' KG net' : k === 'gp' && t === 'ws' ? tv('Gate passes') + ' gate passes' : k === 'acc' && (t === 'hv' || t === 'oa') ? tv('Inventory accuracy') + ' accuracy' : '';
+  return MZ(t).subj.map(part).filter(Boolean).join(' | '); }
+function fillT(str, t, p) { return String(str || '').replace(/\{task\}/g, T4[t].name).replace(/\{date\}/g, p.kind === 'month' ? 'the month of ' + monName(p.from.slice(0, 7)) : p.kind === 'day' ? fmtLong(p.from) : p.label).replace(/\{store\}/g, S.me.storeName || 'Ration Store'); }
+function sigHtml(o) { o = o || { logo: true, desig: true, emp: true, store: true, mobile: true, line: true }; let pg = ''; try { pg = N && N.info ? JSON.parse(N.info()).pages || '' : ''; } catch (e) {} const base = location.protocol === 'https:' ? location.href.replace(/[?#].*$/, '').replace(/[^\/]*$/, '') : pg, logo = (S.r2 && S.r2.logo) || (base ? base + 'img/cu_logo.png' : ''), mob = base ? base + 'img/mobile.png' : '', F = 'font-family:Arial,Helvetica,sans-serif;';
+  const dl = [o.desig ? S.me.desig : '', o.emp ? S.me.emp : ''].filter(Boolean).join(' · ');
+  return '<table cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;border:1px solid #ECEAF2;border-radius:14px;margin-top:8px"><tr>' +
+    (o.logo ? '<td style="background:#C8102E;border-radius:14px 0 0 14px;padding:14px 16px;text-align:center;vertical-align:middle">' + (logo ? '<img src="' + esc(logo) + '" height="70" alt="CU" style="display:block;height:70px">' : '<b style="color:#fff;font-size:20px">CU</b>') + '</td>' : '') +
+    '<td style="padding:12px 18px;' + F + 'vertical-align:middle"><div style="font-size:17px;font-weight:bold;color:#1A1828">' + esc(S.me.name) + '</div>' + (dl ? '<div style="font-size:12.5px;color:#4A4A55">' + esc(dl) + '</div>' : '') +
+    (o.line ? '<div style="height:2px;width:46px;background:#C8102E;margin:7px 0;font-size:0;line-height:0">&nbsp;</div>' : '<div style="height:6px;font-size:0">&nbsp;</div>') + (o.store ? '<div style="font-size:12.5px;color:#4A4A55">' + esc(S.me.storeName || 'Ration Store') + ' · Chandigarh University</div>' : '') +
+    (o.mobile && S.me.mobile ? '<div style="margin-top:5px"><span style="display:inline-block;background:#FDECEF;color:#A80E28;border-radius:99px;padding:3px 10px;font-size:12px;font-weight:bold">' + (mob ? '<img src="' + mob + '" height="12" style="height:12px;vertical-align:-2px;margin-right:4px">' : '') + esc(S.me.mobile) + '</span></div>' : '') + '</td></tr></table>'; }
+function mailText(t, p, files) { const m = MZ(t), sm = summary(t, p, m.cardKeys);
+  return m.greet + '\n\n' + fillT(m.open, t, p) + '\n\n' + (m.cards ? sm.map(([k, v]) => k + ': ' + v).join('\n') + '\n\n' : '') + (m.files ? 'Attached: ' + files.join(', ') + '\n\n' : '') + m.close + '\n' + S.me.name + '\n' + [m.sig.desig ? S.me.desig : '', m.sig.emp ? S.me.emp : ''].filter(Boolean).join(' · ') + (m.sig.store ? '\n' + (S.me.storeName || 'Ration Store') + ' · Chandigarh University' : '') + (m.sig.mobile ? '\nMobile ' + (S.me.mobile || '') : ''); }
 function mailHtml(t, p, files) {
-  const sm = summary(t, p), line = p.kind === 'day' ? 'Please find attached the ' + T4[t].name + ' for ' + p.label + '.' : p.kind === 'month' ? 'Please find attached the ' + T4[t].name + ' month closing report for ' + monName(p.from.slice(0, 7)) + '.' : 'Please find attached the ' + T4[t].name + ' for ' + p.label + '.';
-  return '<div style="font-family:Arial,sans-serif;font-size:14px;color:#1A1828">Dear Sir,<br><br>' + esc(line) + '<br><br><table cellpadding="6" style="border-collapse:collapse;font-size:13px">' +
-    sm.map(([k, v]) => '<tr><td style="border:1px solid #E6E4EE;color:#555">' + esc(k) + '</td><td style="border:1px solid #E6E4EE;font-weight:bold">' + esc(v) + '</td></tr>').join('') + '</table><br>Attached: ' + files.map(f => esc(f)).join(', ') + '<br><br>Thanks &amp; Regards,<br>' + sigHtml() + '</div>';
+  const m = MZ(t), sm = summary(t, p, m.cardKeys), F = 'font-family:Arial,Helvetica,sans-serif;', INKc = '#1A1828', GRc = '#6B6F76', tops = ['#1A1828', '#2BB673', '#E0245E', '#E8A33D'];
+  const valCol = k => /^Matched$/.test(k) ? '#168250' : /^(Mismatch|Expired)$/.test(k) ? '#C8184A' : /^Within 15/.test(k) ? '#BE640A' : INKc;
+  const kind = p.kind === 'day' ? 'Daily' : p.kind === 'month' ? 'Month closing' : p.kind === 'range' ? 'Custom range' : 'Part ' + (p.kind === 'p1' ? '1–10' : p.kind === 'p2' ? '11–20' : '21–end');
+  const wd = iso => ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][new Date(iso + 'T00:00:00').getDay()];
+  const when = p.kind === 'day' ? wd(p.from) + ', ' + fmtLong(p.from) : fmtLong(p.from) + ' – ' + fmtLong(p.to);
+  const extra = (t === 'hv' || t === 'oa') && p.kind !== 'day' ? ' · ' + perDates(p).filter(d => dayRows(t, d).length).length + ' days counted' : '';
+  const short = T4[t].name.replace('High Value Articles ', 'High Value ').replace('Other Articles Daily ', 'Other Articles ');
+  const line = fillT(m.open, t, p);
+  let h = '<div style="' + F + 'font-size:14px;color:' + INKc + ';line-height:1.55">' + esc(m.greet) + '<br>' + esc(line) + '<br><br>';
+  if (m.band) h += '<table cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;background:#F4F3F9;border-radius:12px;margin:2px 0 14px"><tr><td style="width:6px;background:' + (p.kind === 'month' ? INKc : '#E8A33D') + ';border-radius:12px 0 0 12px;font-size:0">&nbsp;</td><td style="padding:10px 18px 10px 14px;' + F + '"><div style="font-size:15px;font-weight:bold;color:' + INKc + '">' + esc(short + ' · ' + kind) + '</div><div style="font-size:12.5px;color:' + GRc + '">' + esc(when + ' · ' + (S.me.storeName || 'Ration Store') + extra) + '</div></td></tr></table>';
+  if (m.cards) h += '<div style="margin:0 0 8px">' + sm.map(([k, v], i) => '<div style="display:inline-block;vertical-align:top;width:128px;margin:0 8px 8px 0;border:1px solid #E6E4EE;border-top:3px solid ' + tops[i % 4] + ';border-radius:10px;padding:8px 12px 9px;' + F + '"><div style="font-size:11.5px;color:' + GRc + ';white-space:nowrap;overflow:hidden">' + esc(k) + '</div><div style="font-size:19px;font-weight:bold;color:' + valCol(k) + '">' + esc(v) + '</div></div>').join('') + '</div>';
+  if (m.parts && (t === 'hv' || t === 'oa') && p.kind === 'month') { const parts = ['p1', 'p2', 'p3'].map(k => perOf(k, p.from)), th = 'background:' + INKc + ';color:#fff;padding:6px 14px;font-weight:bold;', td = 'border:1px solid #E6E4EE;padding:6px 14px;';
+    h += '<table cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;margin:0 0 14px;' + F + 'font-size:12.5px"><tr><td style="' + th + '">Part</td>' + parts.map(q => '<td style="' + th + 'text-align:center">' + pad(P(q.from).d) + '–' + pad(P(q.to).d) + '</td>').join('') + '</tr><tr><td style="' + td + '">Accuracy</td>' + parts.map(q => { const rows = perDates(q).flatMap(d => dayRows(t, d)); return '<td style="' + td + 'text-align:center">' + (rows.length ? stat(rows).acc + '%' : '–') + '</td>'; }).join('') + '</tr></table>'; }
+  if (m.files) h += '<div style="margin:0 0 10px">' + files.map(f => { const x = /\.xlsx$/i.test(f); return '<div style="display:inline-block;margin:0 8px 8px 0;border:1px solid #E6E4EE;border-radius:10px;padding:7px 12px 7px 8px;' + F + 'font-size:12.5px;white-space:nowrap"><span style="display:inline-block;background:' + (x ? '#1E8E3E' : '#C8184A') + ';color:#fff;font-size:9px;font-weight:bold;border-radius:4px;padding:5px 4px;margin-right:8px;vertical-align:middle">' + (x ? 'XLS' : 'PDF') + '</span>' + esc(f) + '</div>'; }).join('') + '</div>';
+  return h + esc(m.close) + '<br>' + sigHtml(m.sig) + '</div>';
 }
 
 /* ---------- send centre ---------- */

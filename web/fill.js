@@ -1857,6 +1857,7 @@
     try {
       var gh = btn(/go\s*to\s*home/i); if (gh) { gh.click(); G.busy = false; setTimeout(run, 2500); return; }
       if (onLogin()) { await login(j); G.busy = false; setTimeout(run, 2500); return; }
+      if (j.kind === 'logintest') { var z = job(); z.phase = 'done'; put(z); ev('gpLoginOk', { url: location.pathname }); show('Login works.', [['Back to app', function () { B.backApp && B.backApp(); }]]); G.busy = false; return; }
       var want = j.url ? new URL(j.url).pathname : ''; if (want && location.pathname.toLowerCase() !== want.toLowerCase()) { location.href = j.url; G.busy = false; setTimeout(run, 3000); return; }
       await sleep(1500);
       if (j.kind === 'gp') await doGp(j); else if (j.kind === 'st') await doStatus(j); else if (j.kind === 'appr') await doApprove(j); else if (j.kind === 'who') await doWho(j); else if (j.kind === 'find') await doFind(j);
