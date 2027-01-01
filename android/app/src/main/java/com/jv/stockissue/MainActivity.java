@@ -653,9 +653,47 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
+    WebView gmailView; ValueCallback<Uri[]> gmailCb; String gmailPend = null;
+    static final String GMAIL_HOME = "https://mail.google.com/mail/u/0/";
+    /* Org Gmail lives in its own profile: no bridge to the app, no phone storage, only the files the app prepared for this email. */
+    void openGmail(String json) {
+        if (gmailView == null) {
+            WebView w = new WebView(this);
+            try { if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) { ProfileStore.getInstance().getOrCreateProfile("orgmail"); WebViewCompat.setProfile(w, "orgmail"); } } catch (Throwable ignored) { }
+            WebSettings s = w.getSettings(); s.setJavaScriptEnabled(true); s.setDomStorageEnabled(true); s.setAllowFileAccess(false); s.setAllowContentAccess(false); s.setGeolocationEnabled(false);
+            s.setUserAgentString(DESKTOP_UA); s.setUseWideViewPort(true); s.setLoadWithOverviewMode(true); s.setSupportZoom(true); s.setBuiltInZoomControls(true); s.setDisplayZoomControls(false);
+            w.setWebViewClient(new WebViewClient() {
+                @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) { String hst = r.getUrl().getHost(); if (hst != null && (hst.endsWith("google.com") || hst.endsWith("googleusercontent.com") || hst.endsWith("gstatic.com"))) return false; openExternal(r.getUrl().toString()); return true; }
+                @Override public void onPageFinished(WebView v, String url) { fillGmailBody(); }
+            });
+            w.setWebChromeClient(new WebChromeClient() {
+                @Override public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams p) {
+                    File d = new File(getCacheDir(), "mail"); File[] fs = d.listFiles(); java.util.ArrayList<Uri> L = new java.util.ArrayList<>();
+                    if (fs != null) for (File f : fs) { try { L.add(FileProvider.getUriForFile(MainActivity.this, "com.jv.stockissue.files", f)); } catch (Exception ignored) { } }
+                    if (L.isEmpty()) { toast("No files prepared for this email."); cb.onReceiveValue(null); return true; }
+                    cb.onReceiveValue(L.toArray(new Uri[0])); toast(L.size() + (L.size() == 1 ? " file attached" : " files attached")); return true;
+                }
+            });
+            root.addView(w, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            gmailView = w;
+        }
+        String u = GMAIL_HOME; gmailPend = null;
+        if (json != null) { try { JSONObject o = new JSONObject(json);
+            u = GMAIL_HOME + "?view=cm&fs=1&tf=1&to=" + Uri.encode(o.optString("to")) + "&cc=" + Uri.encode(o.optString("cc")) + "&su=" + Uri.encode(o.optString("subject"));
+            gmailPend = o.optString("html", ""); } catch (Exception ignored) { } }
+        gmailView.setVisibility(View.VISIBLE); gmailView.bringToFront(); gmailView.loadUrl(u);
+    }
+    void fillGmailBody() {
+        if (gmailView == null || gmailPend == null || gmailPend.isEmpty()) return;
+        String js = "(function(H){var n=0;var t=setInterval(function(){n++;var b=document.querySelector('div[aria-label=\\'Message Body\\'][contenteditable=true],div[g_editable=true][contenteditable=true],div.editable[contenteditable=true]');" +
+            "if(b&&!b.getAttribute('data-jv')){b.setAttribute('data-jv','1');b.innerHTML=H;b.dispatchEvent(new Event('input',{bubbles:true}));clearInterval(t);}if(n>120)clearInterval(t);},500);})(" + JSONObject.quote(gmailPend) + ")";
+        gmailView.evaluateJavascript(js, null);
+    }
+
     void show(String which) {
         if ("app".equals(which)) appView.bringToFront();
         else { WebView w = "mgr".equals(which) ? mgrView : siteView; w.bringToFront(); cover.bringToFront(); shield.bringToFront(); if (loadBar != null) loadBar.bringToFront(); }
+        if (gmailView != null) gmailView.setVisibility(View.GONE);
         siteView.setVisibility("emp".equals(which) ? View.VISIBLE : View.GONE);
         mgrView.setVisibility("mgr".equals(which) ? View.VISIBLE : View.GONE);
         appView.setVisibility("app".equals(which) ? View.VISIBLE : View.GONE);
@@ -735,6 +773,7 @@ public class MainActivity extends AppCompatActivity {
             authenticate(() -> { prefs.edit().putBoolean("spy_on", false).putBoolean("fun_emp", false).apply(); kittyHide(); siteView.evaluateJavascript("window.JVFill&&window.JVFill.authOk('door')", null); backToApp(); }, () -> { });
             return;
         }
+        if (gmailView != null && gmailView.getVisibility() == View.VISIBLE) { if (gmailView.canGoBack() && !String.valueOf(gmailView.getUrl()).contains("view=cm")) gmailView.goBack(); else { gmailView.setVisibility(View.GONE); show("app"); } return; }
         if (siteView.getVisibility() == View.VISIBLE || mgrView.getVisibility() == View.VISIBLE) { backToApp(); return; }
         appView.evaluateJavascript("(window.jvBack&&window.jvBack())?'1':'0'", v -> {
             if (!"\"1\"".equals(v)) finish();
@@ -821,20 +860,48 @@ public class MainActivity extends AppCompatActivity {
         @JavascriptInterface public void progressClear() { runOnUiThread(() -> { try { if (svcOn) { stopService(new Intent(MainActivity.this, JobService.class)); svcOn = false; } NotificationManagerCompat.from(MainActivity.this).cancel(77); } catch (Exception ignored) { } }); }
         @JavascriptInterface public void setFullscreen(boolean on) { runOnUiThread(() -> setFull(on)); }
         @JavascriptInterface public void keepAwake(boolean on) { runOnUiThread(() -> { if (on) getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); else getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); }); }
+        @JavascriptInterface public String getCred2() {
+            if ("app".equals(who)) return "";
+            try { String k = who + "2"; String u = prefs.getString("cu_" + k, ""); String p = prefs.getString("cp_" + k, "");
+                if (u.isEmpty() || p.isEmpty()) { u = prefs.getString("cu_" + who, ""); p = prefs.getString("cp_" + who, ""); }
+                JSONObject o = new JSONObject(); o.put("u", u); o.put("p", p); o.put("auto", true); return o.toString(); } catch (Exception e) { return ""; }
+        }
+        @JavascriptInterface public String gpGet() { return prefs.getString("gp_job", ""); }
+        @JavascriptInterface public void gpSet(String j) { prefs.edit().putString("gp_job", j == null ? "" : j).apply(); }
+        @JavascriptInterface public void gpStart(String j) {
+            if (!"app".equals(who)) return;
+            String w = "emp", u = "";
+            try { JSONObject o = new JSONObject(j); w = "mgr".equals(o.optString("who")) ? "mgr" : "emp"; u = o.optString("url", ""); } catch (Exception ignored) { }
+            prefs.edit().putString("gp_job", j).apply();
+            final String fw = w, fu = u;
+            runOnUiThread(() -> { show(fw); WebView v = "mgr".equals(fw) ? mgrView : siteView; if (fu.startsWith("https://")) v.loadUrl(fu); });
+        }
+        @JavascriptInterface public void backApp() { runOnUiThread(MainActivity.this::backToApp); }
+        @JavascriptInterface public boolean mailFiles(String json) {
+            if (!"app".equals(who)) return false;
+            try { File d = new File(getCacheDir(), "mail"); if (d.exists()) { File[] old = d.listFiles(); if (old != null) for (File f : old) f.delete(); } d.mkdirs();
+                org.json.JSONArray a = new org.json.JSONArray(json == null ? "[]" : json);
+                for (int i = 0; i < a.length(); i++) { JSONObject o = a.getJSONObject(i); String nm = o.optString("name", "file").replaceAll("[^A-Za-z0-9._\\- ]", "_");
+                    byte[] b = android.util.Base64.decode(o.optString("b64", ""), android.util.Base64.DEFAULT);
+                    try (java.io.FileOutputStream fo = new java.io.FileOutputStream(new File(d, nm))) { fo.write(b); } }
+                return true; } catch (Exception e) { return false; }
+        }
+        @JavascriptInterface public void gmailCompose(String json) { if ("app".equals(who)) runOnUiThread(() -> openGmail(json)); }
+        @JavascriptInterface public void gmailOpen() { if ("app".equals(who)) runOnUiThread(() -> openGmail(null)); }
         @JavascriptInterface public String getCred() {
             if ("app".equals(who)) return "";
             try { JSONObject o = new JSONObject(); o.put("u", prefs.getString("cu_" + who, "")); o.put("p", prefs.getString("cp_" + who, "")); o.put("auto", prefs.getBoolean("ca_" + who, true)); return o.toString(); } catch (Exception e) { return ""; }
         }
         @JavascriptInterface public void setCred(String forWho, String u, String p, boolean auto) {
             if (!"app".equals(who)) return;
-            if (!"emp".equals(forWho) && !"mgr".equals(forWho)) return;
+            if (!"emp".equals(forWho) && !"mgr".equals(forWho) && !"emp2".equals(forWho) && !"mgr2".equals(forWho)) return;
             String pw = "__keep__".equals(p) ? prefs.getString("cp_" + forWho, "") : (p == null ? "" : p);
             prefs.edit().putString("cu_" + forWho, u == null ? "" : u).putString("cp_" + forWho, pw).putBoolean("ca_" + forWho, auto).apply();
         }
         @JavascriptInterface public String credInfo() {
             if (!"app".equals(who)) return "{}";
             try { JSONObject o = new JSONObject();
-                for (String w : new String[]{"emp", "mgr"}) { JSONObject x = new JSONObject(); x.put("u", prefs.getString("cu_" + w, "")); x.put("has", prefs.getString("cp_" + w, "").length() > 0); x.put("auto", prefs.getBoolean("ca_" + w, true)); o.put(w, x); }
+                for (String w : new String[]{"emp", "mgr", "emp2", "mgr2"}) { JSONObject x = new JSONObject(); x.put("u", prefs.getString("cu_" + w, "")); x.put("has", prefs.getString("cp_" + w, "").length() > 0); x.put("auto", prefs.getBoolean("ca_" + w, true)); o.put(w, x); }
                 return o.toString(); } catch (Exception e) { return "{}"; }
         }
         @JavascriptInterface public String targetUrl() { return url(who); }

@@ -984,8 +984,10 @@ function startReturnJob(r) {
   if (!N) { toast('Open this inside the JV StoreOps app to fill CUIMS.'); return; }
   N.startJob(jobJson(job));
 }
-function retPrefix(iso) { const p = String(iso || today()).split('-'); return 'R-' + p[2] + p[1] + '-'; }
-const RET_RE = /^R-\d{4}-\d{2,3}$/i;
+function yrLetter(y) { return String.fromCharCode(65 + (((Number(y) - 2001) % 26) + 26) % 26); }
+function numCore(iso) { const p = iso && /^\d{4}-\d{2}-\d{2}$/.test(iso) ? P(iso) : null, d = new Date(); const y = p ? p.y : d.getFullYear(), m = p ? p.m : d.getMonth() + 1, dd = p ? p.d : d.getDate(); return pad(m) + yrLetter(y) + pad(dd); }
+function retPrefix(iso) { return 'R-' + numCore(iso || today()) + '-'; }
+const RET_RE = /^R-(\d{4}|\d{2}[A-Z]\d{2})-\d{2,}$/i;
 function nextReturnNo(iso, alsoUsed) {
   const pre = retPrefix(iso), used = new Set(S.returns.map(r => String(r.no).toUpperCase()).concat((alsoUsed || []).map(x => String(x).toUpperCase())));
   let max = 0; used.forEach(n => { if (n.startsWith(pre)) { const m = n.slice(pre.length).match(/^(\d+)$/); if (m) max = Math.max(max, +m[1]); } });
@@ -1241,7 +1243,7 @@ const XLW = (() => {
       const bd = s.bd ? '<border>' + ['left', 'right', 'top', 'bottom'].map(k => s.bd[k] ? '<' + k + ' style="' + s.bd[k][0] + '"><color rgb="' + hex(s.bd[k][1]) + '"/></' + k + '>' : '<' + k + '/>').join('') + '<diagonal/></border>' : null;
       let nf = 0; if (s.nf) { const j = fmts.indexOf(s.nf); nf = 164 + (j < 0 ? (fmts.push(s.nf) - 1) : j); }
       const al = s.h || s.v || s.wrap || s.ind ? '<alignment' + (s.h ? ' horizontal="' + s.h + '"' : '') + ' vertical="' + (s.v || 'center') + '"' + (s.wrap ? ' wrapText="1"' : '') + (s.ind ? ' indent="' + s.ind + '"' : '') + '/>' : '<alignment vertical="center"/>';
-      const x = '<xf numFmtId="' + nf + '" fontId="' + idx(fonts, f) + '" fillId="' + (fi ? idx(fills, fi) : 0) + '" borderId="' + (bd ? idx(borders, bd) : 0) + '" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"' + (nf ? ' applyNumberFormat="1"' : '') + '>' + al + '</xf>';
+      const x = '<xf numFmtId="' + nf + '" fontId="' + idx(fonts, f) + '" fillId="' + (fi ? idx(fills, fi) : 0) + '" borderId="' + (bd ? idx(borders, bd) : 0) + '" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"' + (nf ? ' applyNumberFormat="1"' : '') + (s.unlock ? ' applyProtection="1"' : '') + '>' + al + (s.unlock ? '<protection locked="0"/>' : '') + '</xf>';
       xfs.push(x); return keys[k] = xfs.length - 1; }
     function xml() { return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
       (fmts.length ? '<numFmts count="' + fmts.length + '">' + fmts.map((f, i) => '<numFmt numFmtId="' + (164 + i) + '" formatCode="' + esc(f) + '"/>').join('') + '</numFmts>' : '') +
@@ -1263,6 +1265,7 @@ const XLW = (() => {
         else x += '<c r="' + ref + '"' + s + ' t="inlineStr"><is><t xml:space="preserve">' + esc(c.v) + '</t></is></c>'; });
       x += '</row>'; });
     x += '</sheetData>';
+    if (sh.protect || (typeof S !== 'undefined' && S.rs && S.rs.xlLock !== false)) x += '<sheetProtection sheet="1" objects="1" scenarios="1" formatColumns="0" formatRows="0" sort="0" autoFilter="0"/>';
     if (sh.filter) x += '<autoFilter ref="' + sh.filter + '"/>';
     if (sh.merges && sh.merges.length) x += '<mergeCells count="' + sh.merges.length + '">' + sh.merges.map(m => '<mergeCell ref="' + m + '"/>').join('') + '</mergeCells>';
     x += '<pageMargins left="0.4" right="0.4" top="0.5" bottom="0.6" header="0.3" footer="0.3"/><pageSetup paperSize="9" orientation="' + (sh.landscape ? 'landscape' : 'portrait') + '" fitToWidth="1" fitToHeight="0"/>';
@@ -2999,7 +3002,7 @@ function renderDrawer() {
   if (!ui.drawer) { el.innerHTML = ''; return; }
   const item = (a, label, sub, d, v) => '<button class="ditem" data-a="' + a + '"' + (v ? ' data-v="' + v + '"' : '') + '><span class="dic"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + d + '</svg></span><span><b>' + label + '</b><span>' + sub + '</span></span></button>';
   el.innerHTML = '<div class="dbg" data-a="drawerClose"></div><aside class="dpanel" role="dialog" aria-label="Menu"><div class="dhead"><img src="icon.png" alt=""><div><b>JV StoreOps</b><span>Built by ' + esc(S.me.builder || S.me.name || 'JV') + '</span></div></div>' +
-    '<div class="dsect">Tools</div>' +
+    '<div class="dsect">Tools</div>' + (window.XD ? XD(item) : '') +
     item('empOpen', 'Employee Cycle Count', 'Staff count on paper · rounds', '<circle cx="9" cy="8" r="3.2"/><path d="M3.5 19c.6-3 2.8-4.6 5.5-4.6s4.9 1.6 5.5 4.6"/><path d="M16 6.5h5M16 10h5M17 13.5h4"/>') +
     item('dCount', 'Daily Count Cycle', 'Your count list, physical vs system', '<path d="M9 11l3 3 8-8"/><path d="M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9"/>') +
     item('zwOpen', 'Zero-stock watch', 'Order-only articles that should be zero', '<circle cx="12" cy="12" r="8"/><path d="M6.5 17.5l11-11"/>') +
@@ -3328,7 +3331,7 @@ async function loadBackups() {
 function reqTaken(req) { req = String(req || '').trim(); return !!req && S.lines.some(l => l.req === req && l.status !== 'dropped'); }
 function reqFree(req) { req = String(req || '').trim(); if (!req || reqTaken(req)) return; const gone = new Set(S.lines.filter(l => l.req === req).map(l => l.id)); if (!gone.size) return;
   S.lines = S.lines.filter(l => !gone.has(l.id)); S.entries.forEach(e => { e.items = (e.items || []).filter(i => !gone.has(i.lineId)); }); if (S.paper) delete S.paper[req]; }
-function reqPre(iso) { const p = iso && /^\d{4}-\d{2}-\d{2}$/.test(iso) ? P(iso) : null, d = new Date(); return p ? pad(p.d) + pad(p.m) + '-' : pad(d.getDate()) + pad(d.getMonth() + 1) + '-'; }
+function reqPre(iso) { return numCore(iso) + '-'; }
 function nextReqNo(iso) { return nextReqNoFrom([], iso); }
 function nrHits() {
   const f = ui.form; const hits = itemHits(f.q, new Set(f.items.map(x => x.code)), 8);
@@ -3891,7 +3894,7 @@ function vRep() {
 function render() {
   const app = document.getElementById('app');
   const y = window.scrollY;
-  app.innerHTML = appBar() + (S.testMode ? '<div class="testbar"><span><b>TEST MODE</b> · your real data is safe and hidden. Cloud backup is paused. Entries submitted on CUIMS are still real.</span><button class="btn sm" data-a="testToggle">Exit</button></div>' : '') + (ui.view === 'alerts' ? vAlerts() : ui.view === 'linkReview' ? vLinkReview() : ui.view === 'vreport' ? vReport() : ui.view === 'vreports' ? vReportList() : ui.view === 'countList' ? vCountList() : ui.view === 'manage' ? vManage() : ui.view === 'stock' ? vStock() : ui.view === 'cons' ? vCons() : ui.view === 'arts' ? vArts() : ui.view === 'check' ? vCheck() : ui.view === 'done' ? vDone() : ui.view === 'expiry' ? vExpiry() : ui.view === 'zwatch' ? vZeroWatch() : ui.view === 'erp' ? vErp() : ui.view === 'zwRules' ? vZwRules() : ui.view === 'countStart' ? vCountStart() : ui.view === 'emp' ? vEmp() : ui.view === 'empStaff' ? vEmpStaff() : ui.view === 'empIgnore' ? vEmpIgnore() : ui.view === 'empSess' ? vEmpSess() : ui.view === 'empLog' ? vEmpLog() : ui.view === 'count' ? vCount() : ui.view === 'countLog' ? vCountLog() : ui.view === 'taskLog' ? vTaskLog() : ui.view === 'req' ? vReq() : ({ home: vDash, iss: vIss, pend: vIssPend, ret: vRet, stock: vStk, reg: vRep, find: vFind, set: vSet })[ui.tab]());
+  app.innerHTML = appBar() + (S.testMode ? '<div class="testbar"><span><b>TEST MODE</b> · your real data is safe and hidden. Cloud backup is paused. Entries submitted on CUIMS are still real.</span><button class="btn sm" data-a="testToggle">Exit</button></div>' : '') + (window.XV && ui.view && XV[ui.view] ? XV[ui.view]() : ui.view === 'alerts' ? vAlerts() : ui.view === 'linkReview' ? vLinkReview() : ui.view === 'vreport' ? vReport() : ui.view === 'vreports' ? vReportList() : ui.view === 'countList' ? vCountList() : ui.view === 'manage' ? vManage() : ui.view === 'stock' ? vStock() : ui.view === 'cons' ? vCons() : ui.view === 'arts' ? vArts() : ui.view === 'check' ? vCheck() : ui.view === 'done' ? vDone() : ui.view === 'expiry' ? vExpiry() : ui.view === 'zwatch' ? vZeroWatch() : ui.view === 'erp' ? vErp() : ui.view === 'zwRules' ? vZwRules() : ui.view === 'countStart' ? vCountStart() : ui.view === 'emp' ? vEmp() : ui.view === 'empStaff' ? vEmpStaff() : ui.view === 'empIgnore' ? vEmpIgnore() : ui.view === 'empSess' ? vEmpSess() : ui.view === 'empLog' ? vEmpLog() : ui.view === 'count' ? vCount() : ui.view === 'countLog' ? vCountLog() : ui.view === 'taskLog' ? vTaskLog() : ui.view === 'req' ? vReq() : ({ home: vDash, iss: vIss, pend: vIssPend, ret: vRet, stock: vStk, reg: vRep, find: vFind, set: vSet })[ui.tab]());
   document.querySelector('#tabs .in').innerHTML = TABS.map(([k, l]) => '<button data-a="tab" data-v="' + k + '" class="' + ((ui.tab === k || TAB_OF[ui.tab] === k) && !ui.view ? 'on' : '') + '" aria-label="' + l + '"><span class="nic">' + ICON[k] + '</span><span class="nl">' + l + '</span></button>').join('');
   renderDrawer();
   paintSync();
@@ -3904,7 +3907,7 @@ function renderSheet() {
   const el = document.getElementById('sheet');
   if (!ui.sheet) { el.innerHTML = ''; return; }
   const k = ui.sheet.kind;
-  const body = k === 'syncInfo' ? safeSh(shSyncInfo) : k === 'dash' ? safeSh(shDash) : k === 'late' ? shLate() : k === 'batches' ? shBatches() : k === 'empCp' ? shEmpCp() : k === 'empZoom' ? '<div class="row"><h2>Signed sheet</h2><button class="btn sm ghost" data-a="closeSheet">Close</button></div><img src="' + esc(ui.sheet.src) + '" style="width:100%;border-radius:14px">' : k === 'zwAdd' ? shZwAdd() : k === 'link' ? shLink() : k === 'retBatch' ? shRetBatch() : k === 'paperDay' ? shPaperDay() : k === 'manReq' ? shManReq() : k === 'mslips' ? shMslips() : k === 'reqStatus' ? shReqStatus() : k === 'corr' ? shCorr() : k === 'batch' ? shBatch() : k === 'newReq' ? shNewReq() : k === 'export' ? shExport() : k === 'erpArt' ? shErpArt() : k === 'erpStock' ? shErpStock() : k === 'zrImp' ? shZrImp() : k === 'rai' ? shRai() : k === 'artHist' ? shArtHist() : k === 'rcvFind' ? shRcvFind() : k === 'empXl' ? shEmpXl() : k === 'pdfPrev' ? shPdfPrev() : k === 'cadd' ? shCountAdd() : k === 'rcorr' ? shRcorr() : k === 'signPad' ? shSignPad() : k === 'signPrev' ? shSignPrev() : k === 'crop' ? shCrop() : k === 'backups' ? shBackups() : k === 'start' ? shStart() : k === 'upload' ? shUpload() : k === 'entry' ? shEntry() : k === 'return' ? shReturn() : k === 'editReq' ? shEditReq() : k === 'bulk' ? shBulk() : k === 'mark' ? shMark() : '';
+  const body = (window.XS && XS[k]) ? safeSh(XS[k]) : k === 'syncInfo' ? safeSh(shSyncInfo) : k === 'dash' ? safeSh(shDash) : k === 'late' ? shLate() : k === 'batches' ? shBatches() : k === 'empCp' ? shEmpCp() : k === 'empZoom' ? '<div class="row"><h2>Signed sheet</h2><button class="btn sm ghost" data-a="closeSheet">Close</button></div><img src="' + esc(ui.sheet.src) + '" style="width:100%;border-radius:14px">' : k === 'zwAdd' ? shZwAdd() : k === 'link' ? shLink() : k === 'retBatch' ? shRetBatch() : k === 'paperDay' ? shPaperDay() : k === 'manReq' ? shManReq() : k === 'mslips' ? shMslips() : k === 'reqStatus' ? shReqStatus() : k === 'corr' ? shCorr() : k === 'batch' ? shBatch() : k === 'newReq' ? shNewReq() : k === 'export' ? shExport() : k === 'erpArt' ? shErpArt() : k === 'erpStock' ? shErpStock() : k === 'zrImp' ? shZrImp() : k === 'rai' ? shRai() : k === 'artHist' ? shArtHist() : k === 'rcvFind' ? shRcvFind() : k === 'empXl' ? shEmpXl() : k === 'pdfPrev' ? shPdfPrev() : k === 'cadd' ? shCountAdd() : k === 'rcorr' ? shRcorr() : k === 'signPad' ? shSignPad() : k === 'signPrev' ? shSignPrev() : k === 'crop' ? shCrop() : k === 'backups' ? shBackups() : k === 'start' ? shStart() : k === 'upload' ? shUpload() : k === 'entry' ? shEntry() : k === 'return' ? shReturn() : k === 'editReq' ? shEditReq() : k === 'bulk' ? shBulk() : k === 'mark' ? shMark() : '';
   const sc = el.querySelector('.sheet') ? el.querySelector('.sheet').scrollTop : 0;
   el.innerHTML = '<div class="sheetbg" data-a="bgClose"><div class="sheet" role="dialog" aria-modal="true">' + body + '</div></div>';
   el.querySelector('.sheet').scrollTop = sc;
@@ -4003,6 +4006,7 @@ function artsList() {
   if (A.store) L = L.filter(x => x.l.store === A.store);
   if (A.st !== 'all') L = L.filter(x => A.st === 'ready' ? x.k === 'issue' : A.st === 'wait' ? (x.k === 'short' || x.k === 'missing') : x.k === A.st);
   if (q) L = L.filter(x => (x.l.code + ' ' + itemName(x.l.code) + ' ' + x.l.store + ' ' + x.l.req).toUpperCase().includes(q));
+  if (window.artsXFilter) { const r = artsXFilter(L); if (r) return r; }
   return sortBy(L, getSort('arts'), x => ({ req: x.l.req, store: x.l.store, date: x.l.date, ready: x.k === 'issue' ? 1 : 0, size: x.l.qty }));
 }
 function artsDay() { const A = ui.arts || {}; const d = new Date(); d.setHours(12); const off = k => { const x = new Date(d); x.setDate(d.getDate() + k); return isoOf(x); };
@@ -4082,7 +4086,7 @@ function vArts() {
   h += '<div class="seg">' + [['all', 'All'], ['ready', 'Ready'], ['wait', 'Short'], ['hold', 'On hold']].map(([k, l]) => '<button data-a="artsSt" data-v="' + k + '" class="' + (A.st === k ? 'on' : '') + '">' + l + '</button>').join('') + '</div>';
   h += '<label class="chk catTog"><input type="checkbox" data-a="artsCatOn"' + (S.artsCat ? ' checked' : '') + '> Show in sections: ' + ARTS_CATS.map(x => x[1]).join(' · ') + '</label>';
   h += '<div class="grid2">' + pickBtn('artsStore', { title: 'Store', search: true, full: true, opts: [['', 'All stores']].concat(stores.map(x => [x, x])), val: A.store, set: v => { A.store = v; render(); } }) + sortPick('arts') + '</div>';
-  h += '<div id="artsres">' + artsResults() + '</div>';
+  h += (window.artsXHtml ? artsXHtml() : '') + '<div id="artsres">' + artsResults() + '</div>';
   h += '<button class="btn" data-a="artsExport">Download this list (PDF or Excel)</button>';
   h += '</main>';
   if (selN) h += '<div class="selbar"><b>' + selN + ' selected</b><button class="btn sm" data-a="artsBHold">Hold</button><button class="btn sm" data-a="artsBRel">Release</button><button class="btn sm danger" data-a="artsBDel">Remove</button><button class="xbtn" data-a="artsBClear" aria-label="Clear selection">' + ico('x', 16) + '</button></div>';
@@ -4797,6 +4801,7 @@ document.addEventListener('click', async ev => {
   const _busy = BUSY[a];
   if (_busy && !(ui.locked && GUARDED.has(a))) { loader(true, _busy); await new Promise(r => setTimeout(r, 40)); }
   try {
+  if (window.XA && XA[a]) { await XA[a](v, t, ev); return; }
   switch (a) {
     case 'tab': if (v === 'reg' && ui.tab !== 'reg') ui.reg.type = 'issue'; ui.tab = v; ui.view = null; if (v === 'set') ui.setPage = null; render(); window.scrollTo(0, 0); break;
     case 'goSet': ui.tab = 'set'; ui.view = null; ui.setPage = null; render(); window.scrollTo(0, 0); break;

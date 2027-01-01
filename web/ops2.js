@@ -1,0 +1,421 @@
+/* JV StoreOps 36.6 – four daily tasks: reports (daily, parts, month closing), send centre with approval,
+   wastage + gate pass automation, manager approval, expiry tracker. Layout A comes from ops.js. */
+'use strict';
+const T4 = {
+  hv: { name: 'High Value Articles Cycle Count', file: 'HV-Cycle-Count', role: 'Counted, prepared & reported by', ic: 'done' },
+  oa: { name: 'Other Articles Daily Cycle Count', file: 'Other-Articles-Cycle-Count', role: 'Prepared & reported by', ic: 'emp' },
+  ws: { name: 'Wastage Tracking', file: 'Wastage-Tracking', role: 'Prepared & reported by', ic: 'gate' },
+  ex: { name: 'High Value Articles Expiry Tracker', file: 'HV-Expiry-Tracker', role: 'Checked & reported by', ic: 'alert' }
+};
+const GP_URL = 'https://staff2027.cuchd.in/RgpNrgpLC', GP_APPR = 'https://staff2027.cuchd.in/RgpNrgpApprovalLC';
+function R2() {
+  S.r2 = S.r2 || {}; const R = S.r2;
+  ['pick', 'to', 'cc', 'role', 'boxes', 'exAct', 'sent'].forEach(k => R[k] = R[k] || {});
+  R.wsRng = R.wsRng || [200, 300]; R.log = R.log || [];
+  R.exWords = R.exWords || { exp: 'Remove from stock and record', d15: 'Issue first', d45: 'Plan usage', safe: '' };
+  R.mgrEmp = R.mgrEmp || 'GA600020';
+  S.ws = S.ws || []; S.ppl = S.ppl || {}; S.takers = S.takers || []; return R;
+}
+const r1 = n => Math.round((Number(n) || 0) * 1000) / 1000, nmb = v => { const n = parseFloat(v); return isNaN(n) ? 0 : n; };
+const fmtN = n => Number(r1(n)).toLocaleString('en-IN', { maximumFractionDigits: 3 });
+const sgn = n => (n > 0 ? '+' : n < 0 ? '−' : '') + fmtN(Math.abs(n));
+const addD = (iso, k) => { const p = P(iso), d = new Date(p.y, p.m - 1, p.d + k); return isoOf(d); };
+const lastDay = ym => { const [y, m] = ym.split('-').map(Number); return new Date(y, m, 0).getDate(); };
+const monName = ym => { const [y, m] = ym.split('-').map(Number); return MON[m - 1] + ' ' + y; };
+
+/* ---------- periods ---------- */
+function perOf(kind, a, b) {
+  a = a || today(); const ym = a.slice(0, 7), [y, m] = ym.split('-').map(Number), L = lastDay(ym);
+  if (kind === 'day') return { kind, from: a, to: a, label: fmtLong(a), subj: fmtLong(a), file: a };
+  if (kind === 'p1' || kind === 'p2' || kind === 'p3') { const s = kind === 'p1' ? 1 : kind === 'p2' ? 11 : 21, e = kind === 'p1' ? 10 : kind === 'p2' ? 20 : L;
+    const lab = MON[m - 1] + ' ' + pad(s) + '–' + pad(e) + ', ' + y; return { kind, from: ym + '-' + pad(s), to: ym + '-' + pad(e), label: lab, subj: lab, file: ym + '-' + pad(s) + '-to-' + pad(e) }; }
+  if (kind === 'month') return { kind, from: ym + '-01', to: ym + '-' + pad(L), label: 'Month Closing · ' + monName(ym), subj: 'Month Closing ' + monName(ym), file: 'Closing_' + ym };
+  b = b && b >= a ? b : a; const lab = fmtLong(a) + ' – ' + fmtLong(b); return { kind: 'range', from: a, to: b, label: lab, subj: lab, file: a + '-to-' + b };
+}
+function perDates(p) { const out = []; let d = p.from; while (d <= p.to && out.length < 62) { out.push(d); d = addD(d, 1); } return out; }
+function partOf(iso) { const d = P(iso).d; return d <= 10 ? 'p1' : d <= 20 ? 'p2' : 'p3'; }
+
+/* ---------- data ---------- */
+function doneCounts(emp, d) { return (S.counts || []).filter(c => c.status === 'done' && (emp ? c.mode === 'emp' : c.mode !== 'emp') && c.date === d); }
+function hvDay(d) { const L = doneCounts(false, d); if (!L.length) return null; const pk = R2().pick[d]; return L.find(c => String(c.id) === String(pk)) || L.slice().sort((a, b) => String(b.doneAt || '').localeCompare(String(a.doneAt || '')))[0]; }
+function oaDay(d) { return doneCounts(true, d); }
+function sessOf(c) { return (EMP().sessions.find(k => String(k.id) === String(c.emp)) || { people: [] }); }
+function cRows(c) {
+  return (c.items || []).filter(i => i.physical !== '' && i.physical != null && !isNaN(parseFloat(i.physical))).map(i => {
+    const df = diffOf(i, c), ph = parseFloat(i.physical); return { code: i.code, name: i.name || itemName(i.code), uom: i.uom || '', sys: r1(ph - df), phys: r1(ph), diff: df, ok: df === 0, by: i.by || 0, c }; });
+}
+function dayRows(t, d) { if (t === 'hv') { const c = hvDay(d); return c ? cRows(c) : []; } return oaDay(d).flatMap(cRows); }
+function stat(rows) { const n = rows.length, m = rows.filter(r => r.ok).length; return { n, m, mm: n - m, acc: n ? Math.round(m / n * 1000) / 10 : 0 }; }
+function wsIn(p) { return R2() && S.ws.filter(w => w.date >= p.from && w.date <= p.to && !w.void).sort((a, b) => (a.date + pad(a.sr || 0)).localeCompare(b.date + pad(b.sr || 0))); }
+function wsNet(w) { return r1(nmb(w.gross) - nmb(w.drum)); }
+function exBand(left) { return left < 0 ? 'exp' : left <= 15 ? 'd15' : left <= 45 ? 'd45' : 'safe'; }
+const EXB = { exp: 'Expired', d15: 'Within 15 days', d45: '16–45 days', safe: 'Safe' };
+function exRows(asOf) {
+  const R = R2(); return expiryRows().map(r => { const left = Math.round((new Date(r.exp + 'T00:00:00') - new Date(asOf + 'T00:00:00')) / 864e5), b = exBand(left);
+    return Object.assign({}, r, { left, band: b, act: R.exAct[r.code + '|' + r.exp + '|' + (r.bno || '')] || R.exWords[b] || '' }); });
+}
+
+/* ---------- summary numbers (used by PDF tiles, Excel pills and email body) ---------- */
+function summary(t, p) {
+  if (t === 'ws') { const L = wsIn(p); return [['Gate passes', L.length], ['Gross KG', fmtN(L.reduce((s, w) => s + nmb(w.gross), 0))], ['Empty drums KG', fmtN(L.reduce((s, w) => s + nmb(w.drum), 0))], ['Net wastage KG', fmtN(L.reduce((s, w) => s + wsNet(w), 0))]]; }
+  if (t === 'ex') { const L = exRows(p.to); const c = k => L.filter(r => r.band === k).length; return [['Expired', c('exp')], ['Within 15 days', c('d15')], ['16–45 days', c('d45')], ['Safe', c('safe')]]; }
+  const D = perDates(p), all = D.flatMap(d => dayRows(t, d)), s = stat(all), dc = D.filter(d => dayRows(t, d).length).length;
+  if (p.kind === 'day') return [['Articles counted', s.n], ['Matched', s.m], ['Mismatch', s.mm], ['Inventory accuracy', s.acc + '%']];
+  return [['Days counted', dc], ['Checks', s.n], ['Matched', s.m], ['Mismatch', s.mm], ['Inventory accuracy', s.acc + '%']];
+}
+const TILEC = { Matched: [43, 182, 115], Mismatch: [224, 36, 94], Expired: [224, 36, 94], 'Within 15 days': [214, 120, 20] };
+
+/* ---------- PDF ---------- */
+const GRN = [232, 247, 238], RED = [253, 232, 238], AMB = [255, 243, 222];
+function tbl(doc, y, head, body, o) {
+  o = o || {}; doc.autoTable(Object.assign({}, TSTYLE, { startY: y, head: [head], body, margin: { left: 12, right: 12, top: 14, bottom: 14 }, theme: 'plain',
+    headStyles: Object.assign({}, TSTYLE.headStyles, { fillColor: [26, 24, 40] }), alternateRowStyles: { fillColor: [249, 248, 252] } }, o));
+  return doc.lastAutoTable.finalY;
+}
+function boxesFor(t, p, extra) {
+  const R = R2(), b = R.boxes[t] || { me: false, mgr: true }, L = (extra || []).slice();
+  if (b.me) L.push(meBox('Reported by', '')); if (b.mgr && S.mgr && S.mgr.name) L.push(mgrBox(''));
+  return L;
+}
+function signAt(doc, t, p, extra) { const L = boxesFor(t, p, extra); if (!L.length) return; const H = doc.internal.pageSize.getHeight(); let y = doc.lastAutoTable ? doc.lastAutoTable.finalY + 10 : 60; if (y + 30 > H - 12) { doc.addPage(); y = 18; } signBoxes(doc, y, L, true); }
+function lockedAt(t, p) { if (t === 'hv' && p.kind === 'day') { const c = hvDay(p.from); return c ? c.doneAt || c.date : new Date().toISOString(); } return new Date().toISOString(); }
+function headA(doc, t, p, sub) {
+  window.PDFROLE = (R2().role[t]) || T4[t].role;
+  const y = cleanHead(doc, T4[t].name, (S.me.storeName || 'Ration Store') + ' · ' + p.label + (sub ? ' · ' + sub : ''), null, null);
+  const when = lockedAt(t, p); doc.setFont('helvetica', 'normal'); doc.setFontSize(7); doc.setTextColor(107, 111, 118);
+  return cleanTiles(doc, y + 4, summary(t, p), TILEC) + (when ? 0 : 0);
+}
+function mkPdf(t, p) {
+  const land = p.kind !== 'day' && t !== 'ex' || t === 'ws', doc = pdfDoc(land); if (!doc) return null;
+  try { if (t === 'hv' || t === 'oa') p.kind === 'day' ? pdfCountDay(doc, t, p) : pdfMatrix(doc, t, p);
+    else if (t === 'ws') p.kind === 'day' ? pdfWsDay(doc, p) : pdfWsRange(doc, p);
+    else pdfExpiry(doc, p);
+  } finally { window.PDFROLE = null; }
+  return doc;
+}
+function cntHead() { return ['#', 'Item code', 'Item', 'UOM', 'System', 'Physical', 'Difference', 'Result']; }
+function cntBody(rows) { return rows.map((r, i) => [i + 1, r.code, r.name, r.uom, fmtN(r.sys), fmtN(r.phys), r.ok ? '0' : sgn(r.diff), r.ok ? 'Matched' : r.diff > 0 ? 'Excess' : 'Short']); }
+function colorRes(col) { return h => { if (h.section !== 'body') return; const v = String(h.cell.raw == null ? '' : h.cell.raw); if (h.column.index === col || h.column.index === col - 1) { if (/Matched|^0$/.test(String(h.row.raw[col]))) { if (h.column.index === col) { h.cell.styles.textColor = [22, 130, 80]; h.cell.styles.fontStyle = 'bold'; } } else { h.cell.styles.textColor = [200, 24, 74]; h.cell.styles.fontStyle = 'bold'; } } void v; }; }
+function pdfCountDay(doc, t, p) {
+  const d = p.from; let y = headA(doc, t, p);
+  if (t === 'hv') { const c = hvDay(d); if (!c) { doc.text('No High Value count locked for this day.', 12, y + 6); } else tbl(doc, y, cntHead(), cntBody(cRows(c)), { didParseCell: colorRes(7) }); signAt(doc, t, p); return; }
+  const L = oaDay(d); if (!L.length) { doc.text('No Other Articles count locked for this day.', 12, y + 6); return; }
+  const per = []; L.forEach(c => { const x = sessOf(c); (x.people || []).forEach((q, pi) => { const rows = cRows(c).filter(r => (r.by || 0) === pi); if (rows.length) per.push({ q, rows }); }); });
+  tbl(doc, y, ['#', 'Counted by', 'Emp code', 'Articles', 'Matched', 'Mismatch', 'Accuracy'], per.map((g, i) => { const s = stat(g.rows); return [i + 1, g.q.name || 'Employee', g.q.code || g.q.emp || '', s.n, s.m, s.mm, s.acc + '%']; }));
+  signAt(doc, t, p);
+  per.forEach(g => { doc.addPage(); const s = stat(g.rows);
+    const yy = cleanHead(doc, T4.oa.name, (S.me.storeName || 'Ration Store') + ' · ' + p.label + ' · ' + (g.q.name || 'Employee'));
+    const y2 = cleanTiles(doc, yy + 4, [['Articles counted', s.n], ['Matched', s.m], ['Mismatch', s.mm], ['Inventory accuracy', s.acc + '%']], TILEC);
+    tbl(doc, y2, cntHead(), cntBody(g.rows), { didParseCell: colorRes(7) });
+    signAt(doc, t, p, [['Counted by', g.q.name || '', [g.q.code || g.q.emp, g.q.desig].filter(Boolean).join(' · '), '']]); });
+}
+function matrix(t, p) {
+  const D = perDates(p).filter(d => dayRows(t, d).length), arts = new Map(), cell = {};
+  D.forEach(d => dayRows(t, d).forEach(r => { if (!arts.has(r.code)) arts.set(r.code, r); cell[r.code + '|' + d] = r; }));
+  let order = [...arts.keys()]; if (t === 'hv' && (S.countList || []).length) { const o = S.countList; order.sort((a, b) => (o.indexOf(a) < 0 ? 1e6 : o.indexOf(a)) - (o.indexOf(b) < 0 ? 1e6 : o.indexOf(b))); }
+  return { D, order, arts, cell };
+}
+function pdfMatrix(doc, t, p) {
+  const M = matrix(t, p); let y = headA(doc, t, p);
+  if (!M.D.length) { doc.setFontSize(10); doc.text('No locked counts in this period.', 12, y + 6); return; }
+  const chunk = 16; for (let k = 0; k < M.D.length; k += chunk) { const D = M.D.slice(k, k + chunk); if (k) { doc.addPage(); y = 16; }
+    const body = M.order.map(code => { const a = M.arts.get(code); return [code, a.name].concat(D.map(d => { const r = M.cell[code + '|' + d]; return r ? (r.ok ? fmtN(r.phys) : fmtN(r.phys) + ' (' + sgn(r.diff) + ')') : ''; })); });
+    body.push(['', 'Accuracy'].concat(D.map(d => stat(dayRows(t, d)).acc + '%')));
+    tbl(doc, y, ['Item code', 'Item'].concat(D.map(d => pad(P(d).d) + ' ' + MON[P(d).m - 1])), body, { styles: Object.assign({}, TSTYLE.styles, { fontSize: 7, halign: 'center' }), columnStyles: { 0: { halign: 'left', cellWidth: 18 }, 1: { halign: 'left', cellWidth: 48 } },
+      didParseCell: h => { if (h.section !== 'body' || h.column.index < 2) return; const code = h.row.raw[0]; if (!code) { h.cell.styles.fontStyle = 'bold'; return; } const r = M.cell[code + '|' + D[h.column.index - 2]]; if (!r) return; h.cell.styles.fillColor = r.ok ? GRN : RED; h.cell.styles.textColor = r.ok ? [22, 130, 80] : [200, 24, 74]; h.cell.styles.fontStyle = 'bold'; } }); }
+  if (p.kind === 'month') {
+    doc.addPage(); let yy = cleanHead(doc, T4[t].name, 'Daily inventory accuracy · ' + p.label) + 8; const W = doc.internal.pageSize.getWidth() - 24, bw = Math.min(12, W / M.D.length - 2);
+    M.D.forEach((d, i) => { const a = stat(dayRows(t, d)).acc, h = a * 0.5, x = 12 + i * (bw + 2); doc.setFillColor(...(a >= 95 ? [43, 182, 115] : a >= 85 ? [232, 163, 61] : [224, 36, 94])); doc.rect(x, yy + 52 - h, bw, h, 'F');
+      doc.setFontSize(6); doc.setTextColor(60); doc.text(String(Math.round(a)), x + bw / 2, yy + 50 - h, { align: 'center' }); doc.text(pad(P(d).d), x + bw / 2, yy + 57, { align: 'center' }); });
+    yy += 66; const tot = M.order.map(code => { const R = M.D.map(d => M.cell[code + '|' + d]).filter(Boolean), m = R.filter(r => r.ok).length; return [code, M.arts.get(code).name, R.length, m, R.length - m, sgn(r1(R.reduce((s, r) => s + r.diff, 0))), R.length ? Math.round(m / R.length * 1000) / 10 + '%' : '']; });
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(11); doc.setTextColor(26, 24, 40); doc.text('Article totals', 12, yy - 2);
+    tbl(doc, yy, ['Item code', 'Item', 'Times counted', 'Matched', 'Mismatch', 'Net difference', 'Accuracy'], tot);
+  }
+  signAt(doc, t, p);
+}
+function wsHead() { return ['#', 'Gate pass no.', 'Copy / Sr no.', 'Mess · representative', 'Taken by · vehicle · mobile', 'In', 'Out', 'Gross KG', 'Drum KG', 'Net KG']; }
+function wsBody(L) { return L.map((w, i) => [i + 1, (w.gp && w.gp.no) || '', 'Copy ' + (w.copy || 2) + ' / ' + (w.sr || ''), w.mess + '\n' + pplLine(w.rep), [w.taker, w.vehicle, w.mobile].filter(Boolean).join('\n'), w.inT || '', w.outT || '', fmtN(w.gross), fmtN(w.drum), fmtN(wsNet(w))]); }
+function pdfWsDay(doc, p) { const y = headA(doc, 'ws', p); const L = wsIn(p); if (!L.length) { doc.text('No wastage entries for this day.', 12, y + 6); return; } tbl(doc, y, wsHead(), wsBody(L), { styles: Object.assign({}, TSTYLE.styles, { fontSize: 7.6 }), columnStyles: { 0: { cellWidth: 8 }, 1: { cellWidth: 30 }, 2: { cellWidth: 24 }, 3: { cellWidth: 52 }, 4: { cellWidth: 46 }, 5: { cellWidth: 16 }, 6: { cellWidth: 16 }, 7: { cellWidth: 26, halign: 'right' }, 8: { cellWidth: 26, halign: 'right' }, 9: { cellWidth: 29, halign: 'right', fontStyle: 'bold' } } }); signAt(doc, 'ws', p); }
+function wsColor(n) { const [a, b] = R2().wsRng; return n < a ? GRN : n <= b ? AMB : RED; }
+function pdfWsRange(doc, p) {
+  let y = headA(doc, 'ws', p); const L = wsIn(p); if (!L.length) { doc.text('No wastage entries in this period.', 12, y + 6); return; }
+  const D = perDates(p).filter(d => L.some(w => w.date === d)), mess = [...new Set(L.map(w => w.mess))].sort(), v = (m, d) => r1(L.filter(w => w.mess === m && w.date === d).reduce((s, w) => s + wsNet(w), 0));
+  const chunk = 16; for (let k = 0; k < D.length; k += chunk) { const DD = D.slice(k, k + chunk); if (k) { doc.addPage(); y = 16; }
+    const body = mess.map(m => [m].concat(DD.map(d => v(m, d) ? fmtN(v(m, d)) : ''), [fmtN(D.reduce((s, d) => s + v(m, d), 0))]));
+    body.push(['Total'].concat(DD.map(d => fmtN(mess.reduce((s, m) => s + v(m, d), 0))), [fmtN(L.reduce((s, w) => s + wsNet(w), 0))]));
+    tbl(doc, y, ['Mess'].concat(DD.map(d => pad(P(d).d) + ' ' + MON[P(d).m - 1]), ['Total KG']), body, { styles: Object.assign({}, TSTYLE.styles, { fontSize: 7.4, halign: 'center' }), columnStyles: { 0: { halign: 'left', cellWidth: 34 } },
+      didParseCell: h => { if (h.section !== 'body' || h.column.index === 0 || h.row.raw[0] === 'Total' || h.column.index > DD.length) { if (h.section === 'body' && (h.row.raw[0] === 'Total' || h.column.index > DD.length)) h.cell.styles.fontStyle = 'bold'; return; } const n = nmb(String(h.cell.raw).replace(/,/g, '')); if (n) h.cell.styles.fillColor = wsColor(n); } }); }
+  const [a, b] = R2().wsRng; doc.setFontSize(7.5); doc.setTextColor(107, 111, 118); doc.text('Colours: green under ' + a + ' KG · amber ' + a + '–' + b + ' KG · red above ' + b + ' KG (per mess per day).', 12, doc.lastAutoTable.finalY + 5);
+  if (p.kind === 'month') { doc.addPage(); const yy = cleanHead(doc, T4.ws.name, 'Mess totals · ' + p.label) + 6;
+    tbl(doc, yy, ['Mess', 'Gate passes', 'Gross KG', 'Empty drums KG', 'Net KG', 'Average net per day'], mess.map(m => { const X = L.filter(w => w.mess === m), n = r1(X.reduce((s, w) => s + wsNet(w), 0)); return [m, X.length, fmtN(X.reduce((s, w) => s + nmb(w.gross), 0)), fmtN(X.reduce((s, w) => s + nmb(w.drum), 0)), fmtN(n), fmtN(n / Math.max(1, new Set(X.map(w => w.date)).size))]; })); }
+  signAt(doc, 'ws', p);
+}
+function pdfExpiry(doc, p) {
+  const y = headA(doc, 'ex', p, 'as of ' + fmtLong(p.to)), L = exRows(p.to).filter(r => r.band !== 'safe' || p.kind !== 'month');
+  if (!L.length) { doc.text('No batches with expiry dates recorded.', 12, y + 6); return; }
+  tbl(doc, y, ['#', 'Item code', 'Item', 'Batch no', 'Qty', 'Expiry', 'Days left', 'Status', 'Action'], L.map((r, i) => [i + 1, r.code, r.name, r.bno || '', fmtN(r.qty) + ' ' + (r.uom || ''), fmtLong(r.exp), r.left < 0 ? 'Expired ' + (-r.left) + ' d ago' : r.left, EXB[r.band], r.act]),
+    { styles: Object.assign({}, TSTYLE.styles, { fontSize: 7.8 }), didParseCell: h => { if (h.section !== 'body') return; const b = L[h.row.index].band; if (h.column.index === 7) { h.cell.styles.fontStyle = 'bold'; h.cell.styles.textColor = b === 'exp' ? [200, 24, 74] : b === 'd15' ? [190, 100, 10] : b === 'd45' ? [138, 106, 31] : [22, 130, 80]; } } });
+  signAt(doc, 'ex', p);
+}
+
+/* ---------- Excel (protected, values only) ---------- */
+const XINK = '1A1828', XGR = '6B6F76', XLN = 'E6E4EE';
+function xHead(t, p, n) {
+  const rows = [], merges = [], mc = Math.max(1, n), L = XLW.colL, full = r => { if (mc > 1) merges.push('A' + r + ':' + L(mc - 1) + r); };
+  rows.push({ h: 28, cells: [{ v: T4[t].name, s: { b: 1, sz: 16, c: XINK } }] }); full(1);
+  rows.push({ h: 17, cells: [{ v: (S.me.storeName || 'Ration Store') + ' · ' + p.label + ' · made ' + xlNowWhen().join(' · '), s: { sz: 10, c: XGR } }] }); full(2);
+  rows.push({ h: 17, cells: [{ v: (R2().role[t] || T4[t].role) + ': ' + S.me.name + ' · ' + [S.me.desig, S.me.emp].filter(Boolean).join(' · '), s: { b: 1, sz: 10, c: XINK } }] }); full(3);
+  rows.push({ h: 6, cells: Array.from({ length: mc }, () => ({ v: '', s: { bd: { bottom: ['medium', XINK] } } })) });
+  rows.push({ h: 8, cells: [] });
+  const sm = summary(t, p), col = k => TILEC[k] ? TILEC[k].map(x => x.toString(16).padStart(2, '0')).join('') : XINK, k = sm.length;
+  if (mc >= k) { const span = Math.floor(mc / k), lab = [], val = [], r1 = rows.length + 1;
+    sm.forEach(([a, v], i) => { const c0 = i * span, c1 = i === k - 1 ? mc - 1 : c0 + span - 1; lab[c0] = { v: String(a).toUpperCase(), s: { sz: 8, c: XGR, bd: { top: ['thick', XINK] } } }; val[c0] = { v: typeof v === 'number' ? v : String(v), s: { b: 1, sz: 14, c: col(a), h: 'left' } };
+      if (c1 > c0) merges.push(L(c0) + r1 + ':' + L(c1) + r1, L(c0) + (r1 + 1) + ':' + L(c1) + (r1 + 1)); });
+    rows.push({ h: 16, cells: lab }, { h: 24, cells: val }); }
+  else sm.forEach(([a, v]) => rows.push({ h: 20, cells: [{ v: a, s: { c: XGR } }, { v: typeof v === 'number' ? v : String(v), s: { b: 1, sz: 12, c: col(a), h: 'left' } }] }));
+  rows.push({ h: 10, cells: [] }); return { rows, merges };
+}
+function xSheet(name, t, p, head, body, o) {
+  o = o || {}; const H = xHead(t, p, head.length), hr = H.rows.length + 1;
+  H.rows.push({ h: 24, cells: head.map(h => ({ v: h, s: { b: 1, c: 'FFFFFF', bg: XINK, wrap: 1, h: 'center' } })) });
+  body.forEach((r, ri) => H.rows.push({ cells: r.map((v, ci) => { const k = (o.color && o.color(ri, ci, v)) || {}; return { v: v == null ? '' : v, s: Object.assign({ c: XINK, bd: { bottom: ['thin', XLN] }, h: typeof v === 'number' ? 'right' : ci < (o.left || 3) ? 'left' : 'center', wrap: String(v).indexOf('\n') >= 0 ? 1 : 0 }, ri % 2 ? { bg: 'F9F8FC' } : {}, k) }; }) }));
+  const widths = head.map((h, i) => o.widths && o.widths[i] || Math.min(44, Math.max(8, String(h).length + 3, ...body.slice(0, 300).map(r => String(r[i] == null ? '' : r[i]).split('\n').reduce((m, s) => Math.max(m, s.length), 0) + 2))));
+  return { name, widths, rows: H.rows, merges: H.merges, freeze: hr, filter: body.length ? 'A' + hr + ':' + XLW.colL(head.length - 1) + (hr + body.length) : '', printTitle: hr, landscape: true, protect: true };
+}
+function searchSheet(t, p, src) { /* the only cell that can be typed in: item code or part of the name (first match) */
+  const sh = xSheet('Search', t, p, ['Type an item code or name in the yellow box', '', ''], [], {}), r0 = sh.rows.length + 1, a = src.first, z = src.last, L = XLW.colL;
+  sh.rows.push({ h: 26, cells: [{ v: 'Search', s: { b: 1, c: XINK } }, { v: '', s: { bg: 'FFF3C4', b: 1, sz: 12, unlock: 1, bd: { bottom: ['medium', 'E8A33D'] } } }] });
+  const q = 'B' + r0, rg = c => "'" + src.name + "'!$" + L(c) + '$' + a + ':$' + L(c) + '$' + z, row = 'IFERROR(MATCH(' + q + '&"",' + rg(src.code) + '&"",0),IFERROR(MATCH("*"&' + q + '&"*",' + rg(src.nm) + ',0),0))';
+  sh.rows.push({ h: 10, cells: [] });
+  src.heads.forEach((h, i) => sh.rows.push({ cells: [{ v: h, s: { c: XGR } }, { f: 'IF(' + q + '="","",IF(' + row + '=0,"Not found",INDEX(' + rg(i) + ',' + row + ')&""))', s: { b: 1, c: XINK } }] }));
+  sh.widths = [24, 46, 10]; sh.filter = ''; sh.freeze = 0; return sh;
+}
+function mkXlsx(t, p) {
+  const sheets = [];
+  if (t === 'hv' || t === 'oa') {
+    const M = matrix(t, p), all = p.kind === 'day' ? dayRows(t, p.from) : M.D.flatMap(d => dayRows(t, d).map(r => Object.assign({ d }, r)));
+    if (p.kind !== 'day') { const head = ['Item code', 'Item'].concat(M.D.map(d => pad(P(d).d) + ' ' + MON[P(d).m - 1]));
+      const body = M.order.map(code => [code, M.arts.get(code).name].concat(M.D.map(d => { const r = M.cell[code + '|' + d]; return r ? (r.ok ? r.phys : fmtN(r.phys) + ' (' + sgn(r.diff) + ')') : ''; })));
+      body.push(['', 'Accuracy'].concat(M.D.map(d => stat(dayRows(t, d)).acc + '%')));
+      sheets.push(xSheet('Matrix', t, p, head, body, { left: 2, color: (ri, ci) => { if (ci < 2) return null; const code = body[ri][0]; if (!code) return { b: 1 }; const r = M.cell[code + '|' + M.D[ci - 2]]; return r ? { bg: r.ok ? 'E8F7EE' : 'FDE8EE', c: r.ok ? '168250' : 'C8184A', b: 1 } : null; } })); }
+    const head = (p.kind === 'day' ? [] : ['Date']).concat(['Item code', 'Item', 'UOM', 'System', 'Physical', 'Difference', 'Result'], t === 'oa' ? ['Counted by'] : []);
+    const body = all.map(r => (p.kind === 'day' ? [] : [fmtLong(r.d)]).concat([r.code, r.name, r.uom, r.sys, r.phys, r.ok ? 0 : r.diff, r.ok ? 'Matched' : r.diff > 0 ? 'Excess' : 'Short'], t === 'oa' ? [((sessOf(r.c).people || [])[r.by] || {}).name || ''] : []));
+    const ri = head.indexOf('Result'); const det = xSheet(p.kind === 'day' ? 'Count' : 'Detailed', t, p, head, body, { color: (r, ci) => (ci === ri || ci === ri - 1) ? (body[r][ri] === 'Matched' ? { c: '168250', b: 1 } : { c: 'C8184A', b: 1 }) : null });
+    sheets.push(det); const fr = det.freeze + 1; if (body.length) sheets.push(searchSheet(t, p, { name: det.name, first: fr, last: fr + body.length - 1, heads: head, code: head.indexOf('Item code'), nm: head.indexOf('Item') }));
+  } else if (t === 'ws') {
+    const L = wsIn(p), head = ['Date', 'Gate pass no.', 'Copy', 'Sr no.', 'Mess', 'Representative', 'Emp code', 'Taken by', 'Vehicle', 'Mobile', 'In', 'Out', 'Gross KG', 'Drum KG', 'Net KG'];
+    const body = L.map(w => [fmtLong(w.date), (w.gp && w.gp.no) || '', w.copy || 2, w.sr || '', w.mess, (S.ppl[w.rep] || {}).name || '', w.rep || '', w.taker || '', w.vehicle || '', w.mobile || '', w.inT || '', w.outT || '', nmb(w.gross), nmb(w.drum), wsNet(w)]);
+    if (p.kind !== 'day') { const D = perDates(p).filter(d => L.some(w => w.date === d)), mess = [...new Set(L.map(w => w.mess))].sort(), v = (m, d) => r1(L.filter(w => w.mess === m && w.date === d).reduce((s, w) => s + wsNet(w), 0));
+      const mb = mess.map(m => [m].concat(D.map(d => v(m, d) || ''), [r1(D.reduce((s, d) => s + v(m, d), 0))])); const [a, b] = R2().wsRng;
+      sheets.push(xSheet('Matrix', 'ws', p, ['Mess'].concat(D.map(d => pad(P(d).d) + ' ' + MON[P(d).m - 1]), ['Total KG']), mb, { left: 1, color: (ri, ci, val) => ci > 0 && ci <= D.length && val !== '' ? { bg: val < a ? 'E8F7EE' : val <= b ? 'FFF3DE' : 'FDE8EE', b: 1 } : null })); }
+    sheets.push(xSheet(p.kind === 'day' ? 'Wastage' : 'Detailed', 'ws', p, head, body, { left: 2 }));
+  } else {
+    const L = exRows(p.to), head = ['Item code', 'Item', 'Batch no', 'Qty', 'UOM', 'Mfg date', 'Expiry', 'Days left', 'Status', 'Action'];
+    const body = L.map(r => [r.code, r.name, r.bno || '', nmb(r.qty), r.uom || '', r.mfd ? fmtLong(r.mfd) : '', fmtLong(r.exp), r.left, EXB[r.band], r.act]);
+    const cnt = ['exp', 'd15', 'd45', 'safe'].map(k => [EXB[k], L.filter(r => r.band === k).length, L.filter(r => r.band === k).map(r => r.name).slice(0, 6).join(', ')]);
+    sheets.push(xSheet('Dashboard', 'ex', p, ['Status', 'Batches', 'Articles (first few)'], cnt, { left: 3, widths: [18, 10, 70] }));
+    sheets.push(xSheet('Detailed', 'ex', p, head, body, { color: (ri, ci) => ci === 8 ? { b: 1, c: L[ri].band === 'exp' ? 'C8184A' : L[ri].band === 'd15' ? 'BE640A' : L[ri].band === 'd45' ? '8A6A1F' : '168250' } : null }));
+  }
+  return XLW.b64(XLW.book(sheets));
+}
+function fileName(t, p, ext) { return T4[t].file + '_' + p.file + '.' + ext; }
+function pdfB64(t, p) { const doc = mkPdf(t, p); if (!doc) return null; let out = null; PDFCAP = d => { out = d.output('datauristring').split(',')[1]; }; pdfSave(doc, fileName(t, p, 'pdf')); PDFCAP = null; return out; }
+
+/* ---------- email ---------- */
+function mailSubject(t, p) { if (t === 'ex') { const s = summary('ex', p); return T4.ex.name + ' | ' + p.subj + ' | ' + s[0][1] + ' expired · ' + (s[1][1] + s[2][1]) + ' within 45 days | ' + (S.me.storeName || 'Ration Store'); } return T4[t].name + ' | ' + p.subj + ' | ' + (S.me.storeName || 'Ration Store'); }
+function sigHtml() { let pg = ''; try { pg = N && N.info ? JSON.parse(N.info()).pages || '' : ''; } catch (e) {} const base = location.protocol === 'https:' ? location.href.replace(/[?#].*$/, '').replace(/[^\/]*$/, '') : pg, logo = S.r2.logo || (base ? base + 'img/cu_logo.png' : ''), mob = base + 'img/mobile.png';
+  return '<table cellpadding="0" cellspacing="0" style="font-family:Arial,sans-serif;border-collapse:collapse;margin-top:6px"><tr><td style="background:#C8102E;padding:10px 12px;border-radius:8px 0 0 8px">' + (logo ? '<img src="' + esc(logo) + '" height="64" alt="CU">' : '<b style="color:#fff;font-size:18px">CU</b>') + '</td>' +
+    '<td style="padding:6px 14px;border:1px solid #eee;border-left:0;border-radius:0 8px 8px 0"><div style="font-size:16px;font-weight:bold;color:#1A1828">' + esc(S.me.name) + '</div><div style="font-size:12px;color:#444">' + esc(S.me.desig) + ' · ' + esc(S.me.emp) + '</div>' +
+    '<div style="height:1px;background:#C8102E;margin:6px 0;width:60px"></div><div style="font-size:12px;color:#444">' + esc(S.me.storeName || 'Ration Store') + ' · Chandigarh University</div><div style="font-size:12px;color:#444">' + (base ? '<img src="' + mob + '" height="12" style="vertical-align:middle"> ' : 'Mobile ') + '' + esc(S.me.mobile || '') + '</div></td></tr></table>'; }
+function mailHtml(t, p, files) {
+  const sm = summary(t, p), line = p.kind === 'day' ? 'Please find attached the ' + T4[t].name + ' for ' + p.label + '.' : p.kind === 'month' ? 'Please find attached the ' + T4[t].name + ' month closing report for ' + monName(p.from.slice(0, 7)) + '.' : 'Please find attached the ' + T4[t].name + ' for ' + p.label + '.';
+  return '<div style="font-family:Arial,sans-serif;font-size:14px;color:#1A1828">Dear Sir,<br><br>' + esc(line) + '<br><br><table cellpadding="6" style="border-collapse:collapse;font-size:13px">' +
+    sm.map(([k, v]) => '<tr><td style="border:1px solid #E6E4EE;color:#555">' + esc(k) + '</td><td style="border:1px solid #E6E4EE;font-weight:bold">' + esc(v) + '</td></tr>').join('') + '</table><br>Attached: ' + files.map(f => esc(f)).join(', ') + '<br><br>Thanks &amp; Regards,<br>' + sigHtml() + '</div>';
+}
+
+/* ---------- send centre ---------- */
+function sc() { ui.sc = ui.sc || { t: 'hv', k: 'day', d: today(), d2: today(), pdf: true, xl: false }; return ui.sc; }
+function scPer() { const s = sc(); return perOf(s.k, s.k === 'month' || /^p/.test(s.k) ? s.d : s.d, s.d2); }
+XV.send = function () {
+  const s = sc(), R = R2(), p = scPer(), sm = summary(s.t, p);
+  const chip = (a, v, l, on) => '<button class="chip' + (on ? ' on' : '') + '" data-a="' + a + '" data-v="' + v + '">' + l + '</button>';
+  let h = '<header class="top"><div><button class="btn sm ghost" data-a="back">‹ Back</button><h1 style="margin-top:10px">Reports & emails</h1><div class="sub">Daily, 1–10, 11–20, 21–end and month closing. Nothing is sent without you.</div></div></header>';
+  h += '<div class="fchips oscr" style="margin:8px 0">' + Object.keys(T4).map(k => chip('scT', k, T4[k].name.replace('High Value Articles ', 'HV ').replace('Other Articles ', 'Other '), s.t === k)).join('') + '</div>';
+  h += '<div class="fchips" style="flex-wrap:wrap">' + [['day', 'One day'], ['p1', '1–10'], ['p2', '11–20'], ['p3', '21–end'], ['month', 'Month closing'], ['range', 'Custom range']].map(([k, l]) => chip('scK', k, l, s.k === k)).join('') + '</div>';
+  h += '<div class="grid2" style="margin-top:8px"><label class="f">' + (s.k === 'range' ? 'From' : s.k === 'day' ? 'Date' : 'Any day of the month') + '<input type="date" data-sc="d" value="' + esc(s.d) + '"></label>' + (s.k === 'range' ? '<label class="f">To<input type="date" data-sc="d2" value="' + esc(s.d2) + '"></label>' : '<div></div>') + '</div>';
+  if (s.t === 'hv' && s.k === 'day') { const L = doneCounts(false, s.d); if (L.length > 1) { const cur = hvDay(s.d); h += '<div class="sect">This day has ' + L.length + ' High Value counts. Send which one?</div><div class="fchips" style="flex-wrap:wrap">' + L.map((c, i) => chip('scPick', c.id, 'Count ' + (i + 1) + ' · ' + hrs(c.doneAt || c.startedAt) + ' · ' + stat(cRows(c)).acc + '%', cur && cur.id === c.id)).join('') + '</div>'; } }
+  h += '<div class="card pad" style="margin-top:12px"><div class="note">' + esc(mailSubject(s.t, p)) + '</div><div class="grid2" style="margin-top:8px">' + sm.map(([k, v]) => '<div><div class="note">' + esc(k) + '</div><b style="font-size:20px">' + esc(v) + '</b></div>').join('') + '</div></div>';
+  h += '<div class="sect">Files to attach</div><div class="fchips">' + chip('scF', 'pdf', 'PDF', s.pdf) + chip('scF', 'xl', 'Excel', s.xl) + '</div>';
+  h += '<div class="grid2" style="margin-top:10px"><button class="btn" data-a="scView">' + ico('eye', 16) + ' View exact PDF</button><button class="btn" data-a="scXl">' + ico('dl', 16) + ' Download Excel</button></div>';
+  h += '<button class="btn main" style="width:100%;margin-top:10px" data-a="scMail">' + ico('ext', 16) + ' Prepare email</button>';
+  const sent = R.log.filter(x => x.t === s.t).slice(-5).reverse(); if (sent.length) h += '<div class="sect">Recently prepared</div>' + sent.map(x => '<div class="note">' + esc(x.subj) + ' · ' + esc(hrsDT(x.at)) + '</div>').join('');
+  h += '<div class="sect">Settings for this report</div><button class="btn sm" data-a="scSet">Recipients, words, sign boxes</button>';
+  return h;
+};
+XA.scT = v => { const s = sc(); s.t = v; s.xl = s.k !== 'day'; render(); };
+XA.scK = v => { const s = sc(); s.k = v; s.xl = v !== 'day'; render(); };
+XA.scF = v => { const s = sc(); s[v] = !s[v]; render(); };
+XA.scPick = v => { R2().pick[sc().d] = Number(v) || v; save(); render(); };
+XA.scXl = () => { const s = sc(), p = scPer(); try { saveBlobB64(mkXlsx(s.t, p), fileName(s.t, p, 'xlsx'), XMIME); } catch (e) { toast('Could not make the Excel: ' + e.message); } };
+XA.scView = () => { ui.sheet = { kind: 'scPdf', zoom: 1 }; renderSheet(); scPreview(); };
+XS.scPdf = () => '<div class="row"><h2>Exact PDF</h2><button class="btn sm ghost" data-a="closeSheet">Done</button></div><div class="pvwrap"><div class="pv" id="pvPages"><div class="pvmsg">Making the PDF…</div></div></div><div class="grid2"><button class="btn main" data-a="scSavePdf">Save PDF</button><button class="btn" data-a="scMail">Prepare email</button></div>';
+async function scPreview(box) {
+  const s = sc(), p = scPer(), doc = mkPdf(s.t, p), el = () => box || document.getElementById('pvPages'); if (!doc) return;
+  let bytes = null; PDFCAP = d => { bytes = d.output('arraybuffer'); }; pdfSave(doc, fileName(s.t, p, 'pdf')); PDFCAP = null;
+  try { const lib = await pdfjsLoad(), pdf = await lib.getDocument({ data: new Uint8Array(bytes) }).promise, imgs = [];
+    for (let i = 1; i <= pdf.numPages; i++) { const pg = await pdf.getPage(i), vp = pg.getViewport({ scale: 2 }), cv = document.createElement('canvas'); cv.width = vp.width; cv.height = vp.height; await pg.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise; imgs.push('<img style="width:100%;margin-bottom:8px;border-radius:6px;box-shadow:0 1px 6px rgba(0,0,0,.12)" src="' + cv.toDataURL('image/jpeg', 0.85) + '">'); }
+    const b = el(); if (b) b.innerHTML = imgs.join('');
+  } catch (e) { const b = el(); if (b) b.innerHTML = '<div class="pvmsg">The viewer needs internet the first time. Tap Save PDF to open the file.</div>'; }
+}
+XA.scSavePdf = () => { const s = sc(), p = scPer(), doc = mkPdf(s.t, p); if (doc) pdfSave(doc, fileName(s.t, p, 'pdf')); };
+XA.scMail = () => { const s = sc(); if (!s.pdf && !s.xl) { toast('Pick PDF or Excel first.'); return; } ui.sheet = { kind: 'scMailSh' }; renderSheet(); const b = document.getElementById('mailPv'); if (b) scPreview(b); };
+XS.scMailSh = () => {
+  const s = sc(), p = scPer(), R = R2(), files = (s.pdf ? [fileName(s.t, p, 'pdf')] : []).concat(s.xl ? [fileName(s.t, p, 'xlsx')] : []);
+  return '<div class="row"><h2>Check before sending</h2><button class="btn sm ghost" data-a="closeSheet">Cancel</button></div>' +
+    '<label class="f">To<input type="text" data-scm="to" value="' + esc(R.to[s.t] || '') + '" placeholder="name@cumail.in, ..."></label><label class="f">Cc<input type="text" data-scm="cc" value="' + esc(R.cc[s.t] || '') + '"></label>' +
+    '<div class="sect">Subject</div><div class="card pad"><b>' + esc(mailSubject(s.t, p)) + '</b></div><div class="sect">Message</div><div class="card pad" style="overflow:auto">' + mailHtml(s.t, p, files) + '</div>' +
+    '<div class="sect">Attachments: ' + files.map(esc).join(', ') + '</div><div id="mailPv" style="max-height:420px;overflow:auto"><div class="pvmsg">' + (s.pdf ? 'Making the PDF…' : 'Excel only') + '</div></div>' +
+    '<button class="btn main" style="width:100%;margin-top:10px" data-a="scGo">I checked it. Open Gmail to send</button><div class="note" style="margin-top:6px">Gmail opens inside the app with To, Subject and the message filled. Tap the clip to attach (these files are added by themselves), then tap Send.</div>';
+};
+document.addEventListener('change', ev => { const renderSheet = () => setTimeout(window.renderSheet || (() => {}), 0), render = () => setTimeout(window.render || (() => {}), 0); const d = ev.target && ev.target.dataset; if (!d) return;
+  if (d.sc) { sc()[d.sc] = ev.target.value; render(); }
+  if (d.scm) { R2()[d.scm][sc().t] = ev.target.value.trim(); save(); } });
+XA.scGo = () => {
+  const s = sc(), p = scPer(), R = R2(), to = R.to[s.t] || ''; if (!/@/.test(to)) { toast('Add at least one email in To.'); return; }
+  const files = []; try { if (s.pdf) files.push({ name: fileName(s.t, p, 'pdf'), b64: pdfB64(s.t, p), mime: 'application/pdf' }); if (s.xl) files.push({ name: fileName(s.t, p, 'xlsx'), b64: mkXlsx(s.t, p), mime: XMIME }); } catch (e) { toast('Could not make the files: ' + e.message); return; }
+  const subj = mailSubject(s.t, p), html = mailHtml(s.t, p, files.map(f => f.name));
+  R.log.push({ t: s.t, subj, at: new Date().toISOString(), files: files.map(f => f.name) }); if (R.log.length > 300) R.log = R.log.slice(-300); save();
+  if (N && N.gmailCompose && N.mailFiles) { if (!N.mailFiles(JSON.stringify(files))) { toast('Could not prepare the files.'); return; } N.gmailCompose(JSON.stringify({ to, cc: R.cc[s.t] || '', subject: subj, html })); ui.sheet = null; renderSheet(); return; }
+  files.forEach(f => saveBlobB64(f.b64, f.name, f.mime)); location.href = 'mailto:' + encodeURIComponent(to) + '?subject=' + encodeURIComponent(subj) + '&cc=' + encodeURIComponent(R.cc[s.t] || '');
+};
+XA.scSet = () => { ui.sheet = { kind: 'scSetSh' }; renderSheet(); };
+XS.scSetSh = () => {
+  const s = sc(), R = R2(), t = s.t, b = R.boxes[t] || { me: false, mgr: true }, chip = (a, v, l, on) => '<button class="chip' + (on ? ' on' : '') + '" data-a="' + a + '" data-v="' + v + '">' + esc(l) + '</button>';
+  let h = '<div class="row"><h2>' + esc(T4[t].name) + '</h2><button class="btn sm ghost" data-a="closeSheet">Done</button></div>';
+  h += '<label class="f">To (default)<input type="text" data-scm="to" value="' + esc(R.to[t] || '') + '"></label><label class="f">Cc (default)<input type="text" data-scm="cc" value="' + esc(R.cc[t] || '') + '"></label>';
+  h += '<div class="sect">Words next to my name on this report</div><div class="fchips" style="flex-wrap:wrap">' + ['Counted, prepared & reported by', 'Prepared & reported by', 'Checked & reported by', 'Reported by'].map(w => chip('scRole', w, w, (R.role[t] || T4[t].role) === w)).join('') + '</div>';
+  h += '<div class="sect">Sign boxes at the end</div><div class="fchips">' + chip('scBox', 'me', 'My box', b.me) + chip('scBox', 'mgr', 'Store Manager box', b.mgr) + '</div>';
+  if (t === 'ws') h += '<div class="sect">Colour ranges (KG per mess per day)</div><div class="grid2"><label class="f">Green under<input type="number" data-rng="0" value="' + R.wsRng[0] + '"></label><label class="f">Red above<input type="number" data-rng="1" value="' + R.wsRng[1] + '"></label></div>';
+  if (t === 'ex') h += '<div class="sect">Default action words</div>' + ['exp', 'd15', 'd45', 'safe'].map(k => '<label class="f">' + EXB[k] + '<input type="text" data-exw="' + k + '" value="' + esc(R.exWords[k] || '') + '"></label>').join('');
+  return h;
+};
+XA.scRole = v => { R2().role[sc().t] = v; save(); renderSheet(); };
+XA.scBox = v => { const R = R2(), t = sc().t; R.boxes[t] = R.boxes[t] || { me: false, mgr: true }; R.boxes[t][v] = !R.boxes[t][v]; save(); renderSheet(); };
+document.addEventListener('change', ev => { const renderSheet = () => setTimeout(window.renderSheet || (() => {}), 0), render = () => setTimeout(window.render || (() => {}), 0); const d = ev.target && ev.target.dataset; if (!d) return;
+  if (d.rng != null) { R2().wsRng[+d.rng] = nmb(ev.target.value); save(); }
+  if (d.exw) { R2().exWords[d.exw] = ev.target.value; save(); }
+  if (d.exa) { R2().exAct[d.exa] = ev.target.value; save(); } });
+
+/* ---------- expiry tracker view ---------- */
+XV.expiry = function () {
+  const L = exRows(today()), g = k => L.filter(r => r.band === k);
+  let h = '<header class="top"><div><button class="btn sm ghost" data-a="back">‹ Back</button><h1 style="margin-top:10px">Expiry tracker</h1><div class="sub">From the batches in your counts. Set the action for any batch.</div></div></header>';
+  h += '<div class="grid2">' + ['exp', 'd15', 'd45', 'safe'].map(k => '<div class="card pad"><div class="note">' + EXB[k] + '</div><b style="font-size:22px;color:' + (k === 'exp' ? '#C8184A' : k === 'd15' ? '#BE640A' : k === 'd45' ? '#8A6A1F' : '#168250') + '">' + g(k).length + '</b></div>').join('') + '</div>';
+  ['exp', 'd15', 'd45'].forEach(k => { if (!g(k).length) return; h += '<div class="sect">' + EXB[k] + '</div>' + g(k).map(r => { const key = r.code + '|' + r.exp + '|' + (r.bno || '');
+    return '<div class="card pad" style="margin-bottom:8px"><b>' + esc(r.name) + '</b><div class="note">' + esc(r.code) + (r.bno ? ' · Batch ' + esc(r.bno) : '') + ' · ' + fmtN(r.qty) + ' ' + esc(r.uom || '') + ' · Expiry ' + fmtLong(r.exp) + ' · ' + (r.left < 0 ? 'expired ' + (-r.left) + ' days ago' : r.left + ' days left') + '</div><label class="f">Action<input type="text" data-exa="' + esc(key) + '" value="' + esc(r.act) + '"></label></div>'; }).join(''); });
+  h += '<button class="btn main" style="width:100%;margin-top:10px" data-a="goSend" data-v="ex">Report & email</button>';
+  return h;
+};
+XA.goSend = v => { const s = sc(); s.t = v || s.t; ui.view = 'send'; render(); window.scrollTo(0, 0); };
+
+/* ---------- people (emp code lookup memory) ---------- */
+function pplLine(emp) { const x = S.ppl[emp] || {}; return [x.name, x.desig, emp].filter(Boolean).join(' · '); }
+function messList() { R2(); return [...new Set(allStores().map(st => twNick(st)).concat(S.ws.map(w => w.mess)).filter(Boolean))].sort(); }
+
+/* ---------- wastage + gate pass ---------- */
+function wsNextSr() { R2(); return S.ws.reduce((m, w) => Math.max(m, Number(w.sr) || 0), 0) + 1; }
+function wsRemarks(w) { const t = v => { if (!v) return ''; const [H, M] = v.split(':').map(Number); return pad(((H + 11) % 12) + 1) + ':' + pad(M) + ' ' + (H < 12 ? 'AM' : 'PM'); };
+  return ('FOOD WASTAGE (COPY NO ' + (w.copy || 2) + ') | GATE PASS SR NO - ' + w.sr + ' | MESS NAME - ' + w.mess + ' | GROSS WEIGHT - ' + fmtN(w.gross) + ' KG | EMPTY DRUM - ' + fmtN(w.drum) + ' KG | NET WEIGHT - ' + fmtN(wsNet(w)) + ' KG | DATE - ' + fmtLong(w.date) + ' | IN TIME - ' + t(w.inT) + ' | OUT TIME - ' + t(w.outT)).toUpperCase(); }
+function wsIssueTo(w) { return ('NAME : ' + (w.taker || '') + ' | VEHICLE NO : ' + (w.vehicle || '') + ' | MOB NO : ' + (w.mobile || '')).toUpperCase(); }
+function gpChip(w) { const g = w.gp || {}; if (g.approved) return '<span class="jtag ok">Approved ' + esc(g.no) + '</span>'; if (g.no) return '<span class="jtag">' + esc(g.no) + (g.hod ? ' · HOD ' + esc(g.hod) : '') + (g.mgmt ? ' · Mgmt ' + esc(g.mgmt) : '') + '</span>'; return '<span class="jtag warn">No gate pass yet</span>'; }
+XV.ws = function () {
+  R2(); const d = ui.wsDay || today(), L = S.ws.filter(w => w.date === d && !w.void);
+  let h = '<header class="top"><div><button class="btn sm ghost" data-a="back">‹ Back</button><h1 style="margin-top:10px">Wastage & gate passes</h1><div class="sub">' + fmtLong(d) + ' · ' + L.length + ' entries · ' + fmtN(L.reduce((s, w) => s + wsNet(w), 0)) + ' KG net</div></div></header>';
+  h += '<div class="grid2"><label class="f">Day<input type="date" data-wsday="1" value="' + d + '"></label><button class="btn main" style="align-self:end" data-a="wsNew">' + ico('plus', 16) + ' New entry</button></div>';
+  h += L.map(w => '<div class="card pad" style="margin-top:10px"><div class="row"><b>' + esc(w.mess) + '</b><b>' + fmtN(wsNet(w)) + ' KG</b></div><div class="note">Sr ' + esc(w.sr) + ' · Copy ' + esc(w.copy || 2) + ' · ' + esc(pplLine(w.rep)) + '</div><div class="note">' + esc([w.taker, w.vehicle, w.mobile].filter(Boolean).join(' · ')) + ' · In ' + esc(w.inT || '') + ' · Out ' + esc(w.outT || '') + '</div><div style="margin:6px 0">' + gpChip(w) + '</div>' +
+    '<div class="fchips" style="flex-wrap:wrap">' + (!(w.gp && w.gp.no) ? '<button class="chip on" data-a="gpCheck" data-v="' + w.id + '">Create gate pass</button>' : '<button class="chip" data-a="gpSt" data-v="' + w.id + '">Check approvals</button>' + (!(w.gp && w.gp.approved) ? '<button class="chip on" data-a="gpAppr" data-v="' + w.id + '">Approve as manager</button>' : '')) +
+    '<button class="chip" data-a="wsEdit" data-v="' + w.id + '">Edit</button><button class="chip" data-a="wsDel" data-v="' + w.id + '">Delete</button></div></div>').join('');
+  h += '<button class="btn" style="width:100%;margin-top:12px" data-a="goSend" data-v="ws">Wastage report & email</button>';
+  return h;
+};
+document.addEventListener('change', ev => { const renderSheet = () => setTimeout(window.renderSheet || (() => {}), 0), render = () => setTimeout(window.render || (() => {}), 0); const d = ev.target && ev.target.dataset; if (d && d.wsday) { ui.wsDay = ev.target.value || today(); render(); } });
+XA.wsNew = () => { const last = S.ws[S.ws.length - 1] || {}; ui.wsF = { id: null, date: ui.wsDay || today(), copy: 2, sr: wsNextSr(), mess: '', rep: '', taker: last.taker || '', vehicle: last.vehicle || '', mobile: last.mobile || '', inT: '', outT: '', gross: '', drum: '' }; ui.sheet = { kind: 'wsForm' }; renderSheet(); };
+XA.wsEdit = v => { const w = S.ws.find(x => String(x.id) === String(v)); if (!w) return; ui.wsF = JSON.parse(JSON.stringify(w)); ui.sheet = { kind: 'wsForm' }; renderSheet(); };
+XA.wsDel = async v => { if (!(await uiConfirm('Delete this wastage entry? A gate pass already made on CUIMS stays there.', 'Delete', true))) return; const w = S.ws.find(x => String(x.id) === String(v)); if (w) w.void = true; save(); render(); };
+XS.wsForm = () => {
+  const F = ui.wsF || {}, i = (k, l, t, ex) => '<label class="f">' + l + '<input type="' + (t || 'text') + '" data-wsf="' + k + '" value="' + esc(F[k] == null ? '' : F[k]) + '"' + (ex || '') + '></label>', pp = S.ppl[F.rep];
+  let h = '<div class="row"><h2>' + (F.id ? 'Edit wastage' : 'New wastage') + '</h2><button class="btn sm ghost" data-a="closeSheet">Cancel</button></div>';
+  h += '<div class="grid2">' + i('date', 'Date', 'date') + i('sr', 'Gate pass Sr no.', 'number') + '</div><div class="grid2">' + i('copy', 'Copy no.', 'number') + '<div></div></div>';
+  h += '<label class="f">Mess<input type="text" list="wsMess" data-wsf="mess" value="' + esc(F.mess || '') + '"></label><datalist id="wsMess">' + messList().map(m => '<option value="' + esc(m) + '">').join('') + '</datalist>';
+  h += '<div class="grid2">' + i('rep', 'Mess representative emp code', 'text', ' style="text-transform:uppercase"') + '<button class="btn sm" style="align-self:end" data-a="pplLook">Fetch from CUIMS</button></div>';
+  h += '<div class="grid2"><label class="f">Name<input type="text" data-pplf="name" value="' + esc(pp ? pp.name : '') + '"></label><label class="f">Designation<input type="text" data-pplf="desig" value="' + esc(pp ? pp.desig : '') + '"></label></div><label class="f">Department<input type="text" data-pplf="dept" value="' + esc(pp ? pp.dept || '' : '') + '"></label>';
+  if (pp && pp.dept && !/hostel\s*mess/i.test(pp.dept)) h += '<div class="note" style="color:#C8184A">' + ico('alert', 14) + ' Department is not Hostel Mess. Check the representative.</div>';
+  h += '<div class="sect">Taken by</div><label class="f">Name<input type="text" list="wsTk" data-wsf="taker" value="' + esc(F.taker || '') + '"></label><datalist id="wsTk">' + S.takers.map(x => '<option value="' + esc(x.name) + '">' + esc(x.vehicle + ' · ' + x.mobile) + '</option>').join('') + '</datalist>';
+  h += '<div class="grid2">' + i('vehicle', 'Vehicle', 'text', ' style="text-transform:uppercase"') + i('mobile', 'Mobile', 'tel') + '</div><div class="grid2">' + i('inT', 'In time', 'time') + i('outT', 'Out time', 'time') + '</div>';
+  h += '<div class="grid2">' + i('gross', 'Gross KG', 'number', ' step="0.01"') + i('drum', 'Empty drums KG', 'number', ' step="0.01"') + '</div><div class="card pad"><div class="note">Net weight</div><b style="font-size:22px">' + fmtN(nmb(F.gross) - nmb(F.drum)) + ' KG</b></div>';
+  h += '<button class="btn main" style="width:100%;margin-top:10px" data-a="wsSave">Save entry</button>';
+  return h;
+};
+document.addEventListener('change', ev => { const renderSheet = () => setTimeout(window.renderSheet || (() => {}), 0), render = () => setTimeout(window.render || (() => {}), 0); const d = ev.target && ev.target.dataset; if (!d) return;
+  if (d.wsf && ui.wsF) { let v = ev.target.value; if (d.wsf === 'rep' || d.wsf === 'vehicle') v = v.trim().toUpperCase(); ui.wsF[d.wsf] = v;
+    if (d.wsf === 'taker') { const x = S.takers.find(k => k.name.toLowerCase() === v.trim().toLowerCase()); if (x) { ui.wsF.vehicle = x.vehicle; ui.wsF.mobile = x.mobile; } }
+    if (d.wsf === 'vehicle' || d.wsf === 'mobile') { const x = S.takers.find(k => (d.wsf === 'vehicle' ? k.vehicle === v : k.mobile === v)); if (x && !ui.wsF.taker) ui.wsF.taker = x.name; }
+    if (['rep', 'taker', 'vehicle', 'gross', 'drum', 'mobile'].includes(d.wsf)) renderSheet(); }
+  if (d.pplf && ui.wsF && ui.wsF.rep) { R2(); const e = ui.wsF.rep; S.ppl[e] = S.ppl[e] || {}; S.ppl[e][d.pplf] = ev.target.value.trim(); S.ppl[e].at = new Date().toISOString(); save(); if (d.pplf === 'dept') renderSheet(); } });
+XA.wsSave = () => {
+  R2(); const F = ui.wsF; if (!F) return; const miss = ['mess', 'rep', 'taker', 'vehicle', 'gross', 'drum'].filter(k => !String(F[k] || '').trim());
+  if (miss.length) { toast('Fill: ' + miss.join(', ')); return; } if (nmb(F.gross) < nmb(F.drum)) { toast('Gross must be more than empty drums.'); return; }
+  if (S.ws.some(w => !w.void && String(w.sr) === String(F.sr) && w.id !== F.id)) { toast('Sr no. ' + F.sr + ' is already used.'); return; }
+  F.net = r1(nmb(F.gross) - nmb(F.drum)); F.taker = String(F.taker).trim(); F.mess = String(F.mess).trim();
+  if (F.id) { const i = S.ws.findIndex(w => w.id === F.id); if (i >= 0) S.ws[i] = F; } else { F.id = nid(); F.at = new Date().toISOString(); S.ws.push(F); }
+  const k = S.takers.findIndex(x => x.name.toLowerCase() === F.taker.toLowerCase()), tk = { name: F.taker, vehicle: F.vehicle, mobile: F.mobile }; if (k >= 0) S.takers[k] = tk; else S.takers.push(tk);
+  ui.wsDay = F.date; ui.sheet = null; save(); renderSheet(); render(); toast('Saved. Sr ' + F.sr + ' · ' + fmtN(F.net) + ' KG');
+};
+XA.pplLook = () => { const F = ui.wsF; if (!F || !F.rep) { toast('Type the emp code first.'); return; } gpRun({ kind: 'who', who: 'emp', url: GP_URL, emp: F.rep }); };
+function gpRun(j) { j.id = j.id || nid(); j.phase = 'run'; if (!N || !N.gpStart) { toast('Gate pass automation needs the new app (APK).'); return false; } R2().gpLast = j; save(true); N.gpStart(JSON.stringify(j)); return true; }
+XA.gpCheck = v => { const w = S.ws.find(x => String(x.id) === String(v)); if (!w) return; ui.gpW = w.id; ui.sheet = { kind: 'gpCheckSh' }; renderSheet(); };
+XS.gpCheckSh = () => { const w = S.ws.find(x => x.id === ui.gpW); if (!w) return ''; const row = (k, v) => '<div class="row" style="align-items:flex-start;gap:12px;border-bottom:1px solid #eee;padding:7px 0"><span class="note" style="min-width:120px">' + k + '</span><b style="text-align:right;word-break:break-word">' + esc(v) + '</b></div>';
+  return '<div class="row"><h2>Final check</h2><button class="btn sm ghost" data-a="closeSheet">Cancel</button></div><div class="note">These go into CUIMS (staff2027) exactly like this. After filling, the portal stays open for you to check, and it saves only when you tap Add & Save there.</div>' +
+    row('Select Type', 'Non-Returnable GatePass') + row('Vendor', 'Other') + row('Vendor / Service Ctr. Name', w.taker) + row('Requested By', w.rep + (S.ppl[w.rep] ? ' (' + S.ppl[w.rep].name + ')' : '')) + row('Issue Type', 'Other') + row('Issue To', wsIssueTo(w)) + row('Reason', 'For Sale') + row('Remarks', wsRemarks(w)) +
+    row('Item', 'KM:767 FOOD WASTE') + row('Item description', wsRemarks(w)) + row('Unit / Qty / Rate', 'KG / ' + fmtN(wsNet(w)) + ' / blank') +
+    '<button class="btn main" style="width:100%;margin-top:12px" data-a="gpGo">Open CUIMS and fill</button>'; };
+XA.gpGo = () => { const w = S.ws.find(x => x.id === ui.gpW); if (!w) return; ui.sheet = null; renderSheet();
+  gpRun({ kind: 'gp', who: 'emp', url: GP_URL, ws: w.id, f: { taker: String(w.taker).toUpperCase(), emp: w.rep, issueTo: wsIssueTo(w), remarks: wsRemarks(w), net: wsNet(w) } }); };
+XA.gpSt = v => { const w = S.ws.find(x => String(x.id) === String(v)); if (!w || !w.gp) return; gpRun({ kind: 'st', who: 'emp', url: GP_URL, ws: w.id, no: w.gp.no }); };
+XA.gpAppr = async v => { const w = S.ws.find(x => String(x.id) === String(v)); if (!w || !w.gp) return;
+  if (!/approv/i.test(w.gp.hod || '') && !(await uiConfirm('HOD approval is not seen yet for ' + w.gp.no + '. Open the manager approval page anyway?', 'Open'))) return;
+  gpRun({ kind: 'appr', who: 'mgr', url: GP_APPR, ws: w.id, no: w.gp.no }); };
+(function hookEvents() {
+  const prev = window.onSiteEvent;
+  window.onSiteEvent = function (raw) { let e = null; try { e = JSON.parse(raw); } catch (x) {}
+    if (e && e.gpId !== undefined && /^(gp|who)/.test(e.type) || (e && e.type === 'who')) { try { gpEvent(e); } catch (x) {} return; }
+    return prev && prev(raw); };
+})();
+function gpEvent(e) {
+  R2(); const j = S.r2.gpLast || {}, w = S.ws.find(x => x.id === j.ws);
+  if (e.type === 'gpSaved' && w) { w.gp = Object.assign(w.gp || {}, { no: e.no, at: e.at }); toast('Gate pass ' + e.no + ' saved'); }
+  else if (e.type === 'gpStatus' && w) { w.gp = Object.assign(w.gp || {}, { hod: e.hod, mgmt: e.mgmt, checkedAt: e.at }); if (/approv/i.test(e.mgmt || '')) w.gp.approved = true; }
+  else if (e.type === 'gpApproved' && w) { w.gp = Object.assign(w.gp || {}, { approved: true, apprAt: e.at }); toast('Approved ' + (w.gp.no || '')); }
+  else if (e.type === 'who' && j.emp) { const t = String(e.text || ''); S.ppl[j.emp] = S.ppl[j.emp] || {}; const nm = t.replace(new RegExp(j.emp, 'i'), '').replace(/[()\-|:]+/g, ' ').replace(/\s+/g, ' ').trim(); if (nm) { S.ppl[j.emp].name = nm; S.ppl[j.emp].at = e.at; } toast(nm ? 'Found ' + nm : 'Not found. Type the name.'); }
+  else if (e.type === 'gpFail') toast(e.msg || 'Stopped');
+  save(); render(); if (ui.sheet) renderSheet();
+}
+
+/* ---------- gate pass portal logins (saved on the phone only) ---------- */
+XS.gpLogin = () => { let c = {}; try { c = N && N.credInfo ? JSON.parse(N.credInfo()) : {}; } catch (e) {}
+  const blk = (k, l) => { const x = c[k] || {}; return '<div class="sect">' + l + '</div><label class="f">User Id<input type="text" data-gpc="' + k + '|u" value="' + esc(x.u || '') + '"></label><label class="f">Password ' + (x.has ? '(saved)' : '') + '<input type="password" data-gpc="' + k + '|p" placeholder="' + (x.has ? 'Leave empty to keep' : '') + '"></label>'; };
+  return '<div class="row"><h2>Gate pass logins</h2><button class="btn sm ghost" data-a="closeSheet">Done</button></div><div class="note">New portal staff2027.cuchd.in. Saved only on this phone, never in the cloud. Leave empty to use the Issue / Manager logins.</div>' + blk('emp2', 'My login (gate pass)') + blk('mgr2', 'Manager login (approval, ' + esc(R2().mgrEmp) + ')') + '<button class="btn main" style="width:100%;margin-top:10px" data-a="gpcSave">Save</button>'; };
+XA.gpcSave = () => { if (!N || !N.setCred) { toast('Needs the app (APK).'); return; } ['emp2', 'mgr2'].forEach(k => { const u = (document.querySelector('[data-gpc="' + k + '|u"]') || {}).value || '', p = (document.querySelector('[data-gpc="' + k + '|p"]') || {}).value || ''; if (u.trim()) N.setCred(k, u.trim().toUpperCase(), p ? p : '__keep__', true); }); toast('Saved on this phone.'); ui.sheet = null; renderSheet(); };
+
+/* ---------- drawer and dashboard entry points ---------- */
+(function () { const prev = window.XD; window.XD = function (item) { return (prev ? prev(item) : '') +
+  item('goSend', 'Reports & emails', 'Daily, parts, month closing', '<path d="M4 4h16v16H4z"/><path d="M4 7l8 6 8-6"/>') +
+  item('goWs', 'Wastage & gate passes', 'Entry, CUIMS gate pass, approval', '<path d="M3 7h18M6 7v13h12V7M9 7V4h6v3"/>') +
+  item('goExp', 'Expiry tracker', 'Expired, 15 days, 45 days', '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>') +
+  item('goGpLogin', 'Gate pass logins', 'staff2027 User Id and password', '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>') +
+  item('openGmail', 'Office Gmail', 'Opens in its own safe window', '<path d="M4 6h16v12H4z"/><path d="M4 6l8 7 8-7"/>'); }; })();
+function goView(v) { ui.drawer = false; try { renderDrawer(); } catch (e) {} ui.view = v; render(); window.scrollTo(0, 0); }
+XA.goWs = () => goView('ws'); XA.goExp = () => goView('expiry');
+const _goSend = XA.goSend; XA.goSend = v => { ui.drawer = false; try { renderDrawer(); } catch (e) {} _goSend(v); };
+XA.goGpLogin = () => { ui.drawer = false; try { renderDrawer(); } catch (e) {} ui.sheet = { kind: 'gpLogin' }; renderSheet(); };
+XA.openGmail = () => { ui.drawer = false; try { renderDrawer(); } catch (e) {} if (N && N.gmailOpen) N.gmailOpen(); else window.open('https://mail.google.com/', '_blank'); };
