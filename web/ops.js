@@ -149,3 +149,7 @@ XS.rstyle = function () {
 XA.rsRole = v => { S.rs.role = v; save(); renderSheet(); };
 XA.rsT = v => { S.rs[v] = !S.rs[v]; save(); renderSheet(); };
 document.addEventListener('change', ev => { const renderSheet = () => setTimeout(window.renderSheet, 0), render = () => setTimeout(window.render, 0); const d = ev.target && ev.target.dataset; if (!d || !d.me) return; S.me[d.me] = ev.target.value.trim(); save(); renderSheet(); });
+
+/* ---------- safety: save all app data to the phone as one file ---------- */
+(function () { const prev = window.XD; window.XD = function (item) { return (prev ? prev(item) : '') + item('dataToPhone', 'Save all data to phone', 'One file in Downloads, for safe keeping', '<path d="M12 3v12M7 10l5 5 5-5M5 21h14"/>'); }; })();
+XA.dataToPhone = () => { try { const t = JSON.stringify(S), b64 = btoa(unescape(encodeURIComponent(t))); saveBlobB64(b64, 'JV-StoreOps-data-' + today() + '-' + hrs(new Date().toISOString()).replace(/\D/g, '') + '.json', 'application/json'); toast('Saved to Downloads (' + Math.round(t.length / 1024) + ' KB).'); } catch (e) { toast('Could not save: ' + e.message); } };

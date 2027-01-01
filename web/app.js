@@ -1900,7 +1900,7 @@ function shSyncInfo() { const [k, t] = syncLabel(), ch = S.sync.dirty;
   let h = '<div class="row"><h2>Cloud backup</h2><button class="btn sm ghost" data-a="closeSheet">Close</button></div><div class="sync s-' + k + '" style="align-self:flex-start"><i></i><span>' + esc(t) + '</span></div>';
   h += '<div class="card pad col" style="gap:0">' + kv('Last synced', S.sync.at ? fmtDT(S.sync.at) : 'Not yet') + kv('Changes since', ch ? 'Saved on phone, not uploaded' : 'None, all uploaded') +
     kv('Next upload', !ch ? '–' : !S.sync.auto ? 'When you tap Upload now' : syncErr && S.sync.retryAt ? clk(S.sync.retryAt) + ' (retry)' : clk(syncNext()) + ' · ' + (S.sync.delay != null ? S.sync.delay : 5) + ' min after your last change') +
-    kv('Last upload took', S.sync.lastMs ? fmtLeft(S.sync.lastMs / 1000) : '–') + (syncErr && ch ? kv('Last try', syncErr === 'offline' ? 'No internet' : 'Did not go through') : '') + '</div>';
+    kv('Last upload took', S.sync.lastMs ? fmtLeft(S.sync.lastMs / 1000) : '–') + (syncErr && ch ? kv('Last try', syncErr === 'offline' ? 'No internet' : 'Did not go through') + (syncErr !== 'offline' ? '<div class="note" style="word-break:break-word;margin-top:6px">Reason: ' + esc(String(syncErr).slice(0, 300)) + (S.sync.lastKB ? ' · size ' + Math.round(S.sync.lastKB) + ' KB' : '') + '</div>' : '') : '') + '</div>';
   h += syncBusy ? '<button class="btn full" disabled>Uploading ' + syncProg().pct + '% · keep working</button>' : '<button class="btn main full" data-a="syncUp">Upload now · in background</button>';
   return h + '<div class="note">No waiting screen. A thin bar at the top shows progress, and you can keep entering. Everything is always saved on your phone first.</div>'; }
 function shBatches() { const c = curCount(); if (!c) return ''; const by = ui.bSort || 'art'; let rows = [];
@@ -3304,14 +3304,14 @@ async function syncNow(quiet, kind, note) {
       backup: JSON.stringify(bk) };
     body = JSON.stringify(payload); SYNCP.withAll = withAll; SYNCP.hash = syncHash();
   } catch (e) { syncBusy = false; SYNCP = null; syncErr = e.message; S.sync.fails = (S.sync.fails || 0) + 1; S.sync.retryAt = Date.now() + [1, 2, 5, 10][Math.min(3, S.sync.fails - 1)] * 60000; paintSync(); return; }
-  const kb = body.length / 1024, per = S.sync.msPerKB || 6, base = S.sync.baseMs || 4000;
+  const kb = body.length / 1024; S.sync.lastKB = kb; const per = S.sync.msPerKB || 6, base = S.sync.baseMs || 4000;
   SYNCP = { phase: 'Uploading', t0: Date.now(), est: Math.max(2500, base + kb * per), kb, withAll: SYNCP.withAll, hash: SYNCP.hash };
   clearInterval(SYNCT); SYNCT = setInterval(paintSync, 500); paintSync();
   const startedAt = S.sync.changedAt;
   try {
     if (!navigator.onLine) throw new Error('offline');
     const r = await fetch(S.sync.url, { method: 'POST', body });
-    const j = await r.json();
+    const txt = await r.text(); let j; try { j = JSON.parse(txt); } catch (x) { throw new Error('Google replied HTTP ' + r.status + ': ' + txt.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 200)); }
     if (!j.ok) throw new Error(j.error || 'failed');
     const ms = Date.now() - SYNCP.t0;
     S.sync.lastMs = ms; S.sync.msPerKB = Math.round(((S.sync.msPerKB || 6) * 0.5 + Math.max(0.5, (ms - (S.sync.baseMs || 4000)) / Math.max(1, kb)) * 0.5) * 100) / 100; S.sync.baseMs = Math.round((S.sync.baseMs || 4000) * 0.7 + Math.min(ms, 6000) * 0.3);
