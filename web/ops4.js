@@ -366,4 +366,135 @@ try { const _rd = render; render = function () { _rd.apply(this, arguments); try
   const nav = document.querySelector('#tabs .in'); if (nav && !nav.querySelector('.on')) { const t = ui.view ? VIEW_TAB[ui.view] : (TAB_OF[ui.tab] || ui.tab); const b = t && nav.querySelector('[data-v="' + t + '"]'); if (b) b.classList.add('on'); }
   document.body.classList.add('jv37'); if (ui.pk) pkRender();
 } catch (e) {} }; } catch (e) {}
+
+/* ---------- 14. clean-up after the full-app audit ---------- */
+{
+  const T2 = fn => { try { return fn(); } catch (e) { return null; } };
+  /* Home: old "Returns & stock" and "Daily work" tile blocks repeat the hero and the new cards → one "Needs you" list instead */
+  try { const _d = vDash; vDash = function () { let h = _d(); try {
+    const a = h.indexOf('<div class="dsl">RETURNS'), c = h.indexOf('<div class="jsh"><b>Daily work'); if (a >= 0 && c > a) h = h.slice(0, a) + h.slice(c);
+    const b = h.indexOf('<div class="dsl">DAILY WORK'), f = h.indexOf('<div class="dfab">'); if (b >= 0 && f > b) {
+      const D = dashData(), d = today(), need = [];
+      (D.tasks || []).filter(x => x[2] !== 'done' && x[2] !== 'skip').forEach(x => need.push(['taskOpen', x[0], 'list', 'orange', esc(({ 'Daily Count Cycle': 'High Value count' })[x[1]] || x[1] || 'Task'), 'Today\'s task · not done yet']));
+      T2(() => { const ex = D.exp || []; if (ex.length) need.push(['expOpen', null, 'alrt', 'pink', ex.length + ' batch' + (ex.length === 1 ? '' : 'es') + ' expiring', ex.filter(r => r.left < 0).length + ' already expired']); });
+      T2(() => { if ((D.zw || []).length) need.push(['zwOpen', null, 'alrt', 'pink', D.zw.length + ' zero-stock article' + (D.zw.length === 1 ? '' : 's') + ' above zero', 'Zero-stock watch']); });
+      T2(() => { if ((D.notOn || []).length) need.push(['tab', 'ret', 'clock', 'orange', D.notOn.length + ' return' + (D.notOn.length === 1 ? '' : 's') + ' not on CUIMS', 'Issues & Returns · Returns']); });
+      T2(() => { const w = (S.ws || []).filter(x => !x.void && gpStage(x) === 1).length; if (w) need.push(['goTrack', null, 'gate', 'violet', w + ' wastage entr' + (w === 1 ? 'y' : 'ies') + ' without a gate pass', 'Stock & Data · Gate passes']); });
+      T2(() => { if (!S.stockAt || Date.now() - new Date(S.stockAt) > 6 * 3600e3) need.push(['openMgr', null, 'box', 'blue', S.stockAt ? 'Live stock is old' : 'No live stock yet', S.stockAt ? 'Fetched ' + clk(S.stockAt) + ' · tap to update' : 'Fetch it from CUIMS']); });
+      const L = need.length ? '<div class="jwc">' + need.map(n => li(n[0], n[1], n[2], n[3], n[4], n[5])).join('') + '</div>' : '<div class="jwc"><div class="jempty">Nothing needs you right now.</div></div>';
+      h = h.slice(0, b) + sh('Needs you', need.length ? need.length + '' : 'all clear') + L + h.slice(f); }
+  } catch (e) {} return h; }; } catch (e) {}
+  /* old lists now live in Stock & Data */
+  try { XV.sTakers = function () { return XV.dPeople(); }; XV.sReps = function () { return XV.dMess(); }; } catch (e) {}
+  /* same names everywhere */
+  const H1 = { count: 'High Value count', countStart: 'High Value count', countList: 'High Value count list', emp: 'Other Articles count', empSess: 'Other Articles count', empLog: 'Other Articles count history', empStaff: 'Counting staff', send: 'Send a report', mailrun: 'Send a report', sRep: 'Report settings', countLog: 'Count history · High Value' };
+  try { const _rd = render; render = function () { _rd.apply(this, arguments); try {
+    const app = document.getElementById('app'), v = ui.view, t = ui.tab;
+    if (v && H1[v]) { const h1 = app.querySelector('header.top h1'); if (h1) h1.textContent = H1[v]; }
+    if (!v && (t === 'iss' || t === 'pend')) app.querySelectorAll('.stockcard,.hcredit').forEach(e => e.remove());
+    if (!v && t === 'home') app.querySelectorAll('.stockcard').forEach(e => e.remove());
+    if (!v && t === 'reg') app.querySelectorAll('.tools2 [data-a="countLog"],.tools2 [data-a="vrList"],.tools2 [data-a="doneOpen"]').forEach(e => e.remove());
+    if (v === 'sGp') app.querySelectorAll('[data-a="sGo"][data-v="sTakers"],[data-a="sGo"][data-v="sReps"]').forEach(e => { e.dataset.a = e.dataset.v === 'sTakers' ? 'goPeople' : 'goMess'; delete e.dataset.v; });
+    VIEW_TAB.sTakers = 'stock'; VIEW_TAB.sReps = 'stock';
+  } catch (e) {} }; } catch (e) {}
+}
+
+/* ---------- 15. final structure: every tab in numbered priority tiers ---------- */
+{
+  const tier = (n, t, r) => '<div class="jtier"><em>' + n + '</em><b>' + t + '</b>' + (r ? '<span>' + r + '</span>' : '') + '</div>';
+  const jpill = (key, id, ic, g, t, sub, body, badge) => { const o = (ui.pillOpen || {})[key] === id; return '<div class="jpill' + (o ? ' open' : '') + '"><button class="jph" data-a="pillT" data-v="' + key + '|' + id + '">' + th(ic, g) + '<span class="tx"><b>' + t + '</b><span>' + sub + '</span></span>' + (badge || '') + '<span class="jtog"></span></button>' + (o ? '<div class="jpb">' + body + '</div>' : '') + '</div>'; };
+  const gi = (a, v, ic, g, t) => '<button class="jgi" data-a="' + a + '"' + (v != null ? ' data-v="' + esc(v) + '"' : '') + '><span class="jth" style="background:' + (GR[g] || g) + '">' + sv(ic, 18) + '</span><span>' + t + '</span></button>';
+  const fab = (a, v, t, ic) => '<button class="jfab" data-a="' + a + '"' + (v != null ? ' data-v="' + esc(v) + '"' : '') + '><i>' + sv(ic || 'plus', 20) + '</i><b>' + t + '</b></button>';
+  XA.jGo = v => { ui.view = v; render(); window.scrollTo(0, 0); };
+  XA.goStores = () => { ui.view = null; ui.tab = 'set'; ui.setPage = 'stores'; render(); window.scrollTo(0, 0); };
+  Object.assign(VIEW_TAB, { stock: 'stock', erp: 'stock', zwatch: 'stock', zwRules: 'stock', count: 'stock', countStart: 'stock', countList: 'stock', emp: 'stock', empStaff: 'stock', empIgnore: 'stock', empSess: 'stock', empLog: 'stock', countLog: 'stock', taskLog: 'stock', cons: 'reg', regIssue: 'reg', regReturn: 'reg', arts: 'iss', done: 'iss', check: 'iss', vreport: 'iss', vreports: 'iss', linkReview: 'iss', req: 'iss', alerts: 'home', manage: 'home' });
+
+  /* ---- Home ---- */
+  try { const _dh = vDash; vDash = function () { const old = _dh(); try {
+    const D = dashData(), d = today(), hr = new Date().getHours(), gr = hr < 12 ? 'Good morning.' : hr < 17 ? 'Good afternoon.' : 'Good evening.';
+    const open = D.RQ.filter(r => r.st !== 'done').length;
+    let h = '<main class="jtabp">';
+    if (S.updateInfo && S.updateInfo.newer) h += '<button class="banner t-in tap" data-a="goUpdate" style="border:0"><b>Update ' + esc(S.updateInfo.tag) + ' available.</b> Tap to install.</button>';
+    h += '<div class="jgreet"><h1>' + gr + '</h1><div class="sub">' + (S.stockAt ? 'Live stock ' + clk(S.stockAt) : 'Live stock not fetched yet') + ' · ' + esc((S.me && S.me.storeName) || 'Ration Store') + '</div></div>';
+    h += tier(1, 'Today') + hero('', D.per === 'today' ? "Today's issues" : D.per === 'week' ? "This week's issues" : "This month's issues", num(D.RQ.length), 'requests · ' + num(open) + ' open · ' + num(D.ready.length) + ' ready to issue', [[num(D.pend.length), 'Pending', 'dashSh', 'pend'], [num(D.short.length), 'Short', 'dashSh', 'short'], [num(D.cur.rets), 'Returns', 'dashSh', 'rets']]);
+    /* needs you */
+    const need = [], T2 = fn => { try { fn(); } catch (e) {} };
+    (D.tasks || []).filter(x => x[2] !== 'done' && x[2] !== 'skip').forEach(x => need.push(['taskOpen', x[0], 'list', 'orange', esc(({ 'Daily Count Cycle': 'High Value count' })[x[1]] || x[1] || 'Task'), 'Today\'s task · not done yet']));
+    T2(() => { const ex = D.exp || []; if (ex.length) need.push(['expOpen', null, 'alrt', 'pink', ex.length + ' batch' + (ex.length === 1 ? '' : 'es') + ' expiring', ex.filter(r => r.left < 0).length + ' already expired']); });
+    T2(() => { if ((D.zw || []).length) need.push(['zwOpen', null, 'alrt', 'pink', D.zw.length + ' zero-stock article' + (D.zw.length === 1 ? '' : 's') + ' above zero', 'Zero-stock watch']); });
+    T2(() => { if ((D.notOn || []).length) need.push(['tab', 'ret', 'clock', 'orange', D.notOn.length + ' return' + (D.notOn.length === 1 ? '' : 's') + ' not on CUIMS', 'Issues & Returns · Returns']); });
+    T2(() => { const w = (S.ws || []).filter(x => !x.void && gpStage(x) === 2).length; if (w) need.push(['goTrack', null, 'gate', 'violet', w + ' gate pass' + (w === 1 ? '' : 'es') + ' at HOD', 'Stock & Data · Gate passes']); });
+    T2(() => { const w = (S.ws || []).filter(x => !x.void && gpStage(x) === 1).length; if (w) need.push(['goTrack', null, 'gate', 'violet', w + ' wastage entr' + (w === 1 ? 'y' : 'ies') + ' without a gate pass', 'Stock & Data · Gate passes']); });
+    T2(() => { const sent = new Set(R2().log.filter(x => x.sent && String(x.at).slice(0, 10) === d).map(x => x.t)), l = Object.keys(T4).filter(t => !sent.has(t)); if (l.length) need.push(['tab', 'reg', 'mail', 'teal', l.length + ' email' + (l.length === 1 ? '' : 's') + ' not sent', l.map(t => ({ hv: 'HV count', oa: 'Other count', ws: 'Wastage', ex: 'Expiry' })[t]).join(' · ')]); });
+    T2(() => { if (!S.stockAt || Date.now() - new Date(S.stockAt) > 6 * 3600e3) need.push(['openMgr', null, 'box', 'blue', S.stockAt ? 'Live stock is old' : 'No live stock yet', S.stockAt ? 'Fetched ' + clk(S.stockAt) + ' · tap to update' : 'Fetch it from CUIMS']); });
+    h += tier(2, 'Needs you', need.length ? String(need.length) : 'all clear') + '<div class="jwc">' + (need.length ? need.map(n => li(n[0], n[1], n[2], n[3], n[4], n[5])).join('') : '<div class="jempty">Nothing needs you right now.</div>') + '</div>';
+    /* daily work cards (built by section 3) */
+    let cards = ''; T2(() => { const j = old.indexOf('<div class="jhs">'); if (j < 0) return; let k = j, depth = 0; const re = /<(\/?)div\b[^>]*>/g; re.lastIndex = j; let m; while ((m = re.exec(old))) { depth += m[1] ? -1 : 1; if (depth === 0) { k = re.lastIndex; break; } } cards = old.slice(j, k); });
+    const sent = new Set(R2().log.filter(x => x.sent && String(x.at).slice(0, 10) === d).map(x => x.t)), dn = (D.tasks || []).filter(x => x[2] === 'done').length;
+    h += tier(3, 'Daily work', dn + ' of ' + (D.tasks || []).length + ' tasks · ' + sent.size + ' of 4 emails') + cards;
+    /* summary: the period switch and the detailed boxes */
+    const p1 = old.indexOf('<div class="per2">'), p2 = old.indexOf('<div class="dsl">RETURNS'), p3 = old.indexOf('<div class="jsh">');
+    const detail = p1 >= 0 ? old.slice(p1, p2 > p1 ? p2 : p3 > p1 ? p3 : p1) : '';
+    h += tier(4, 'Summary') + jpill('home', 'sum', 'list', 'ink', 'Today · Week · Month numbers', 'Requests, ready, slips, short, pending', detail);
+    return h + '</main>';
+  } catch (e) { return old; } }; } catch (e) {}
+
+  /* ---- Issues ---- */
+  try { const _vi = vIss; vIss = function () { const html = _vi(); try {
+    const doc = new DOMParser().parseFromString('<div id="r">' + html + '</div>', 'text/html'), r = doc.querySelector('#r'), q = s => r.querySelector(s);
+    const head = q('header.top'); if (head) { const nb = head.querySelector('[data-a="newReq"]'); if (nb) nb.remove(); const sub = head.querySelector('.sub'); if (sub) sub.textContent = ((S.me && S.me.storeName) || 'Ration Store') + ' · requests, slips and returns'; }
+    const sw = q('.jseg'), seg = q('.seg2'), tools = q('.tools2'), hs = q('.hstat'), rng = q('.hrange'), dsw = q('.dsw');
+    const known = [head, sw, seg, tools, hs, rng, dsw];
+    const rest = [...r.children].filter(e => !known.includes(e)); const restMain = []; rest.forEach(e => { if (e.tagName === 'MAIN') restMain.push(...e.children); else restMain.push(e); });
+    const vals = hs ? [...hs.querySelectorAll('b')].map(b => b.textContent) : ['0', '0', '0', '0'], t = ui.homeDate || today();
+    let h = (head ? head.outerHTML : '') + '<main class="jtabp">' + (sw ? sw.outerHTML : '');
+    h += tier(1, 'Day', t === today() ? 'Today' : fmtShort(t)) + (dsw ? dsw.outerHTML : '') + hero('ink', fmtLong(t), vals[0] || '0', 'open requests', [[vals[1] || '0', 'Ready'], [vals[2] || '0', 'Articles left'], [vals[3] || '0', 'Slips done']]) + (rng && !rng.classList.contains('empty') ? rng.outerHTML : '');
+    h += tier(2, 'Requests') + (seg ? seg.outerHTML : '') + restMain.map(e => e.outerHTML).join('');
+    if (tools) { const B = k => { const b = tools.querySelector('[data-a="' + k + '"]'); return b ? b.dataset.a : null; }; void B;
+      h += tier(3, 'Tools') + jpill('iss', 'add', 'plus', 'blue', 'Add &amp; edit', 'Batch add · Upload · Edit all · Pending articles', '<div class="jgrid4">' + gi('batchReq', null, 'list', 'blue', 'Batch add') + gi('upload', null, 'plus', 'blue', 'Upload') + gi('dBulk', null, 'doc', 'blue', 'Edit all') + gi('artsOpen', null, 'list', 'blue', 'Pending articles') + '</div>') +
+        jpill('iss', 'cuims', 'chk', 'green', 'On CUIMS', 'Issue · Link serials · Verify · Done list', '<div class="jgrid4">' + gi('openSite', null, 'box', 'green', 'Issue CUIMS') + gi('lkOpen', null, 'list', 'green', 'Link serials') + gi('vrList', null, 'chk', 'green', 'Verify') + gi('doneOpen', null, 'chk', 'green', 'Done list') + '</div>'); }
+    return h + fab('newReq', null, 'New issue') + '</main>';
+  } catch (e) { return html; } }; } catch (e) {}
+  try { const _vr = vRet; vRet = function () { let h = _vr(); try {
+    h = h.replace(/(<div class="jsub">)/, tier(1, 'Day') + '$1');
+    const i = h.indexOf('<div class="seg">'); if (i >= 0) h = h.slice(0, i) + tier(2, 'Returns') + h.slice(i);
+    h = h.replace(/<div class="grid2"><button class="btn main" data-a="newReturn">\+ New return<\/button>(<button class="btn" data-a="retBatch">[^<]*<\/button>)<\/div>/, '<div class="grid2">$1<button class="btn" data-a="raiOpen">↩ Against an issue</button></div>').replace('<button class="btn full" data-a="raiOpen">↩ Return against an issue</button>', '');
+    h = h.replace(/(<div class="jsub">[\s\S]*?)$/, '$1');
+    return injMainEnd(h, fab('newReturn', null, 'New return'));
+  } catch (e) { return h; } }; } catch (e) {}
+
+  /* ---- Stock & Data ---- */
+  try { vStk = function () {
+    const d = today(), ws = wsDayOf(d), net = ws.reduce((s, w) => s + wsNet(w), 0), all = (S.ws || []).filter(w => !w.void), st = all.map(gpStage);
+    const n = Object.keys(S.stock || {}).length, D = T(() => dashData()) || {}, xn = T(() => expiryRows().filter(r => r.left <= expDays()).length) || 0, zn = T(() => zwRows().filter(r => r.alert).length) || 0;
+    const er = T(() => ERP().runs[0]), ee = er && er.status === 'done' ? T(() => erpRows(er).filter(x => erpFOk('err', x)).length) : null;
+    const hv = T(() => hvDay(d)), oa = T(() => oaDay(d)) || [], hvN = hv && hv.items ? hv.items.length : 0, hvK = hv && hv.items ? hv.items.filter(i => i.physical !== '' && i.physical != null).length : 0;
+    const oaI = [].concat(...(oa || []).map(c => c.items || [])), oaK = oaI.filter(i => i.physical !== '' && i.physical != null).length;
+    let h = '<header class="top"><div><h1>Stock &amp; Data</h1><div class="sub">' + esc((S.me && S.me.storeName) || 'Ration Store') + ' · live stock, counts, gate passes and lists</div></div></header><main class="jtabp">';
+    h += '<button class="jsrch jsrchb" data-a="tab" data-v="find">' + sv('srch', 16) + '<span>Item, slip, request, serial or store</span></button>';
+    h += hero('vio', S.stockAt ? 'Live stock · ' + clk(S.stockAt) : 'Live stock', S.stockAt ? num(n) : '—', S.stockAt ? 'items · ' + ((D.short || []).length) + ' short · ' + xn + ' expiring' : 'not fetched from CUIMS yet', [['Update', 'from CUIMS', 'openMgr'], ['Search', 'needed vs free', 'stockOpen']]);
+    h += tier(1, 'Counts today') + '<div class="jwc">' + li('dCount', null, 'chk', 'blue', 'High Value count', hvN ? hvK + ' of ' + hvN + ' counted' : 'Not started today', hv && hv.status === 'done' ? pl('jpG', 'Done') : hvN ? pl('jpA', 'Going') : pl('jpN', 'Start')) +
+      li('empOpen', null, 'chk', 'orange', 'Other Articles count', oaI.length ? oaK + ' of ' + oaI.length + ' counted' : 'Not started today', oaI.length && oaK === oaI.length ? pl('jpG', 'Done') : oaI.length ? pl('jpA', 'Going') : pl('jpN', 'Start')) + '</div>';
+    h += tier(2, 'Going out') + '<div class="jwc">' + li('goWs', null, 'gate', 'violet', 'Wastage &amp; gate passes', ws.length + ' today · ' + fmtN(net) + ' KG' + (st.filter(x => x === 2).length ? ' · ' + st.filter(x => x === 2).length + ' at HOD' : ''), st.filter(x => x === 1).length ? pl('jpR', st.filter(x => x === 1).length + ' no GP') : '') + li('goTrack', null, 'trk', 'violet', 'Gate pass tracking', st.filter(x => x === 2 || x === 3).length + ' waiting · ' + st.filter(x => x === 4).length + ' approved') + '</div>';
+    h += tier(3, 'Checks') + jpill('stock', 'chk', 'alrt', 'pink', 'Stock checks', 'Expiry · ERP Variance · Zero-stock · Live search', '<div class="jgrid4">' + gi('expOpen', null, 'clock', 'pink', 'Expiry' + (xn ? ' · ' + xn : '')) + gi('erpOpen', null, 'alrt', 'violet', 'ERP Variance' + (ee ? ' · ' + ee : '')) + gi('zwOpen', null, 'box', 'orange', 'Zero-stock' + (zn ? ' · ' + zn : '')) + gi('stockOpen', null, 'srch', 'blue', 'Live search') + '</div>', xn + zn + (ee || 0) ? pl('jpR', String(xn + zn + (ee || 0))) : '');
+    h += tier(4, 'Saved lists') + jpill('stock', 'data', 'list', 'sage', 'Data', 'Used across the app', '<div class="jgrid4">' + gi('goPeople', null, 'trk', 'violet', 'People &amp; vehicles') + gi('goMess', null, 'home', 'sage', 'Messes &amp; reps') + gi('goStores', null, 'box', 'orange', 'Stores') + gi('jGo', 'countList', 'list', 'blue', 'Count list') + gi('jGo', 'empStaff', 'user', 'teal', 'Counting staff') + gi('jGo', 'empIgnore', 'alrt', 'pink', 'Ignore list') + gi('jGo', 'zwRules', 'list', 'orange', 'Zero-stock rules') + '</div>');
+    h += tier(5, 'History') + jpill('stock', 'hist', 'clock', 'ink', 'History', 'Count history · Other Articles history · Task log', '<div class="jgrid4">' + gi('countLog', null, 'clock', 'blue', 'High Value history') + gi('empLog', null, 'clock', 'orange', 'Other Articles history') + gi('taskLog', null, 'list', 'ink', 'Task log') + '</div>');
+    return h + '</main>';
+  }; } catch (e) {}
+
+  /* ---- Reports & Emails ---- */
+  XV.regIssue = function () { return vHead('Issue register', 'By date · PDF · Excel') + vReg('issue'); };
+  XV.regReturn = function () { return vHead('Return register', 'By date · PDF · Excel') + vReg('return'); };
+  try { vRep = function () {
+    const d = today(), log = R2().log || [], sentAt = t => { const x = log.filter(y => y.sent && y.t === t && String(y.at).slice(0, 10) === d).pop(); return x ? x.at : null; }, left = Object.keys(T4).filter(t => !sentAt(t));
+    const G = { hv: RG.blue, oa: RG.orange, ws: RG.violet, ex: RG.pink };
+    let h = '<header class="top"><div><h1>Reports &amp; Emails</h1><div class="sub">Office Gmail · registers · files</div></div></header><main class="jtabp">';
+    h += '<div class="jgreet"><h1>' + (left.length ? left.length + ' email' + (left.length === 1 ? '' : 's') + '<br>left today.' : 'All 4 emails<br>sent today.') + '</h1><div class="sub">Each one opens in Gmail for your check · nothing sends by itself</div></div>';
+    h += tier(1, 'Send today', (4 - left.length) + ' of 4 sent') + '<div class="jhs">' + Object.keys(T4).map(t => { const a = sentAt(t), F = T(() => FILES(t).day) || {}; return tc('goSend', t, G[t], a ? 'SENT ' + clk(a) : 'READY', '', esc(T4[t].name), [F.pdf ? 'PDF' : '', F.xl ? 'Excel' : ''].filter(Boolean).join(' + ')); }).join('') + '</div>';
+    h += tier(2, 'Registers') + '<div class="jwc">' + li('jGo', 'regIssue', 'doc', 'pink', 'Issue register', 'By date · PDF · Excel · manual entries') + li('jGo', 'regReturn', 'doc', 'pink', 'Return register', 'By date · PDF') + li('consOpen', null, 'doc', 'teal', 'Consumption', 'Store-wise, any period') + '</div>';
+    h += tier(3, 'Files &amp; logs') + jpill('reg', 'logs', 'list', 'ink', 'Logs &amp; downloads', 'Sent log · Downloads · Task log', '<div class="jgrid4">' + gi('goSentLog', null, 'chk', 'green', 'Sent log') + gi('dData', null, 'doc', 'blue', 'Downloads') + gi('taskLog', null, 'list', 'ink', 'Task log') + '</div>') +
+      jpill('reg', 'mail', 'mail', 'blue', 'Email tools', 'Test an email · Office Gmail · Report settings', '<div class="jgrid4">' + gi('mtOpen', 'ws', 'send', 'teal', 'Test an email') + gi('openGmail', null, 'mail', 'blue', 'Office Gmail') + gi('sGo', 'sRep', 'gear', 'ink', 'Report settings') + '</div>');
+    const nx = left[0]; return h + (nx ? fab('goSend', nx, 'Check &amp; send ' + T4[nx].name.replace(' Articles', '').replace(' Daily', '').replace(' Cycle', ''), 'send') : '') + '</main>';
+  }; } catch (e) {}
+}
 })();

@@ -165,3 +165,30 @@ label.jpick input{position:absolute !important;inset:0;opacity:0;width:100% !imp
 #sheet .jtk{margin-bottom:12px}
 .jnet{margin:2px 0 12px !important}
 .jfoot{position:sticky;bottom:-1px;margin:14px -4px -4px;padding:12px 4px 6px;background:linear-gradient(rgba(247,246,249,0),#F7F6F9 35%)}.jfoot .btn{width:100%;height:54px;font-size:16px}
+/* audit: one accent everywhere (ink), page background under everything */
+html{background:linear-gradient(180deg,#EFEDEF 0%,#E4E2E8 100%) !important;min-height:100%}
+body{background:transparent !important}
+.sw.on,.tog.on,.switch.on{background:var(--jink) !important}
+input[type=checkbox]:checked{accent-color:var(--jink)}
+.btn.ret,.btn.go,.btn.blue{background:#fff !important;border:1.5px solid var(--jink) !important;color:var(--jink) !important;box-shadow:none !important}
+.btn.dret{background:#fff !important;color:var(--jink) !important;border:1.5px solid var(--jink) !important}
+.dfab{margin-bottom:10px}
+.chip,.fchips .chip{background:rgba(255,255,255,.7) !important;border:0 !important;box-shadow:var(--jedge)}
+.chip.on{background:var(--jink) !important}
+.stockcard{border-radius:24px !important}
+.hcredit{display:none}
+.dsl{margin-top:16px}
+/* final structure */
+main.jtabp{padding-bottom:150px}
+.jtier{display:flex;align-items:center;gap:8px;margin:18px 4px 8px}.jtier em{font-style:normal;width:22px;height:22px;border-radius:99px;background:var(--jink);color:#fff;font-size:11.5px;font-weight:800;display:flex;align-items:center;justify-content:center;flex:none}.jtier b{font-size:19px;letter-spacing:-.02em}.jtier span{margin-left:auto;font-size:12px;color:var(--jmute);font-weight:600}
+.jtabp>.jtier:first-child,.jseg+.jtier{margin-top:8px}
+.jgrid4{display:grid;grid-template-columns:repeat(4,1fr);gap:7px}
+.jgi{border:0 !important;background:#F4F2F6 !important;border-radius:18px !important;padding:10px 4px !important;display:flex !important;flex-direction:column;align-items:center;gap:6px;font:700 11px 'DM Sans',sans-serif !important;color:var(--jink) !important;text-align:center;min-height:0 !important;box-shadow:none !important}
+.jgi .jth{width:38px;height:38px;border-radius:13px}
+.jfab{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(92px + env(safe-area-inset-bottom,0px));z-index:19;width:min(300px,calc(100% - 80px));height:58px;border:0 !important;border-radius:99px !important;background:#fff !important;box-shadow:0 14px 30px rgba(0,0,0,.18) !important;display:flex !important;align-items:center;padding:5px !important;font:inherit;color:var(--jink) !important;min-height:0 !important}
+.jfab i{width:48px;height:48px;border-radius:99px;background:var(--jink);color:#fff;display:flex;align-items:center;justify-content:center;flex:none}.jfab b{flex:1;text-align:center;font-size:14.5px;padding-right:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.jsrchb{width:100%;border:0;font:500 14.5px 'DM Sans',sans-serif;padding:13px 16px !important;text-align:left;min-height:0 !important}
+.jpb .per2{margin-bottom:8px}.jpb .dsl{display:none}.jpb .dg{margin:0}
+.jpb .dt2{background:#F4F2F6 !important;box-shadow:none !important}
+.jtabp .hrange{margin:0 0 6px;border-radius:18px}
+.jfab{left:44px !important;right:44px !important;width:auto !important;max-width:420px;margin:0 auto;transform:none !important}
