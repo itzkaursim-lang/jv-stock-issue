@@ -371,7 +371,7 @@ XA.wsSave = () => {
   const k = S.takers.findIndex(x => x.name.toLowerCase() === F.taker.toLowerCase()), tk = { name: F.taker, vehicle: F.vehicle, mobile: F.mobile }; if (k >= 0) S.takers[k] = tk; else S.takers.push(tk);
   ui.wsDay = F.date; ui.sheet = null; save(); renderSheet(); render(); toast('Saved. Sr ' + F.sr + ' · ' + fmtN(F.net) + ' KG');
 };
-XA.pplLook = () => { const F = ui.wsF; if (!F || !F.rep) { toast('Type the emp code first.'); return; } gpRun({ kind: 'who', who: 'emp', url: GP_URL, emp: F.rep }); };
+XA.pplLook = () => { const F = ui.wsF; if (!F || !F.rep) { toast('Type the emp code first.'); return; } let c = String(F.rep).trim().toUpperCase(); if (/^\d+$/.test(c)) c = 'GA' + c; F.rep = c; gpRun({ kind: 'who', who: 'emp', url: GP_URL, emp: c }); };
 function gpRun(j) { j.id = j.id || nid(); j.phase = 'run'; if (!N || !N.gpStart) { toast('Gate pass automation needs the new app (APK).'); return false; } R2().gpLast = j; save(true); N.gpStart(JSON.stringify(j)); return true; }
 XA.gpCheck = v => { const w = S.ws.find(x => String(x.id) === String(v)); if (!w) return; ui.gpW = w.id; ui.sheet = { kind: 'gpCheckSh' }; renderSheet(); };
 XS.gpCheckSh = () => { const w = S.ws.find(x => x.id === ui.gpW); if (!w) return ''; const row = (k, v) => '<div class="row" style="align-items:flex-start;gap:12px;border-bottom:1px solid #eee;padding:7px 0"><span class="note" style="min-width:120px">' + k + '</span><b style="text-align:right;word-break:break-word">' + esc(v) + '</b></div>';
@@ -383,7 +383,7 @@ XA.gpGo = () => { const w = S.ws.find(x => x.id === ui.gpW); if (!w) return; ui.
   gpRun({ kind: 'gp', who: 'emp', url: GP_URL, ws: w.id, f: { taker: String(w.taker).toUpperCase(), emp: w.rep, issueTo: wsIssueTo(w), remarks: wsRemarks(w), net: wsNet(w) } }); };
 XA.gpSt = v => { const w = S.ws.find(x => String(x.id) === String(v)); if (!w || !w.gp) return; gpRun({ kind: 'st', who: 'emp', url: GP_URL, ws: w.id, no: w.gp.no }); };
 XA.gpAppr = async v => { const w = S.ws.find(x => String(x.id) === String(v)); if (!w || !w.gp) return;
-  if (!/approv/i.test(w.gp.hod || '') && !(await uiConfirm('HOD approval is not seen yet for ' + w.gp.no + '. Open the manager approval page anyway?', 'Open'))) return;
+  if (!/^approved/i.test(w.gp.hod || '') && !(await uiConfirm('HOD approval is not seen yet for ' + w.gp.no + '. Open the manager approval page anyway?', 'Open'))) return;
   gpRun({ kind: 'appr', who: 'mgr', url: GP_APPR, ws: w.id, no: w.gp.no }); };
 (function hookEvents() {
   const prev = window.onSiteEvent;
@@ -394,9 +394,9 @@ XA.gpAppr = async v => { const w = S.ws.find(x => String(x.id) === String(v)); i
 function gpEvent(e) {
   R2(); const j = S.r2.gpLast || {}, w = S.ws.find(x => x.id === j.ws);
   if (e.type === 'gpSaved' && w) { w.gp = Object.assign(w.gp || {}, { no: e.no, at: e.at }); toast('Gate pass ' + e.no + ' saved'); }
-  else if (e.type === 'gpStatus' && w) { w.gp = Object.assign(w.gp || {}, { hod: e.hod, mgmt: e.mgmt, checkedAt: e.at }); if (/approv/i.test(e.mgmt || '')) w.gp.approved = true; }
+  else if (e.type === 'gpStatus' && w) { w.gp = Object.assign(w.gp || {}, { hod: e.hod, mgmt: e.mgmt, checkedAt: e.at }); if (/^approved/i.test(e.mgmt || '')) w.gp.approved = true; }
   else if (e.type === 'gpApproved' && w) { w.gp = Object.assign(w.gp || {}, { approved: true, apprAt: e.at }); toast('Approved ' + (w.gp.no || '')); }
-  else if (e.type === 'who' && j.emp) { const t = String(e.text || ''); S.ppl[j.emp] = S.ppl[j.emp] || {}; const nm = t.replace(new RegExp(j.emp, 'i'), '').replace(/[()\-|:]+/g, ' ').replace(/\s+/g, ' ').trim(); if (nm) { S.ppl[j.emp].name = nm; S.ppl[j.emp].at = e.at; } toast(nm ? 'Found ' + nm : 'Not found. Type the name.'); }
+  else if (e.type === 'who' && j.emp) { const code = String(e.emp || j.emp).toUpperCase(); if (e.name) { S.ppl[code] = Object.assign(S.ppl[code] || {}, { name: e.name, dept: e.dept || '', desig: e.desig || '', at: e.at }); if (code !== j.emp) S.ppl[j.emp] = S.ppl[code]; if (ui.wsF && String(ui.wsF.rep).toUpperCase() === String(j.emp).toUpperCase()) ui.wsF.rep = code; toast('Found ' + e.name + (e.dept && !/hostel\s*mess/i.test(e.dept) ? ' · NOT Hostel Mess' : '')); } else toast('Not found on CUIMS. Type the name.'); }
   else if (e.type === 'gpFail') toast(e.msg || 'Stopped');
   save(); render(); if (ui.sheet) renderSheet();
 }
@@ -430,3 +430,22 @@ XA.openGmail = () => { ui.drawer = false; try { renderDrawer(); } catch (e) {} i
     const i = h.indexOf('<main>'); return i < 0 ? h + add : h.slice(0, i + 6) + add + h.slice(i + 6);
   };
 })();
+
+/* ---------- Settings: one group for the new parts ---------- */
+(function () {
+  const row = (a, l, sub, bg, fg, d) => '<button class="srow" data-a="' + a + '"><span class="ic" style="background:' + bg + ';color:' + fg + '"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + d + '</svg></span><span class="tx"><b>' + l + '</b><span>' + sub + '</span></span><span class="chev">' + ico('right', 18) + '</span></button>';
+  const _vSet = vSet;
+  vSet = function () { const h = _vSet(); if (ui.setPage) return h;
+    const add = '<div class="sect">Gate pass, reports & email</div><div class="card" style="overflow:hidden">' +
+      row('goGpLogin', 'Gate pass logins (staff2027)', 'My User Id and Manager User Id for gate pass and approval', '#FBE6E9', '#8E1B2A', '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>') +
+      row('xsOpen', 'Report style & my details', 'Name, words next to name, watermark', '#F7EFD9', '#8A6A1F', '<path d="M4 20h16M6 16l9-9 3 3-9 9H6z"/>') +
+      row('scRecip', 'Email recipients', 'To and Cc for each of the 4 reports', '#E5EDFD', '#1D4ED8', '<path d="M4 6h16v12H4z"/><path d="M4 6l8 7 8-7"/>') +
+      row('openGmail', 'Office Gmail sign-in', 'mess.executive Gmail, in its own safe window', '#E3F4EC', '#0B5E3D', '<path d="M4 6h16v12H4z"/><path d="M4 6l8 7 8-7"/>') +
+      row('dataToPhone', 'Save all data to phone', 'One file in Downloads', '#EFEDE8', '#3A3E45', '<path d="M12 3v12M7 10l5 5 5-5M5 21h14"/>') + '</div>';
+    const i = h.indexOf('<div class="sect">Data and safety'); return i < 0 ? h : h.slice(0, i) + add + h.slice(i); };
+})();
+XA.scRecip = () => { ui.sheet = { kind: 'scRecipSh' }; renderSheet(); };
+XS.scRecipSh = () => { const R = R2();
+  return '<div class="row"><h2>Email recipients</h2><button class="btn sm ghost" data-a="closeSheet">Done</button></div><div class="note">Separate many emails with commas. Used every time you prepare that report.</div>' +
+    Object.keys(T4).map(t => '<div class="sect">' + esc(T4[t].name) + '</div><label class="f">To<input type="text" data-rcp="to|' + t + '" value="' + esc(R.to[t] || '') + '"></label><label class="f">Cc<input type="text" data-rcp="cc|' + t + '" value="' + esc(R.cc[t] || '') + '"></label>').join(''); };
+document.addEventListener('change', ev => { const d = ev.target && ev.target.dataset; if (!d || !d.rcp) return; const [k, t] = d.rcp.split('|'); R2()[k][t] = ev.target.value.trim(); save(); });

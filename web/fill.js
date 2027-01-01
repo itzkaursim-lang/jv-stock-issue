@@ -1621,6 +1621,7 @@
   if (window.top !== window || !/^staff2027\./i.test(location.hostname) || window.JVGP) return;
   var B = window.JVS; if (!B || !B.gpGet) return;
   var G = window.JVGP = { busy: false };
+  (function desktop() { try { var m = document.querySelector('meta[name=viewport]'); if (!m) { m = document.createElement('meta'); m.name = 'viewport'; (document.head || document.documentElement).appendChild(m); } m.setAttribute('content', 'width=1280, initial-scale=0.3, minimum-scale=0.1, maximum-scale=5, user-scalable=yes'); } catch (e) {} })();
   var sleep = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
   function job() { try { return JSON.parse(B.gpGet() || 'null'); } catch (e) { return null; } }
   function put(j) { B.gpSet(JSON.stringify(j)); }
@@ -1665,32 +1666,64 @@
   /* login: User Id -> NEXT -> Password (+ Remember me) -> Sign in -> Go to Home Page */
   async function login(j) {
     var c = {}; try { c = JSON.parse((B.getCred2 ? B.getCred2() : B.getCred()) || '{}'); } catch (e) {}
-    if (!c.u || !c.p) { fail('Save the new-portal User Id and password in the app (Settings, Gate pass login) first.'); return; }
+    if (!c.u || !c.p) { fail('Save the staff2027 User Id and password in the app first (Settings, Gate pass and reports).'); return; }
     j.logins = (j.logins || 0) + 1; put(j); if (j.logins > 4) { fail('Could not sign in after 4 tries. Check the User Id and password in the app.'); return; }
-    var pw = all('input[type=password]').filter(vis)[0];
-    if (!pw) { var u = all('input[type=text],input[type=email],input:not([type])').filter(vis)[0]; if (u) { setNative(u, c.u); await sleep(300); clickEl(btn(/^\s*next\s*$/i) || btn(/next|continue/i)); await sleep(1500); pw = all('input[type=password]').filter(vis)[0]; } }
-    if (pw) { setNative(pw, c.p); var rm = all('input[type=checkbox]').filter(function (x) { return /remember/i.test(txt(x.parentElement)); })[0]; if (rm && !rm.checked) clickEl(rm); await sleep(300); clickEl(btn(/sign\s*in|log\s*in|login/i)); await sleep(2500); }
-    var home = btn(/go to home/i); if (home) { clickEl(home); await sleep(1500); }
+    show('Signing in as ' + c.u + '…', [stopBtn()]);
+    var uid = document.getElementById('uid') || all('input[name=username],input[type=text]').filter(vis)[0];
+    if (uid) { uid.focus(); setNative(uid, c.u); await sleep(300); }
+    var st2 = document.getElementById('step2');
+    if (!st2) { var nb = btn(/^\s*next\s*$/i); if (nb) { nb.click(); await sleep(900); } }
+    if (st2 && !st2.checked) { var nx = document.querySelector('label.cta-next-label') || document.querySelector('label[for=step2]:not(.mini)') || btn(/^\s*next\s*$/i); if (nx) nx.click(); await sleep(300); if (!st2.checked) { st2.checked = true; st2.dispatchEvent(new Event('change', { bubbles: true })); } await sleep(600); }
+    var pw = document.getElementById('pw') || document.querySelector('input[name=password]') || all('input[type=password]').filter(vis)[0];
+    if (!pw) { fail('Password box not found on the login page.'); return; }
+    pw.focus(); setNative(pw, c.p); await sleep(300);
+    var rm = document.querySelector('label.check input[type=checkbox]'); if (rm && !rm.checked) rm.click();
+    await sleep(200); var sb = document.querySelector('button.cta-submit') || document.querySelector('button[type=submit]') || btn(/sign\s*in|log\s*in|login/i);
+    if (sb) sb.click(); else if (pw.form) pw.form.submit();
+    for (var i = 0; i < 24; i++) { await sleep(500); var home = btn(/go\s*to\s*home/i); if (home) { home.click(); break; } if (!/\/login/i.test(location.pathname)) break; }
+    await sleep(1500);
   }
-  function onLogin() { return /\/login/i.test(location.pathname) || !!all('input[type=password]').filter(vis)[0]; }
+  function onLogin() { return !!document.getElementById('uid') || !!all('input[type=password]').filter(vis).filter(function (x) { return !/new password|confirm/i.test(x.placeholder || ''); })[0]; }
   function passNo(s) { var m = String(s || '').match(/NRGP\s*\d{3,4}\s*\/\s*\d+/i) || String(s || '').match(/(?:pass\s*no\.?|gate\s*pass\s*(?:no|number)?)\s*[:\-]?\s*([A-Z]*\d+[\/\-]?\d*)/i); return m ? (m[1] || m[0]).replace(/\s+/g, '') : ''; }
 
+  function $i(id) { return document.getElementById(id); }
+  async function tab(re) { var t = all('.rgp-tab').find(function (b) { return re.test(txt(b)); }); if (t && !/active/.test(t.className)) { t.click(); await sleep(900); } }
+  async function selV(id, val, re) { var el = $i(id); if (!el) return false; for (var w = 0; w < 20 && el.options.length <= 1 && re; w++) { await sleep(300); el = $i(id); }
+    var o = Array.prototype.slice.call(el.options).find(function (x) { return val != null && x.value === val || re && re.test(x.text); }); if (!o) return false;
+    el.value = o.value; el.dispatchEvent(new Event('change', { bubbles: true })); if (window.jQuery) try { jQuery(el).trigger('change'); } catch (e) {} await sleep(600); return true; }
+  async function look(id, typed, re) { var el = $i(id); if (!el) return false; el.focus(); setNative(el, typed);
+    for (var i = 0; i < 20; i++) { await sleep(350); var L = $i(id + '-list'), opts = L ? all('[role=option],li,div,a,button', L).filter(function (x) { return vis(x) && txt(x) && x.children.length <= 3; }) : [];
+      var o = opts.find(function (x) { return re.test(txt(x)); }); if (o) { clickEl(o); await sleep(600); return true; } }
+    return false; }
+  function txtIn(id, v) { var el = $i(id); if (!el) return false; el.focus(); setNative(el, v); return true; }
   async function doGp(j) {
     var F = j.f, miss = [];
     show('Filling the gate pass…', [stopBtn()]);
-    for (var i = 0; i < 20 && !field(/select\s*type|pass\s*type/i); i++) await sleep(500);
-    var steps = [[/^(select\s*)?type$|pass\s*type|gate\s*pass\s*type/i, 'Non', /non[\s\-]*returnable/i], [/^vendor$/i, 'Other', /^\s*other/i], [/vendor\s*\/?\s*service|service\s*ctr|vendor\s*name/i, F.taker],
-      [/requested\s*by/i, F.emp, new RegExp(F.emp, 'i')], [/issue\s*type/i, 'Other', /^\s*other/i], [/issue\s*to/i, F.issueTo], [/^reason/i, 'For Sale', /for\s*sale/i], [/^remarks?$/i, F.remarks]];
-    for (var s = 0; s < steps.length; s++) { if (job().phase !== 'run') return; var ok = false; try { ok = await setF(steps[s][0], steps[s][1], steps[s][2]); } catch (e) {} if (!ok) miss.push(String(steps[s][0]).replace(/[\/\\^$?()|*]/g, ' ').replace(/\s+/g, ' ').trim()); await sleep(300); }
-    var items = [[/^item(\s*name)?$|item\s*code/i, 'FOOD WASTE', /767|food\s*waste/i], [/item\s*desc/i, F.remarks], [/^(unit|uom)$/i, 'KG', /^\s*kg/i], [/^(qty|quantity)$/i, String(F.net)]];
-    for (var k = 0; k < items.length; k++) { var ok2 = false; try { ok2 = await setF(items[k][0], items[k][1], items[k][2]); } catch (e) {} if (!ok2) miss.push(['Item', 'Item description', 'Unit', 'Qty'][k]); await sleep(300); }
+    for (var i = 0; i < 30 && !$i('rgpPassType'); i++) await sleep(400);
+    await tab(/generate/i);
+    if (!(await selV('rgpPassType', 'NRGP'))) miss.push('Select Type');
+    if (!(await selV('rgpVendorType', 'Other'))) miss.push('Vendor OR Service Center');
+    await sleep(400); if (!txtIn('rgpVendor', F.taker)) miss.push('Vendor/Service Ctr. Name');
+    var code = String(F.emp || '').toUpperCase(); if (!(await look('rgpRequestedBy', code.replace(/^[A-Z]+/, '') || code, new RegExp(code.replace(/^[A-Z]+/, ''), 'i')))) miss.push('Requested By (pick ' + code + ')');
+    if (!(await selV('rgpTakeByType', 'Other'))) miss.push('Issue Type');
+    await sleep(600); var it = $i('rgpEmpCode') || field(/^issue\s*to$/i); if (it) { it.focus(); setNative(it, F.issueTo); } else miss.push('Issue To');
+    if (!(await selV('rgpReason', null, /for\s*sale/i))) miss.push('Reason (For Sale)');
+    if (!txtIn('rgpRemarks', F.remarks)) miss.push('Overall Remarks');
+    var okItem = await look('rgpItem', 'FOOD WASTE', /767|food\s*waste/i) || await look('rgpItem', '767', /767|food\s*waste/i); if (!okItem) miss.push('Item (KM:767 FOOD WASTE)');
+    await sleep(600); var row = ($i('rgpItem') || document.body).closest('tr');
+    if (row) { var qty = all('input', row).filter(function (x) { return !x.disabled && /rgp-w65/.test(x.className); })[0], desc = all('input', row).filter(function (x) { return /rgp-w300/.test(x.className) && x.id !== 'rgpItem'; })[0];
+      if (qty) setNative(qty, String(F.net)); else miss.push('Qty'); if (desc) setNative(desc, F.remarks); else miss.push('Item Description'); }
+    else miss.push('Item row');
     j = job(); j.phase = 'check'; put(j); ev('gpFilled', { miss: miss });
-    show('<b>Check every box on this page.</b>' + (miss.length ? '<br>Fill these by hand: ' + miss.join(', ') : '') + '<br>When all is right, tap Add & Save. Nothing is saved before that.',
+    show('<b>Check every box on this page.</b>' + (miss.length ? '<br>Fill these by hand: ' + miss.join(', ') : '') + '<br>Rate stays blank. When all is right, tap Add & Save. Nothing is saved before that.',
       [['Add & Save', async function () { var x = job(); x.phase = 'run'; put(x); await saveGp(); }], stopBtn()]);
   }
   async function saveGp() {
-    show('Adding the item…', []); clickEl(btn(/^\s*(\+\s*)?add(\s*item)?\s*$/i)); await sleep(1800);
-    show('Saving…', []); lastMsg = ''; var sb = all('button,input[type=submit],input[type=button]').filter(vis).filter(function (b) { return /^\s*save\s*$/i.test(txt(b) || b.value || ''); }).pop(); if (!sb) { fail('Could not find the SAVE button. Tap it yourself; the app will read the pass number.'); watchNo(); return; }
+    show('Adding the item…', []); var row = ($i('rgpItem') || document.body).closest('tr'), add = row ? all('button', row).find(function (b) { return /^\s*add\s*$/i.test(txt(b)); }) : btn(/^\s*add\s*$/i);
+    if (add) add.click(); await sleep(1800);
+    var perr = popupText(); if (/required|please|select|enter/i.test(perr) && !passNo(perr)) { fail('CUIMS says: ' + perr.slice(0, 200)); return; }
+    show('Saving…', []); lastMsg = ''; var sb = null; for (var i = 0; i < 10 && !sb; i++) { sb = all('button,input[type=submit],input[type=button]').filter(vis).filter(function (b) { return /^\s*save\s*$/i.test(txt(b) || b.value || ''); }).pop(); if (!sb) await sleep(400); }
+    if (!sb) { fail('Item added. Could not find the SAVE button: tap it yourself, the app will read the pass number.'); watchNo(); return; }
     clickEl(sb); watchNo();
   }
   async function watchNo() {
@@ -1706,36 +1739,60 @@
     heads.forEach(function (h, i) { o[h] = cells[i] || ''; }); return o; }
   async function search(no) { var s = field(/search|pass\s*no/i); if (s && s.tagName === 'INPUT') { setNative(s, no); s.dispatchEvent(new KeyboardEvent('keyup', { key: 'Enter', bubbles: true })); await sleep(400); clickEl(btn(/^\s*(search|go|find)\s*$/i)); await sleep(1500); } }
   async function doStatus(j) {
-    show('Reading gate pass status…', [stopBtn()]); var h = btn(/history/i); if (h) { clickEl(h); await sleep(1800); }
-    await search(j.no); var R = []; for (var i = 0; i < 12 && !(R = rowsWith(j.no)).length; i++) await sleep(500);
-    if (!R.length) { fail('Pass ' + j.no + ' was not found in the history list.'); return; }
+    show('Reading status of ' + j.no + '…', [stopBtn()]);
+    for (var w = 0; w < 30 && !$i('rgpPassNo') && !$i('rnaPassNo'); w++) await sleep(400);
+    await tab(/history/i);
+    var pn = $i('rgpPassNo') || $i('rnaPassNo'), st = $i('rgpStatus') || $i('rnaStatus'), R = [];
+    if (st) { st.value = ''; st.dispatchEvent(new Event('change', { bubbles: true })); await sleep(300); }
+    if (pn) { setNative(pn, j.no); await sleep(300); var sb = (pn.closest('.glass-card-body') || document).querySelector('.rgp-buttons .glass-btn-primary,.rna-buttons .glass-btn-primary') || btn(/^\s*search\s*$/i); if (sb) sb.click(); }
+    for (var i = 0; i < 25 && !(R = rowsWith(j.no)).length; i++) await sleep(400);
+    if (!R.length) { fail('Pass ' + j.no + ' was not found in Gate Pass History.'); return; }
     var o = colVals(R[0]), hod = '', mg = ''; Object.keys(o).forEach(function (k) { if (/hod/i.test(k)) hod = o[k]; if (/manag/i.test(k)) mg = o[k]; });
-    var x = job(); x.phase = 'done'; put(x); ev('gpStatus', { no: j.no, hod: hod, mgmt: mg, row: txt(R[0]).slice(0, 300) });
-    show('Status read: HOD ' + (hod || '?') + ' · Management ' + (mg || '?'), [['Back to app', function () { B.backApp && B.backApp(); }]]);
+    var norm = function (s) { return /^approved/i.test(s) ? 'Approved' : /unapproved|reject/i.test(s) ? 'UnApproved' : s ? 'Pending' : ''; };
+    var x = job(); x.phase = 'done'; put(x); ev('gpStatus', { no: j.no, hod: norm(hod), mgmt: norm(mg), hodText: hod.slice(0, 160), mgmtText: mg.slice(0, 160) });
+    show('<b>' + j.no + '</b><br>HOD: ' + (hod || '?') + '<br>Management: ' + (mg || '?'), [['Back to app', function () { B.backApp && B.backApp(); }]]);
   }
   async function doApprove(j) {
-    show('Opening pass ' + j.no + ' for approval…', [stopBtn()]); var p = btn(/^\s*pending\s*$/i); if (p) { clickEl(p); await sleep(1200); }
-    await search(j.no); var R = []; for (var i = 0; i < 12 && !(R = rowsWith(j.no)).length; i++) await sleep(500);
-    if (!R.length) { fail('Pass ' + j.no + ' is not in the pending list yet (HOD may not have approved).'); return; }
-    var d = all('button,a', R[0]).find(function (b) { return /detail|view|open/i.test(txt(b) + (b.title || '')); }) || R[0]; clickEl(d); await sleep(1800);
-    var rm = field(/remark/i) || all('textarea').filter(vis)[0]; if (rm) setNative(rm, 'OK'); await sleep(400);
+    show('Opening pass ' + j.no + ' for approval…', [stopBtn()]);
+    for (var w = 0; w < 30 && !document.getElementById('rnaPassNo'); w++) await sleep(400);
+    var stS = document.getElementById('rnaStatus'), pn = document.getElementById('rnaPassNo'), sbt = document.querySelector('.rna-buttons .glass-btn-primary') || btn(/^\s*search\s*$/i);
+    async function find(st) { if (stS) { stS.value = st; stS.dispatchEvent(new Event('change', { bubbles: true })); await sleep(400); } if (pn) { setNative(pn, j.no); await sleep(300); } if (sbt) sbt.click(); var R = []; for (var i = 0; i < 25 && !(R = rowsWith(j.no)).length; i++) await sleep(400); return R; }
+    var R = await find('P'); if (!R.length) R = await find('');
+    if (!R.length) { fail('Pass ' + j.no + ' is not in the approval list yet (HOD may not have approved).'); return; }
+    var stTxt = txt(R[0]); if (/approved by/i.test(stTxt)) { var z0 = job(); z0.phase = 'done'; put(z0); ev('gpApproved', { no: j.no, msg: stTxt.slice(0, 200), already: true }); show('Already approved: <b>' + j.no + '</b>', [['Back to app', function () { B.backApp && B.backApp(); }]]); return; }
+    var d = R[0].querySelector('.rna-details') || all('button', R[0]).find(function (b) { return /detail/i.test(txt(b)); }); if (d) d.click(); await sleep(1500);
+    var dlg = null; for (var q = 0; q < 15; q++) { dlg = all('.modal.show,[role=dialog],dialog[open],.glass-modal,.rna-modal').filter(vis).pop(); if (dlg) break; await sleep(300); }
+    var scope = dlg || document, rm = all('textarea', scope).filter(vis)[0] || all('input[type=text]', scope).filter(function (x) { return vis(x) && /remark/i.test((x.placeholder || '') + (x.id || '') + txt(x.parentElement)); })[0];
+    if (rm) { rm.focus(); setNative(rm, 'OK'); } await sleep(400);
     var x = job(); x.phase = 'check'; put(x);
     show('Remarks typed: <b>OK</b>. Check the details, then tap Approve now.', [['Approve now', async function () { var y = job(); y.phase = 'run'; put(y); lastMsg = '';
-      clickEl(btn(/^\s*approve\s*$/i) || btn(/approve/i)); for (var k = 0; k < 20; k++) { await sleep(500); var c = all('.modal.show button,.swal2-popup button,mat-dialog-container button,[role=dialog] button').filter(vis).find(function (b) { return /^\s*(ok|yes|confirm|approve|yes,?\s*approve)\s*/i.test(txt(b)) && !/cancel|discard|no\b/i.test(txt(b)); }); if (c) { clickEl(c); break; } if (/approved|success/i.test(popupText())) break; }
-      await sleep(1500); var z = job(); z.phase = 'done'; put(z); ev('gpApproved', { no: j.no, msg: popupText().slice(0, 200) }); show('Approved: <b>' + j.no + '</b>', [['Back to app', function () { B.backApp && B.backApp(); }]]); }], stopBtn()]);
+      var ap = all('button', scope).filter(vis).find(function (b) { return /^\s*approve\s*$/i.test(txt(b)); }) || btn(/^\s*approve\s*$/i); if (ap) ap.click();
+      for (var k = 0; k < 20; k++) { await sleep(500); var c = all('.modal.show button,.swal2-popup button,[role=dialog] button,dialog[open] button,.glass-modal button').filter(vis).find(function (b) { var t = txt(b); return b !== ap && /^(ok|yes|confirm|approve)/i.test(t) && !/cancel|discard|^no\b/i.test(t); }); if (c) { c.click(); break; } if (/approved|success/i.test(popupText())) break; }
+      await sleep(1800); var z = job(); z.phase = 'done'; put(z); ev('gpApproved', { no: j.no, msg: popupText().slice(0, 200) }); show('Approved: <b>' + j.no + '</b>', [['Back to app', function () { B.backApp && B.backApp(); }]]); }], stopBtn()]);
   }
   async function doWho(j) {
-    show('Looking up ' + j.emp + '…', [stopBtn()]); for (var i = 0; i < 20 && !field(/requested\s*by/i); i++) await sleep(500);
-    var el = field(/requested\s*by/i); if (!el) { fail('Could not find Requested By on this page.'); return; }
-    if (el.tagName === 'INPUT') setNative(el, j.emp); else clickEl(el); await sleep(1500);
-    var o = all('mat-option,.ng-option,[role=option],li.select2-results__option,.dropdown-item,ul.ui-autocomplete li,option').filter(function (x) { return new RegExp(j.emp, 'i').test(txt(x)); })[0];
-    var t = o ? txt(o) : ''; if (!t) { var near = el.parentElement && el.parentElement.parentElement; t = near ? txt(near) : ''; }
-    var x = job(); x.phase = 'done'; put(x); ev('who', { emp: j.emp, text: t.slice(0, 200) });
-    show(t ? 'Found: ' + t : 'Nothing found for ' + j.emp, [['Back to app', function () { B.backApp && B.backApp(); }]]);
+    var code = String(j.emp || '').toUpperCase().trim(), q = code.replace(/^[A-Z]+/, '') || code;
+    show('Looking up ' + code + ' in Staff Search…', [stopBtn()]);
+    var sel = '.staff-search-input-wrap input[type=search]', inp = all(sel).filter(vis)[0];
+    if (!inp) { var sbtn = document.getElementById('search-staff') || btn(/staff\s*search/i); if (sbtn) sbtn.click(); for (var i = 0; i < 20 && !(inp = all(sel).filter(vis)[0]); i++) await sleep(300); }
+    if (!inp) inp = document.querySelector(sel);
+    if (!inp) { fail('Staff Search did not open.'); return; }
+    inp.focus(); setNative(inp, q);
+    var box = null, t = '';
+    for (var k = 0; k < 30; k++) { await sleep(400); box = document.querySelector('.staff-search-drawer-content'); t = box ? (box.innerText || box.textContent || '') : ''; if (/records?\s*found/i.test(t) && t.indexOf(q) >= 0) { await sleep(500); t = box.innerText || box.textContent || ''; break; } }
+    var lines = t.split(/\n+/).map(function (x) { return x.trim(); }).filter(function (x) { return x && !/^send$/i.test(x) && !/records?\s*found/i.test(x); });
+    var at = -1; for (var n = 0; n < lines.length; n++) { if (lines[n].indexOf(q) >= 0) { at = n; break; } }
+    var o = { emp: code, name: '', dept: '', desig: '', text: lines.slice(0, 6).join(' | ') };
+    if (at >= 0) { var m = lines[at].match(/^(.*?)\s*\(\s*([A-Z]*\d+)\s*\)/); if (m && m[1]) { o.name = m[1].trim(); o.emp = m[2].toUpperCase(); o.dept = lines[at + 1] || ''; o.desig = lines[at + 2] || ''; } else if (at > 0) { o.name = lines[at - 1]; var m2 = lines[at].match(/([A-Z]*\d+)/); if (m2) o.emp = m2[1].toUpperCase(); o.dept = lines[at + 1] || ''; o.desig = lines[at + 2] || ''; } }
+    var x = job(); x.phase = 'done'; put(x); ev('who', o);
+    var cl = document.querySelector('.staff-search-close'); if (cl) cl.click();
+    show(o.name ? 'Found: <b>' + o.name + '</b> (' + o.emp + ')<br>' + o.dept + ' · ' + o.desig : 'Nothing found for ' + code, [['Back to app', function () { B.backApp && B.backApp(); }]]);
+    if (o.name) setTimeout(function () { B.backApp && B.backApp(); }, 1500);
   }
   async function run() {
     if (G.busy) return; var j = job(); if (!j || j.phase !== 'run') return; G.busy = true;
     try {
+      var gh = btn(/go\s*to\s*home/i); if (gh) { gh.click(); G.busy = false; setTimeout(run, 2500); return; }
       if (onLogin()) { await login(j); G.busy = false; setTimeout(run, 2500); return; }
       var want = j.url ? new URL(j.url).pathname : ''; if (want && location.pathname.toLowerCase() !== want.toLowerCase()) { location.href = j.url; G.busy = false; setTimeout(run, 3000); return; }
       await sleep(1500);

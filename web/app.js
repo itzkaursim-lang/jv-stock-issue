@@ -1900,7 +1900,7 @@ function shSyncInfo() { const [k, t] = syncLabel(), ch = S.sync.dirty;
   let h = '<div class="row"><h2>Cloud backup</h2><button class="btn sm ghost" data-a="closeSheet">Close</button></div><div class="sync s-' + k + '" style="align-self:flex-start"><i></i><span>' + esc(t) + '</span></div>';
   h += '<div class="card pad col" style="gap:0">' + kv('Last synced', S.sync.at ? fmtDT(S.sync.at) : 'Not yet') + kv('Changes since', ch ? 'Saved on phone, not uploaded' : 'None, all uploaded') +
     kv('Next upload', !ch ? '–' : !S.sync.auto ? 'When you tap Upload now' : syncErr && S.sync.retryAt ? clk(S.sync.retryAt) + ' (retry)' : clk(syncNext()) + ' · ' + (S.sync.delay != null ? S.sync.delay : 5) + ' min after your last change') +
-    kv('Last upload took', S.sync.lastMs ? fmtLeft(S.sync.lastMs / 1000) : '–') + (syncErr && ch ? kv('Last try', syncErr === 'offline' ? 'No internet' : 'Did not go through') + (syncErr !== 'offline' ? '<div class="note" style="word-break:break-word;margin-top:6px">Reason: ' + esc(String(syncErr).slice(0, 300)) + (S.sync.lastKB ? ' · size ' + Math.round(S.sync.lastKB) + ' KB' : '') + '</div>' : '') : '') + '</div>';
+    kv('Last upload took', S.sync.lastMs ? fmtLeft(S.sync.lastMs / 1000) : '–') + (S.sync.trimLvl ? '<div class="note" style="margin-top:6px">To fit Google\'s size limit the upload leaves out: ' + ['', 'the full stock list', 'the full stock list and big Sheet tabs', 'the full stock list, big Sheet tabs and old ERP checks'][S.sync.trimLvl] + '. Everything stays on your phone.</div>' : '') + (syncErr && ch ? kv('Last try', syncErr === 'offline' ? 'No internet' : 'Did not go through') + (syncErr !== 'offline' ? '<div class="note" style="word-break:break-word;margin-top:6px">Reason: ' + esc(String(syncErr).slice(0, 300)) + (S.sync.lastKB ? ' · size ' + Math.round(S.sync.lastKB) + ' KB' : '') + '</div>' : '') : '') + '</div>';
   h += syncBusy ? '<button class="btn full" disabled>Uploading ' + syncProg().pct + '% · keep working</button>' : '<button class="btn main full" data-a="syncUp">Upload now · in background</button>';
   return h + '<div class="note">No waiting screen. A thin bar at the top shows progress, and you can keep entering. Everything is always saved on your phone first.</div>'; }
 function shBatches() { const c = curCount(); if (!c) return ''; const by = ui.bSort || 'art'; let rows = [];
@@ -3285,6 +3285,10 @@ function rpXlsx2(type) {
 }
 
 /* ---------------- Google Sheet sync ---------------- */
+/* keep the cloud upload under Google's size limit: big rebuildable parts are left out, your phone keeps everything */
+function syncBig() { try { return Object.keys(S).map(k => [k, JSON.stringify(S[k] || '').length]).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([k, n]) => k + ' ' + Math.round(n / 1048576 * 10) / 10 + ' MB').join(', '); } catch (e) { return ''; } }
+function syncSlim(src) { const o = Object.assign({}, src); if (o.erp && o.erp.runs) o.erp = Object.assign({}, o.erp, { runs: o.erp.runs.slice(0, 2) });
+  Object.keys(o).forEach(k => { if (['sync', 'uiPrefs'].includes(k)) return; try { if (JSON.stringify(o[k] || '').length > 12 * 1048576 && !['lines', 'entries', 'returns', 'counts', 'ws', 'stores', 'me', 'r2', 'emp'].includes(k)) o[k] = undefined; } catch (e) {} }); return o; }
 async function syncNow(quiet, kind, note) {
   if (!S.sync.url) return;
   if (S.testMode) { if (!quiet) toast('Test mode: cloud backup is paused.'); return; }
@@ -3296,13 +3300,16 @@ async function syncNow(quiet, kind, note) {
   let body = '';
   try {
     flushLocal();
-    const withAll = !!(allOn() && ALL_OK && S.stockAllN && S.sync.allAt !== S.stockAllN + '|' + S.stockAt);
-    const bk = withAll ? Object.assign({}, S, { _stockAll: ALL }) : S;
-    const payload = { action: 'sync', kind: kind || 'auto', note: note || '', counts: { requests: requests().length, articles: S.lines.length, entries: S.entries.length, returns: S.returns.length }, at: new Date().toISOString(), by: meTag(),
-      tabs: { 'Requests': rowsRequests(), 'Request lines': rowsAllLines(), 'Entries': rowsEntries(), 'Entry items': rowsItems(), 'Pending': rowsPending(), 'Returns': rowsReturns(), 'Stock': rowsStock(),
+    const LIM = 24 * 1024 * 1024; let lvl = 0, withAll, payload;
+    for (;;) {
+    withAll = lvl < 1 && !!(allOn() && ALL_OK && S.stockAllN && S.sync.allAt !== S.stockAllN + '|' + S.stockAt);
+    const bk = withAll ? Object.assign({}, S, { _stockAll: ALL }) : lvl >= 3 ? syncSlim(S) : S;
+    payload = { action: 'sync', kind: kind || 'auto', note: note || '', counts: { requests: requests().length, articles: S.lines.length, entries: S.entries.length, returns: S.returns.length }, at: new Date().toISOString(), by: meTag(),
+      tabs: lvl >= 2 ? { 'Pending': rowsPending(), 'Stores': Object.entries(S.stores).map(([st, v]) => ({ Store: st, Receiver: v.rcv ? rcvLabel(v.rcv) : '', Name: v.rname || '' })) } : { 'Requests': rowsRequests(), 'Request lines': rowsAllLines(), 'Entries': rowsEntries(), 'Entry items': rowsItems(), 'Pending': rowsPending(), 'Returns': rowsReturns(), 'Stock': rowsStock(),
         'Stores': Object.entries(S.stores).map(([st, v]) => ({ Store: st, Receiver: v.rcv ? rcvLabel(v.rcv) : '', Name: v.rname || '' })) },
       backup: JSON.stringify(bk) };
-    body = JSON.stringify(payload); SYNCP.withAll = withAll; SYNCP.hash = syncHash();
+    body = JSON.stringify(payload); if (body.length > LIM && lvl < 3) { lvl++; continue; } break; }
+    S.sync.trimLvl = lvl; SYNCP.withAll = withAll; SYNCP.hash = syncHash(); if (body.length > LIM) throw new Error('Backup is ' + Math.round(body.length / 1048576) + ' MB, too big for Google. Biggest parts: ' + syncBig());
   } catch (e) { syncBusy = false; SYNCP = null; syncErr = e.message; S.sync.fails = (S.sync.fails || 0) + 1; S.sync.retryAt = Date.now() + [1, 2, 5, 10][Math.min(3, S.sync.fails - 1)] * 60000; paintSync(); return; }
   const kb = body.length / 1024; S.sync.lastKB = kb; const per = S.sync.msPerKB || 6, base = S.sync.baseMs || 4000;
   SYNCP = { phase: 'Uploading', t0: Date.now(), est: Math.max(2500, base + kb * per), kb, withAll: SYNCP.withAll, hash: SYNCP.hash };
