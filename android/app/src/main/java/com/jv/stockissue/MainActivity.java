@@ -870,12 +870,15 @@ public class MainActivity extends AppCompatActivity {
         @JavascriptInterface public void gpSet(String j) { prefs.edit().putString("gp_job", j == null ? "" : j).apply(); }
         @JavascriptInterface public void gpStart(String j) {
             if (!"app".equals(who)) return;
-            String w = "emp", u = "";
-            try { JSONObject o = new JSONObject(j); w = "mgr".equals(o.optString("who")) ? "mgr" : "emp"; u = o.optString("url", ""); } catch (Exception ignored) { }
+            String w = "emp", u = ""; boolean bg = false;
+            try { JSONObject o = new JSONObject(j); w = "mgr".equals(o.optString("who")) ? "mgr" : "emp"; u = o.optString("url", ""); bg = o.optBoolean("bg", false); } catch (Exception ignored) { }
             prefs.edit().putString("gp_job", j).apply();
-            final String fw = w, fu = u;
-            runOnUiThread(() -> { show(fw); WebView v = "mgr".equals(fw) ? mgrView : siteView; if (fu.startsWith("https://")) v.loadUrl(fu); });
+            final String fw = w, fu = u; final boolean fbg = bg;
+            runOnUiThread(() -> { WebView v = "mgr".equals(fw) ? mgrView : siteView;
+                if (fbg) { v.setVisibility(View.VISIBLE); appView.setVisibility(View.VISIBLE); appView.bringToFront(); } else show(fw);
+                if (fu.startsWith("https://")) v.loadUrl(fu); });
         }
+        @JavascriptInterface public void gpShow(String w) { if ("app".equals(who)) runOnUiThread(() -> show("mgr".equals(w) ? "mgr" : "emp")); }
         @JavascriptInterface public void backApp() { runOnUiThread(MainActivity.this::backToApp); }
         @JavascriptInterface public boolean mailFiles(String json) {
             if (!"app".equals(who)) return false;

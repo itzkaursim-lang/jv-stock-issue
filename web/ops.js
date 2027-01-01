@@ -153,3 +153,18 @@ document.addEventListener('change', ev => { const renderSheet = () => setTimeout
 /* ---------- safety: save all app data to the phone as one file ---------- */
 (function () { const prev = window.XD; window.XD = function (item) { return (prev ? prev(item) : '') + item('dataToPhone', 'Save all data to phone', 'One file in Downloads, for safe keeping', '<path d="M12 3v12M7 10l5 5 5-5M5 21h14"/>'); }; })();
 XA.dataToPhone = () => { try { const t = JSON.stringify(S), b64 = btoa(unescape(encodeURIComponent(t))); saveBlobB64(b64, 'JV-StoreOps-data-' + today() + '-' + hrs(new Date().toISOString()).replace(/\D/g, '') + '.json', 'application/json'); toast('Saved to Downloads (' + Math.round(t.length / 1024) + ' KB).'); } catch (e) { toast('Could not save: ' + e.message); } };
+
+/* ---------- DM Sans in every PDF (falls back to Helvetica if anything fails) ---------- */
+(function () {
+  const _pdfDoc = pdfDoc;
+  pdfDoc = function (landscape) {
+    const doc = _pdfDoc(landscape); if (!doc || !window.JV_PDF_FONT || (S.rs && S.rs.pdfFont === 'helvetica')) return doc;
+    try {
+      doc.addFileToVFS('DMSans-Regular.ttf', JV_PDF_FONT.regular); doc.addFont('DMSans-Regular.ttf', 'DMSans', 'normal');
+      doc.addFileToVFS('DMSans-Bold.ttf', JV_PDF_FONT.bold); doc.addFont('DMSans-Bold.ttf', 'DMSans', 'bold');
+      const set = doc.setFont.bind(doc); set('DMSans', 'normal'); doc.getTextWidth('Test 123');
+      doc.setFont = function (name, style) { const st = /bold/i.test(String(style || '') + String(name || '')) ? 'bold' : 'normal'; return set(/courier|symbol|zapf/i.test(name || '') ? name : 'DMSans', st); };
+      return doc;
+    } catch (e) { try { doc.setFont('helvetica', 'normal'); } catch (x) {} return doc; }
+  };
+})();

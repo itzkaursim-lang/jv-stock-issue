@@ -94,11 +94,12 @@ function mkPdf(t, p) {
   return doc;
 }
 function cntHead() { return ['#', 'Item code', 'Item', 'UOM', 'System', 'Physical', 'Difference', 'Result']; }
+const CNT_COLS = { 0: { cellWidth: 8 }, 1: { cellWidth: 18 }, 3: { cellWidth: 14 }, 4: { cellWidth: 20, halign: 'right' }, 5: { cellWidth: 20, halign: 'right' }, 6: { cellWidth: 22, halign: 'right' }, 7: { cellWidth: 22 } };
 function cntBody(rows) { return rows.map((r, i) => [i + 1, r.code, r.name, r.uom, fmtN(r.sys), fmtN(r.phys), r.ok ? '0' : sgn(r.diff), r.ok ? 'Matched' : r.diff > 0 ? 'Excess' : 'Short']); }
 function colorRes(col) { return h => { if (h.section !== 'body') return; const v = String(h.cell.raw == null ? '' : h.cell.raw); if (h.column.index === col || h.column.index === col - 1) { if (/Matched|^0$/.test(String(h.row.raw[col]))) { if (h.column.index === col) { h.cell.styles.textColor = [22, 130, 80]; h.cell.styles.fontStyle = 'bold'; } } else { h.cell.styles.textColor = [200, 24, 74]; h.cell.styles.fontStyle = 'bold'; } } void v; }; }
 function pdfCountDay(doc, t, p) {
   const d = p.from; let y = headA(doc, t, p);
-  if (t === 'hv') { const c = hvDay(d); if (!c) { doc.text('No High Value count locked for this day.', 12, y + 6); } else tbl(doc, y, cntHead(), cntBody(cRows(c)), { didParseCell: colorRes(7) }); signAt(doc, t, p); return; }
+  if (t === 'hv') { const c = hvDay(d); if (!c) { doc.text('No High Value count locked for this day.', 12, y + 6); } else tbl(doc, y, cntHead(), cntBody(cRows(c)), { columnStyles: CNT_COLS, didParseCell: colorRes(7) }); signAt(doc, t, p); return; }
   const L = oaDay(d); if (!L.length) { doc.text('No Other Articles count locked for this day.', 12, y + 6); return; }
   const per = []; L.forEach(c => { const x = sessOf(c); (x.people || []).forEach((q, pi) => { const rows = cRows(c).filter(r => (r.by || 0) === pi); if (rows.length) per.push({ q, rows }); }); });
   tbl(doc, y, ['#', 'Counted by', 'Emp code', 'Articles', 'Matched', 'Mismatch', 'Accuracy'], per.map((g, i) => { const s = stat(g.rows); return [i + 1, g.q.name || 'Employee', g.q.code || g.q.emp || '', s.n, s.m, s.mm, s.acc + '%']; }));
@@ -106,7 +107,7 @@ function pdfCountDay(doc, t, p) {
   per.forEach(g => { doc.addPage(); const s = stat(g.rows);
     const yy = cleanHead(doc, T4.oa.name, (S.me.storeName || 'Ration Store') + ' · ' + p.label + ' · ' + (g.q.name || 'Employee'));
     const y2 = cleanTiles(doc, yy + 4, [['Articles counted', s.n], ['Matched', s.m], ['Mismatch', s.mm], ['Inventory accuracy', s.acc + '%']], TILEC);
-    tbl(doc, y2, cntHead(), cntBody(g.rows), { didParseCell: colorRes(7) });
+    tbl(doc, y2, cntHead(), cntBody(g.rows), { columnStyles: CNT_COLS, didParseCell: colorRes(7) });
     signAt(doc, t, p, [['Counted by', g.q.name || '', [g.q.code || g.q.emp, g.q.desig].filter(Boolean).join(' · '), '']]); });
 }
 function matrix(t, p) {
@@ -242,7 +243,7 @@ XV.send = function () {
   let h = '<header class="top"><div><button class="btn sm ghost" data-a="back">‹ Back</button><h1 style="margin-top:10px">Reports & emails</h1><div class="sub">Daily, 1–10, 11–20, 21–end and month closing. Nothing is sent without you.</div></div></header>';
   h += '<div class="fchips oscr" style="margin:8px 0">' + Object.keys(T4).map(k => chip('scT', k, T4[k].name.replace('High Value Articles ', 'HV ').replace('Other Articles ', 'Other '), s.t === k)).join('') + '</div>';
   h += '<div class="fchips" style="flex-wrap:wrap">' + [['day', 'One day'], ['p1', '1–10'], ['p2', '11–20'], ['p3', '21–end'], ['month', 'Month closing'], ['range', 'Custom range']].map(([k, l]) => chip('scK', k, l, s.k === k)).join('') + '</div>';
-  h += '<div class="grid2" style="margin-top:8px"><label class="f">' + (s.k === 'range' ? 'From' : s.k === 'day' ? 'Date' : 'Any day of the month') + '<input type="date" data-sc="d" value="' + esc(s.d) + '"></label>' + (s.k === 'range' ? '<label class="f">To<input type="date" data-sc="d2" value="' + esc(s.d2) + '"></label>' : '<div></div>') + '</div>';
+  h += s.k === 'range' ? '<div class="grid2" style="margin-top:8px"><label class="f">From<input type="date" data-sc="d" value="' + esc(s.d) + '"></label><label class="f">To<input type="date" data-sc="d2" value="' + esc(s.d2) + '"></label></div>' : '<label class="f" style="margin-top:8px">' + (s.k === 'day' ? 'Date' : 'Any day of the month') + '<input type="date" data-sc="d" value="' + esc(s.d) + '"></label>';
   if (s.t === 'hv' && s.k === 'day') { const L = doneCounts(false, s.d); if (L.length > 1) { const cur = hvDay(s.d); h += '<div class="sect">This day has ' + L.length + ' High Value counts. Send which one?</div><div class="fchips" style="flex-wrap:wrap">' + L.map((c, i) => chip('scPick', c.id, 'Count ' + (i + 1) + ' · ' + hrs(c.doneAt || c.startedAt) + ' · ' + stat(cRows(c)).acc + '%', cur && cur.id === c.id)).join('') + '</div>'; } }
   h += '<div class="card pad" style="margin-top:12px"><div class="note">' + esc(mailSubject(s.t, p)) + '</div><div class="grid2" style="margin-top:8px">' + sm.map(([k, v]) => '<div><div class="note">' + esc(k) + '</div><b style="font-size:20px">' + esc(v) + '</b></div>').join('') + '</div></div>';
   h += '<div class="sect">Files to attach</div><div class="fchips">' + chip('scF', 'pdf', 'PDF', s.pdf) + chip('scF', 'xl', 'Excel', s.xl) + '</div>';
@@ -331,7 +332,7 @@ function gpChip(w) { const g = w.gp || {}; if (g.approved) return '<span class="
 XV.ws = function () {
   R2(); const d = ui.wsDay || today(), L = S.ws.filter(w => w.date === d && !w.void);
   let h = '<header class="top"><div><button class="btn sm ghost" data-a="back">‹ Back</button><h1 style="margin-top:10px">Wastage & gate passes</h1><div class="sub">' + fmtLong(d) + ' · ' + L.length + ' entries · ' + fmtN(L.reduce((s, w) => s + wsNet(w), 0)) + ' KG net</div></div></header>';
-  h += '<div class="grid2"><label class="f">Day<input type="date" data-wsday="1" value="' + d + '"></label><button class="btn main" style="align-self:end" data-a="wsNew">' + ico('plus', 16) + ' New entry</button></div>';
+  h += '<label class="f">Day<input type="date" data-wsday="1" value="' + d + '"></label><button class="btn main" style="width:100%;margin-top:8px" data-a="wsNew">' + ico('plus', 16) + ' New wastage entry</button>';
   h += L.map(w => '<div class="card pad" style="margin-top:10px"><div class="row"><b>' + esc(w.mess) + '</b><b>' + fmtN(wsNet(w)) + ' KG</b></div><div class="note">Sr ' + esc(w.sr) + ' · Copy ' + esc(w.copy || 2) + ' · ' + esc(pplLine(w.rep)) + '</div><div class="note">' + esc([w.taker, w.vehicle, w.mobile].filter(Boolean).join(' · ')) + ' · In ' + esc(w.inT || '') + ' · Out ' + esc(w.outT || '') + '</div><div style="margin:6px 0">' + gpChip(w) + '</div>' +
     '<div class="fchips" style="flex-wrap:wrap">' + (!(w.gp && w.gp.no) ? '<button class="chip on" data-a="gpCheck" data-v="' + w.id + '">Create gate pass</button>' : '<button class="chip" data-a="gpSt" data-v="' + w.id + '">Check approvals</button>' + (!(w.gp && w.gp.approved) ? '<button class="chip on" data-a="gpAppr" data-v="' + w.id + '">Approve as manager</button>' : '')) +
     '<button class="chip" data-a="wsEdit" data-v="' + w.id + '">Edit</button><button class="chip" data-a="wsDel" data-v="' + w.id + '">Delete</button></div></div>').join('');
@@ -449,3 +450,51 @@ XS.scRecipSh = () => { const R = R2();
   return '<div class="row"><h2>Email recipients</h2><button class="btn sm ghost" data-a="closeSheet">Done</button></div><div class="note">Separate many emails with commas. Used every time you prepare that report.</div>' +
     Object.keys(T4).map(t => '<div class="sect">' + esc(T4[t].name) + '</div><label class="f">To<input type="text" data-rcp="to|' + t + '" value="' + esc(R.to[t] || '') + '"></label><label class="f">Cc<input type="text" data-rcp="cc|' + t + '" value="' + esc(R.cc[t] || '') + '"></label>').join(''); };
 document.addEventListener('change', ev => { const d = ev.target && ev.target.dataset; if (!d || !d.rcp) return; const [k, t] = d.rcp.split('|'); R2()[k][t] = ev.target.value.trim(); save(); });
+
+/* screens use the same page padding as the rest of the app */
+['send', 'ws', 'expiry'].forEach(k => { const f = XV[k]; XV[k] = function () { const h = f(); const i = h.indexOf('</header>'); return i < 0 ? '<main>' + h + '</main>' : h.slice(0, i + 9) + '<main>' + h.slice(i + 9) + '</main>'; }; });
+
+/* ---------- gate pass: slow verified fill, app preview with auto-check ---------- */
+function gpR() { ui.gpR = ui.gpR || { steps: {}, rows: null, phase: 'run', n: 12 }; return ui.gpR; }
+const GP_LABELS = [['type', 'Select Type'], ['vtype', 'Vendor / Service'], ['vendor', 'Vendor name'], ['req', 'Requested By'], ['ittype', 'Issue Type'], ['issueto', 'Issue To'], ['reason', 'Reason'], ['remarks', 'Remarks'], ['item', 'Item'], ['qty', 'Qty'], ['rate', 'Rate'], ['desc', 'Item description']];
+function gpJobSet(patch) { if (!N || !N.gpGet || !N.gpSet) return false; let j = {}; try { j = JSON.parse(N.gpGet() || '{}'); } catch (e) {} Object.assign(j, patch); N.gpSet(JSON.stringify(j)); return true; }
+XV.gprun = function () {
+  const R = gpR(), w = S.ws.find(x => x.id === ui.gpW) || {}, ic = st => '<span class="gpi ' + st + '">' + (st === 'ok' ? '✓' : st === 'bad' ? '✕' : st === 'run' ? '…' : '○') + '</span>';
+  const head = t => '<header class="top"><div><button class="btn sm ghost" data-a="gpBack">‹ Back</button><h1 style="margin-top:10px">' + t + '</h1><div class="sub">' + esc([w.mess, 'Sr ' + (w.sr || ''), fmtN(wsNet(w)) + ' KG'].join(' · ')) + '</div></div></header><main>';
+  let h = '';
+  if (R.phase === 'run') {
+    const done = GP_LABELS.filter(([k]) => R.steps[k] && R.steps[k].state !== 'run').length, n = GP_LABELS.length;
+    h = head('Creating gate pass') + '<div class="card pad"><div class="row"><b>Step ' + Math.min(n, done + 1) + ' of ' + n + '</b><span class="note">CUIMS works in the background</span></div><div class="gpbar"><i style="width:' + Math.round(done / n * 100) + '%"></i></div></div><div class="card pad">' +
+      GP_LABELS.map(([k, l]) => { const s = R.steps[k] || {}; return '<div class="gprow">' + ic(s.state || 'wait') + '<span class="gpk">' + l + '</span><span class="gpv' + (s.state ? '' : ' dim') + '">' + esc(s.got || (s.state === 'run' ? 'Typing, then reading back' : '')) + '</span></div>'; }).join('') +
+      '</div><div class="note" style="margin:6px 4px">Each box: type, wait for CUIMS, read it back. Up to 3 tries.</div><div class="grid2"><button class="btn" data-a="gpView">View on CUIMS</button><button class="btn" data-a="gpStop">Stop</button></div>';
+  } else if (R.phase === 'check') {
+    const rows = R.rows || [], bad = rows.filter(r => !r.ok);
+    h = head('Check before save') + '<div class="gpsum"><div><b style="color:#168250">' + (rows.length - bad.length) + '</b><span>Match</span></div><div><b style="color:' + (bad.length ? '#C8184A' : '#15141C') + '">' + bad.length + '</b><span>Problems</span></div><div><b>' + fmtN(wsNet(w)) + '</b><span>Net KG</span></div></div><div class="card pad">' +
+      rows.map(r => '<div class="gprow' + (r.ok ? '' : ' gpbad') + '">' + ic(r.ok ? 'ok' : 'bad') + '<span class="gpk">' + esc(r.l) + '</span><span class="gpv">' + esc(r.ok ? r.got : r.want) + (r.ok ? '' : '<small>CUIMS shows: ' + esc(r.got || 'empty') + '</small>') + '</span></div>').join('') + '</div>' +
+      (bad.length ? '<button class="btn main" style="width:100%" data-a="gpRetry">Try the ' + bad.length + ' box' + (bad.length > 1 ? 'es' : '') + ' again</button><button class="btn" style="width:100%;margin-top:8px" data-a="gpView">Fix on CUIMS myself</button><button class="btn" style="width:100%;margin-top:8px;opacity:.45" disabled>Add & Save (locked)</button>'
+        : '<button class="btn main" style="width:100%" data-a="gpSave">Add & Save on CUIMS</button><button class="btn" style="width:100%;margin-top:8px" data-a="gpView">View on CUIMS first</button>');
+  } else if (R.phase === 'saving') h = head('Saving…') + '<div class="card pad"><div class="note">Adding the item and saving on CUIMS. Waiting for the pass number.</div><div class="gpbar"><i style="width:80%"></i></div></div><button class="btn" style="width:100%" data-a="gpView">View on CUIMS</button>';
+  else if (R.phase === 'saved') { const g = w.gp || {};
+    h = head('Gate pass saved') + '<div class="card pad" style="text-align:center"><div class="note">Pass number</div><div style="font-size:30px;font-weight:800;letter-spacing:-.5px">' + esc(g.no || R.no || '') + '</div>' + (R.verified ? '<span class="jtag ok">Found in Gate Pass History</span>' : '<span class="jtag">Checking Gate Pass History…</span>') + '</div>' +
+      '<div class="card pad"><div class="gprow">' + ic(/^approved/i.test(g.hod || '') ? 'ok' : 'run') + '<span class="gpk">HOD</span><span class="gpv">' + esc(g.hod || 'Pending') + '</span></div><div class="gprow">' + ic(/^approved/i.test(g.mgmt || '') ? 'ok' : 'run') + '<span class="gpk">Management</span><span class="gpv">' + esc(g.mgmt || 'Pending') + '</span></div></div>' +
+      '<button class="btn main" style="width:100%" data-a="wsNewFromGp">Next wastage entry</button><button class="btn" style="width:100%;margin-top:8px" data-a="gpBack">Back to wastage list</button>'; }
+  else h = head('Stopped') + '<div class="card pad"><div class="note" style="color:#C8184A">' + esc(R.msg || 'Stopped.') + '</div></div><button class="btn main" style="width:100%" data-a="gpView">Open CUIMS</button><button class="btn" style="width:100%;margin-top:8px" data-a="gpBack">Back</button>';
+  return h + '</main>';
+};
+XA.gpBack = () => { ui.view = 'ws'; render(); };
+XA.gpView = () => { if (N && N.gpShow) N.gpShow('emp'); else if (N && N.openSite) N.openSite(); };
+XA.gpStop = () => { gpJobSet({ phase: 'stopped' }); const R = gpR(); R.phase = 'stop'; R.msg = 'You stopped it. Nothing was saved on CUIMS.'; render(); };
+XA.gpRetry = () => { const R = gpR(), bad = (R.rows || []).filter(r => !r.ok).map(r => r.k); bad.forEach(k => R.steps[k] = { state: 'wait' }); R.phase = 'run'; gpJobSet({ phase: 'retry', retry: bad }); render(); };
+XA.gpSave = () => { const R = gpR(); R.phase = 'saving'; gpJobSet({ phase: 'save' }); render(); };
+XA.wsNewFromGp = () => { ui.view = 'ws'; render(); XA.wsNew(); };
+XA.gpGo = () => { const w = S.ws.find(x => x.id === ui.gpW); if (!w) return; ui.sheet = null; renderSheet(); ui.gpR = { steps: {}, rows: null, phase: 'run' };
+  if (gpRun({ kind: 'gp', who: 'emp', bg: true, url: GP_URL, ws: w.id, f: { taker: String(w.taker).toUpperCase(), emp: w.rep, issueTo: wsIssueTo(w), remarks: wsRemarks(w), net: wsNet(w) } })) { ui.view = 'gprun'; render(); window.scrollTo(0, 0); } };
+(function () { const prev = window.onSiteEvent; window.onSiteEvent = function (raw) { let e = null; try { e = JSON.parse(raw); } catch (x) {}
+  if (e && /^gp(Step|Check|Verified|Saved|Fail|Stopped)$/.test(e.type) && e.kind === 'gp') { const R = gpR();
+    if (e.type === 'gpStep') { R.steps[e.k] = { state: e.state, got: e.got }; if (R.phase !== 'run') R.phase = 'run'; }
+    else if (e.type === 'gpCheck') { R.rows = e.rows; R.phase = 'check'; }
+    else if (e.type === 'gpSaved') { R.phase = 'saved'; R.no = e.no; }
+    else if (e.type === 'gpVerified') { R.verified = e.found; const w = S.ws.find(x => x.id === ui.gpW); if (w && w.gp) { if (e.hod) w.gp.hod = e.hod; if (e.mgmt) w.gp.mgmt = e.mgmt; save(); } }
+    else if (e.type === 'gpFail') { R.phase = 'stop'; R.msg = e.msg; }
+    if (ui.view === 'gprun') render(); }
+  return prev && prev(raw); }; })();
