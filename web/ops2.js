@@ -247,7 +247,7 @@ XV.send = function () {
   if (s.t === 'hv' && s.k === 'day') { const L = doneCounts(false, s.d); if (L.length > 1) { const cur = hvDay(s.d); h += '<div class="sect">This day has ' + L.length + ' High Value counts. Send which one?</div><div class="fchips" style="flex-wrap:wrap">' + L.map((c, i) => chip('scPick', c.id, 'Count ' + (i + 1) + ' · ' + hrs(c.doneAt || c.startedAt) + ' · ' + stat(cRows(c)).acc + '%', cur && cur.id === c.id)).join('') + '</div>'; } }
   h += '<div class="card pad" style="margin-top:12px"><div class="note">' + esc(mailSubject(s.t, p)) + '</div><div class="grid2" style="margin-top:8px">' + sm.map(([k, v]) => '<div><div class="note">' + esc(k) + '</div><b style="font-size:20px">' + esc(v) + '</b></div>').join('') + '</div></div>';
   h += '<div class="sect">Files to attach</div><div class="fchips">' + chip('scF', 'pdf', 'PDF', s.pdf) + chip('scF', 'xl', 'Excel', s.xl) + '</div>';
-  h += '<div class="grid2" style="margin-top:10px"><button class="btn" data-a="scView">' + ico('eye', 16) + ' View exact PDF</button><button class="btn" data-a="scXl">' + ico('dl', 16) + ' Download Excel</button></div>';
+  h += '<div class="grid2" style="margin-top:10px"><button class="btn" data-a="scView">' + ico('eye', 16) + ' View exact PDF</button><button class="btn" data-a="scXl">' + ico('down', 16) + ' Download Excel</button></div>';
   h += '<button class="btn main" style="width:100%;margin-top:10px" data-a="scMail">' + ico('ext', 16) + ' Prepare email</button>';
   const sent = R.log.filter(x => x.t === s.t).slice(-5).reverse(); if (sent.length) h += '<div class="sect">Recently prepared</div>' + sent.map(x => '<div class="note">' + esc(x.subj) + ' · ' + esc(hrsDT(x.at)) + '</div>').join('');
   h += '<div class="sect">Settings for this report</div><button class="btn sm" data-a="scSet">Recipients, words, sign boxes</button>';
@@ -336,7 +336,9 @@ XV.ws = function () {
   h += L.map(w => '<div class="card pad" style="margin-top:10px"><div class="row"><b>' + esc(w.mess) + '</b><b>' + fmtN(wsNet(w)) + ' KG</b></div><div class="note">Sr ' + esc(w.sr) + ' · Copy ' + esc(w.copy || 2) + ' · ' + esc(pplLine(w.rep)) + '</div><div class="note">' + esc([w.taker, w.vehicle, w.mobile].filter(Boolean).join(' · ')) + ' · In ' + esc(w.inT || '') + ' · Out ' + esc(w.outT || '') + '</div><div style="margin:6px 0">' + gpChip(w) + '</div>' +
     '<div class="fchips" style="flex-wrap:wrap">' + (!(w.gp && w.gp.no) ? '<button class="chip on" data-a="gpCheck" data-v="' + w.id + '">Create gate pass</button>' : '<button class="chip" data-a="gpSt" data-v="' + w.id + '">Check approvals</button>' + (!(w.gp && w.gp.approved) ? '<button class="chip on" data-a="gpAppr" data-v="' + w.id + '">Approve as manager</button>' : '')) +
     '<button class="chip" data-a="wsEdit" data-v="' + w.id + '">Edit</button><button class="chip" data-a="wsDel" data-v="' + w.id + '">Delete</button></div></div>').join('');
-  h += '<button class="btn" style="width:100%;margin-top:12px" data-a="goSend" data-v="ws">Wastage report & email</button>';
+  const miss = L.filter(w => !(w.gp && w.gp.no)).length;
+  h += '<button class="btn" style="width:100%;margin-top:12px" data-a="gpFind" data-v="' + d + '">' + ico('eye', 16) + ' Find gate pass numbers on CUIMS' + (miss ? ' (' + miss + ' missing)' : '') + '</button>';
+  h += '<button class="btn" style="width:100%;margin-top:8px" data-a="goSend" data-v="ws">Wastage report & email</button>';
   return h;
 };
 document.addEventListener('change', ev => { const renderSheet = () => setTimeout(window.renderSheet || (() => {}), 0), render = () => setTimeout(window.render || (() => {}), 0); const d = ev.target && ev.target.dataset; if (d && d.wsday) { ui.wsDay = ev.target.value || today(); render(); } });
@@ -488,7 +490,7 @@ XA.gpRetry = () => { const R = gpR(), bad = (R.rows || []).filter(r => !r.ok).ma
 XA.gpSave = () => { const R = gpR(); R.phase = 'saving'; gpJobSet({ phase: 'save' }); render(); };
 XA.wsNewFromGp = () => { ui.view = 'ws'; render(); XA.wsNew(); };
 XA.gpGo = () => { const w = S.ws.find(x => x.id === ui.gpW); if (!w) return; ui.sheet = null; renderSheet(); ui.gpR = { steps: {}, rows: null, phase: 'run' };
-  if (gpRun({ kind: 'gp', who: 'emp', bg: true, url: GP_URL, ws: w.id, f: { taker: String(w.taker).toUpperCase(), emp: w.rep, issueTo: wsIssueTo(w), remarks: wsRemarks(w), net: wsNet(w) } })) { ui.view = 'gprun'; render(); window.scrollTo(0, 0); } };
+  if (gpRun({ kind: 'gp', who: 'emp', bg: true, url: GP_URL, ws: w.id, known: S.ws.filter(x => x.gp && x.gp.no).map(x => x.gp.no), f: { taker: String(w.taker).toUpperCase(), emp: w.rep, issueTo: wsIssueTo(w), remarks: wsRemarks(w), net: wsNet(w), date: w.date } })) { ui.view = 'gprun'; render(); window.scrollTo(0, 0); } };
 (function () { const prev = window.onSiteEvent; window.onSiteEvent = function (raw) { let e = null; try { e = JSON.parse(raw); } catch (x) {}
   if (e && /^gp(Step|Check|Verified|Saved|Fail|Stopped)$/.test(e.type) && e.kind === 'gp') { const R = gpR();
     if (e.type === 'gpStep') { R.steps[e.k] = { state: e.state, got: e.got }; if (R.phase !== 'run') R.phase = 'run'; }
@@ -497,4 +499,25 @@ XA.gpGo = () => { const w = S.ws.find(x => x.id === ui.gpW); if (!w) return; ui.
     else if (e.type === 'gpVerified') { R.verified = e.found; const w = S.ws.find(x => x.id === ui.gpW); if (w && w.gp) { if (e.hod) w.gp.hod = e.hod; if (e.mgmt) w.gp.mgmt = e.mgmt; save(); } }
     else if (e.type === 'gpFail') { R.phase = 'stop'; R.msg = e.msg; }
     if (ui.view === 'gprun') render(); }
+  return prev && prev(raw); }; })();
+
+/* ---------- fetch gate pass numbers already made on CUIMS, then pick ---------- */
+XA.gpFind = v => { const d = v || ui.wsDay || today(); ui.gpFindDay = d; if (gpRun({ kind: 'find', who: 'emp', bg: true, url: GP_URL, from: d, to: d })) toast('Reading Gate Pass History for ' + fmtLong(d) + '…'); };
+function gpCands(w, rows) { const used = new Set(S.ws.filter(x => x !== w && x.gp && x.gp.no).map(x => x.gp.no.toUpperCase())), T = String(w.taker || '').trim().toUpperCase(), num = n => +((String(n).match(/\/(\d+)$/) || [0, 0])[1]);
+  return rows.filter(r => !used.has(r.no.toUpperCase())).map(r => Object.assign({ score: (r.provider.trim().toUpperCase() === T ? 2 : 0) + (/sale/i.test(r.reason) ? 1 : 0) }, r)).sort((a, b) => b.score - a.score || num(b.no) - num(a.no)); }
+XS.gpPick = () => { const rows = ui.gpList || [], d = ui.gpFindDay || ui.wsDay || today(), L = S.ws.filter(w => w.date === d && !w.void), pick = ui.gpPickSel || {};
+  let h = '<div class="row"><h2>Gate pass numbers</h2><button class="btn sm ghost" data-a="closeSheet">Cancel</button></div><div class="note">' + rows.length + ' NRGP gate passes on CUIMS for ' + fmtLong(d) + '. Best match is picked for each entry. Change any, then Save.</div>';
+  L.forEach(w => { const C = gpCands(w, rows), cur = pick[w.id] != null ? pick[w.id] : (w.gp && w.gp.no) || (C[0] && C[0].score >= 2 ? C[0].no : '');
+    h += '<div class="card pad" style="margin-top:10px"><div class="row"><b>' + esc(w.mess) + ' · Sr ' + esc(w.sr) + '</b><b>' + fmtN(wsNet(w)) + ' KG</b></div><div class="note">' + esc(w.taker) + ' · ' + esc(w.vehicle || '') + '</div>' +
+      '<label class="f">Gate pass no.<select data-gpsel="' + w.id + '"><option value="">Not assigned</option>' + (w.gp && w.gp.no && !C.some(r => r.no === w.gp.no) ? '<option value="' + esc(w.gp.no) + '" selected>' + esc(w.gp.no) + ' (current)</option>' : '') +
+      C.map(r => '<option value="' + esc(r.no) + '"' + (r.no === cur ? ' selected' : '') + '>' + esc(r.no + ' · ' + r.provider + ' · ' + r.reason + (r.score >= 2 ? ' · match' : '')) + '</option>').join('') + '</select></label></div>'; });
+  if (!L.length) h += '<div class="note" style="margin-top:10px">No wastage entries on this day in the app.</div>';
+  return h + '<button class="btn main" style="width:100%;margin-top:12px" data-a="gpPickSave">Save numbers</button>'; };
+document.addEventListener('change', ev => { const d = ev.target && ev.target.dataset; if (!d || !d.gpsel) return; ui.gpPickSel = ui.gpPickSel || {}; ui.gpPickSel[d.gpsel] = ev.target.value; });
+XA.gpPickSave = () => { const rows = ui.gpList || [], d = ui.gpFindDay || ui.wsDay || today(); let n = 0, dup = {};
+  document.querySelectorAll('#sheet [data-gpsel]').forEach(sel => { const w = S.ws.find(x => String(x.id) === sel.dataset.gpsel), no = sel.value; if (!w) return; if (no && dup[no]) { toast(no + ' picked twice. Fix it first.'); n = -999; return; } if (no) dup[no] = 1;
+    if (!no) { if (w.gp && w.gp.no) { w.gp = null; n++; } return; } const r = rows.find(x => x.no === no) || {}; w.gp = Object.assign({}, w.gp && w.gp.no === no ? w.gp : {}, { no, hod: /^approved/i.test(r.hod || '') ? 'Approved' : r.hod ? (/unapproved/i.test(r.hod) ? 'UnApproved' : 'Pending') : (w.gp || {}).hod, mgmt: /^approved/i.test(r.mgmt || '') ? 'Approved' : r.mgmt ? 'Pending' : (w.gp || {}).mgmt, from: 'history' }); if (/^approved/i.test(r.mgmt || '')) w.gp.approved = true; n++; });
+  if (n < 0) return; ui.gpPickSel = null; ui.sheet = null; save(); renderSheet(); ui.view = 'ws'; ui.wsDay = d; render(); toast(n ? 'Saved ' + n + ' gate pass number' + (n > 1 ? 's' : '') : 'Nothing changed'); };
+(function () { const prev = window.onSiteEvent; window.onSiteEvent = function (raw) { let e = null; try { e = JSON.parse(raw); } catch (x) {}
+  if (e && e.type === 'gpList') { ui.gpList = e.rows || []; ui.gpFindDay = e.from || ui.gpFindDay || ui.wsDay || today(); ui.gpPickSel = null; if (ui.view === 'gprun') ui.view = 'ws'; render(); ui.sheet = { kind: 'gpPick' }; renderSheet(); return; }
   return prev && prev(raw); }; })();

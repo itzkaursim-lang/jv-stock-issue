@@ -1692,19 +1692,19 @@
   function valOf(id) { var el = $i(id); return el ? String(el.value || '') : ''; }
   async function selV(id, val, re) { var el = $i(id); if (!el) return false; for (var w = 0; w < 25 && el.options.length <= 1 && re; w++) { await sleep(300); el = $i(id); }
     var o = Array.prototype.slice.call(el.options).find(function (x) { return val != null && x.value === val || re && re.test(x.text); }); if (!o) return false;
-    el.focus(); el.value = o.value; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); if (window.jQuery) try { jQuery(el).trigger('change'); } catch (e) {} el.blur(); await sleep(1300); return true; }
+    el.focus(); el.value = o.value; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); if (window.jQuery) try { jQuery(el).trigger('change'); } catch (e) {} el.blur(); await sleep(750); return true; }
   /* a box found by its label: CUIMS swaps the input when Vendor / Issue Type changes ("Name" -> "Other", "Emp Code" -> "Others") */
   function boxInput(labelRe, id) { var labs = all('.rgp-field label.glass-label').filter(function (l) { return labelRe.test(txt(l)); }); var f = labs.length ? labs[0].closest('.rgp-field') : null;
     var ins = f ? all('input:not([type=hidden]),textarea', f).filter(function (x) { return !x.disabled && getComputedStyle(x).display !== 'none' && getComputedStyle(x).visibility !== 'hidden'; }) : [];
     var pick = ins.filter(function (x) { return /other/i.test(x.placeholder || ''); })[0] || ins[ins.length - 1]; return pick || $i(id); }
   async function typeSlow(id, v) { var el = typeof id === 'string' ? $i(id) : id; if (!el) return false; el.focus(); setNative(el, ''); await sleep(150); var s = '';
     for (var i = 0; i < v.length; i++) { s += v[i]; var d = Object.getOwnPropertyDescriptor(el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype, 'value'); d.set.call(el, s);
-      el.dispatchEvent(new KeyboardEvent('keydown', { key: v[i], bubbles: true })); el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new KeyboardEvent('keyup', { key: v[i], bubbles: true })); if (v.length < 40 || i % 8 === 0) await sleep(v.length < 40 ? 45 : 10); }
+      el.dispatchEvent(new KeyboardEvent('keydown', { key: v[i], bubbles: true })); el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new KeyboardEvent('keyup', { key: v[i], bubbles: true })); if (i % 6 === 5) await sleep(12); }
     el.dispatchEvent(new Event('change', { bubbles: true })); await sleep(500); return true; }
   function press(o) { ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click'].forEach(function (t) { try { o.dispatchEvent(new MouseEvent(t, { bubbles: true, cancelable: true, view: window })); } catch (e) {} }); }
   async function look(id, typed, re) { var el = $i(id); if (!el) return false; await typeSlow(id, typed);
-    for (var i = 0; i < 30; i++) { await sleep(350); var L = $i(id + '-list'), opts = L ? all('[role=option],li,div,a,button', L).filter(function (x) { return vis(x) && txt(x) && x.children.length <= 3; }) : [];
-      var o = opts.find(function (x) { return re.test(txt(x)); }); if (o) { press(o); await sleep(1200); var e2 = $i(id); if (e2) e2.blur(); await sleep(400); return true; } }
+    for (var i = 0; i < 40; i++) { await sleep(250); var L = $i(id + '-list'), opts = L ? all('[role=option],li,div,a,button', L).filter(function (x) { return vis(x) && txt(x) && x.children.length <= 3; }) : [];
+      var o = opts.find(function (x) { return re.test(txt(x)); }); if (o) { press(o); await sleep(700); var e2 = $i(id); if (e2) e2.blur(); await sleep(250); return true; } }
     return false; }
   function itemRow() { var it = $i('rgpItem'); return it ? it.closest('tr') : null; }
   function rowIn(cls, skipId) { var r = itemRow(); return r ? all('input', r).filter(function (x) { return new RegExp(cls).test(x.className) && x.id !== skipId; }) : []; }
@@ -1713,10 +1713,10 @@
     return [
       { k: 'type', l: 'Select Type', want: 'Non-Returnable GatePass', set: function () { return selV('rgpPassType', 'NRGP'); }, get: function () { return selText('rgpPassType'); }, ok: function (g) { return /non/i.test(g); } },
       { k: 'vtype', l: 'Vendor / Service', want: 'Other', set: function () { return selV('rgpVendorType', 'Other'); }, get: function () { return selText('rgpVendorType'); }, ok: function (g) { return /^other/i.test(g); } },
-      { k: 'vendor', l: 'Vendor name', want: F.taker, set: async function () { await sleep(600); var el = boxInput(/vendor\s*\/\s*service\s*ctr/i, 'rgpVendor'); var r = await typeSlow(el, F.taker); try { el.blur(); } catch (e) {} await sleep(500); return r; }, get: function () { var el = boxInput(/vendor\s*\/\s*service\s*ctr/i, 'rgpVendor'); return el ? String(el.value || '') : ''; }, ok: function (g) { return g.trim().toUpperCase() === String(F.taker).trim().toUpperCase(); } },
+      { k: 'vendor', l: 'Vendor name', want: F.taker, set: async function () { await sleep(300); var el = boxInput(/vendor\s*\/\s*service\s*ctr/i, 'rgpVendor'); var r = await typeSlow(el, F.taker); try { el.blur(); } catch (e) {} await sleep(500); return r; }, get: function () { var el = boxInput(/vendor\s*\/\s*service\s*ctr/i, 'rgpVendor'); return el ? String(el.value || '') : ''; }, ok: function (g) { return g.trim().toUpperCase() === String(F.taker).trim().toUpperCase(); } },
       { k: 'req', l: 'Requested By', want: code, set: function () { return look('rgpRequestedBy', dig, new RegExp(dig)); }, get: function () { return valOf('rgpRequestedBy'); }, ok: function (g) { return g.indexOf(dig) >= 0 && g.replace(/[^A-Za-z]/g, '').length > code.replace(/[^A-Za-z]/g, '').length; } },
       { k: 'ittype', l: 'Issue Type', want: 'Other', set: function () { return selV('rgpTakeByType', 'Other'); }, get: function () { return selText('rgpTakeByType'); }, ok: function (g) { return /^other/i.test(g); } },
-      { k: 'issueto', l: 'Issue To', want: F.issueTo, set: async function () { await sleep(600); var el = boxInput(/^issue\s*to$/i, 'rgpEmpCode'); var r = await typeSlow(el, F.issueTo); try { el.blur(); } catch (e) {} await sleep(500); return r; }, get: function () { var el = boxInput(/^issue\s*to$/i, 'rgpEmpCode'); return el ? String(el.value || '') : ''; }, ok: function (g) { return g.trim() === F.issueTo.trim(); } },
+      { k: 'issueto', l: 'Issue To', want: F.issueTo, set: async function () { await sleep(300); var el = boxInput(/^issue\s*to$/i, 'rgpEmpCode'); var r = await typeSlow(el, F.issueTo); try { el.blur(); } catch (e) {} await sleep(500); return r; }, get: function () { var el = boxInput(/^issue\s*to$/i, 'rgpEmpCode'); return el ? String(el.value || '') : ''; }, ok: function (g) { return g.trim() === F.issueTo.trim(); } },
       { k: 'reason', l: 'Reason', want: 'For Sale', set: function () { return selV('rgpReason', null, /for\s*sale/i); }, get: function () { return selText('rgpReason'); }, ok: function (g) { return /for\s*sale/i.test(g); } },
       { k: 'remarks', l: 'Remarks', want: F.remarks, set: function () { return typeSlow('rgpRemarks', F.remarks); }, get: function () { return valOf('rgpRemarks'); }, ok: function (g) { return g.trim() === F.remarks.trim(); } },
       { k: 'item', l: 'Item', want: 'KM:767 · FOOD WASTE · KG', set: async function () { return (await look('rgpItem', 'FOOD WASTE', /767|food\s*waste/i)) || look('rgpItem', '767', /767|food\s*waste/i); },
@@ -1732,7 +1732,7 @@
     for (var i = 0; i < n; i++) { var s = S[i]; if (only && only.indexOf(s.k) < 0) continue; if ((job() || {}).phase === 'stopped') return;
       ev('gpStep', { i: i + 1, n: n, k: s.k, l: s.l, state: 'run' }); show('Step ' + (i + 1) + ' of ' + n + ': ' + s.l + '…', [stopBtn()]);
       var good = false, g = '';
-      for (var t = 0; t < 3 && !good; t++) { try { await s.set(); } catch (e) {} await sleep(700); try { g = s.get(); } catch (e) { g = ''; } good = !!s.ok(g); }
+      for (var t = 0; t < 3 && !good; t++) { try { await s.set(); } catch (e) {} await sleep(t ? 900 : 250); try { g = s.get(); } catch (e) { g = ''; } good = !!s.ok(g); }
       ev('gpStep', { i: i + 1, n: n, k: s.k, l: s.l, state: good ? 'ok' : 'bad', got: String(g).slice(0, 300) }); }
   }
   async function gpCheckNow(F) { var rows = gpReadAll(F), bad = rows.filter(function (r) { return !r.ok; });
@@ -1759,14 +1759,44 @@
     if (!sb) { fail('Item added, but the SAVE button was not found. Open CUIMS and tap SAVE; the app will read the pass number.'); watchNo(); return; }
     press(sb); watchNo();
   }
-  async function watchNo() {
-    for (var i = 0; i < 40; i++) { await sleep(500); var t = popupText(), no = passNo(t);
-      var ok = btn(/^\s*(ok|yes|confirm)\s*$/i); if (!no && ok && /sure|confirm|save/i.test(t)) { clickEl(ok); continue; }
-      if (no) { var j = job(); j.phase = 'done'; j.no = no; put(j); ev('gpSaved', { no: no, msg: t.slice(0, 300) }); if (ok) clickEl(ok); setTimeout(async function () { try { await tab(/history/i); var pn = $i('rgpPassNo'); if (pn) { setNative(pn, no); await sleep(300); var sb2 = (pn.closest('.glass-card-body') || document).querySelector('.rgp-buttons .glass-btn-primary'); if (sb2) sb2.click(); } var R = []; for (var q = 0; q < 20 && !(R = rowsWith(no)).length; q++) await sleep(400); var o = R.length ? colVals(R[0]) : {}, hod = '', mg = ''; Object.keys(o).forEach(function (k) { if (/hod/i.test(k)) hod = o[k]; if (/manag/i.test(k)) mg = o[k]; }); ev('gpVerified', { no: no, found: !!R.length, hod: hod, mgmt: mg }); } catch (e) {} }, 1500);
-        show('Gate pass saved: <b>' + no + '</b>', [['Back to app', function () { B.backApp && B.backApp(); }]]); return; }
-      if (/error|invalid|required|fail|please/i.test(t) && t.length > 4) { fail('The portal says: ' + t.slice(0, 200)); return; } }
-    fail('No pass number seen yet. If the portal shows one, tap Try again to read it.');
+  /* Gate Pass History rows for a date range (NRGP), read straight from the table */
+  async function histRows(from, to) {
+    await tab(/history/i);
+    for (var w = 0; w < 20 && !$i('rgpFrom'); w++) await sleep(300);
+    var st = $i('rgpStatus'); if (st && st.value) { st.value = ''; st.dispatchEvent(new Event('change', { bubbles: true })); }
+    var pt = $i('rgpPassTypeSearch'); if (pt) { pt.value = 'NRGP'; pt.dispatchEvent(new Event('change', { bubbles: true })); }
+    var pn = $i('rgpPassNo'); if (pn && pn.value) setNative(pn, '');
+    if ($i('rgpFrom')) setNative($i('rgpFrom'), from); if ($i('rgpTo')) setNative($i('rgpTo'), to); await sleep(300);
+    var card = ($i('rgpFrom') || document.body).closest('.glass-card-body') || document, before = txt(card.querySelector('tbody'));
+    var sb = card.querySelector('.rgp-buttons .glass-btn-primary') || btn(/^\s*search\s*$/i); if (sb) press(sb);
+    for (var i = 0; i < 16; i++) { await sleep(350); if (txt(card.querySelector('tbody')) !== before) break; } await sleep(400);
+    var heads = all('thead th', card).map(txt);
+    return all('tbody tr', card).map(function (tr) { var c = all('td', tr).map(txt), o = {}; heads.forEach(function (h, i) { o[h] = c[i] || ''; });
+      var g = function (re) { var k = heads.find(function (h) { return re.test(h); }); return k ? o[k] : ''; };
+      return { no: (c[0] || '').replace(/\s+/g, ''), type: c[1] || '', provider: g(/service|provider/i), reason: g(/reason/i), hod: g(/hod/i), mgmt: g(/manag/i) }; }).filter(function (r) { return /RGP/i.test(r.no); });
   }
+  function pnum(no) { var m = String(no).match(/\/(\d+)$/); return m ? +m[1] : 0; }
+  function bestMatch(rows, taker, known) { var k = (known || []).map(function (x) { return String(x).toUpperCase(); }), T = String(taker || '').trim().toUpperCase();
+    return rows.filter(function (r) { return k.indexOf(r.no.toUpperCase()) < 0 && r.provider.trim().toUpperCase() === T && /sale/i.test(r.reason) && !/approved by/i.test(r.mgmt); }).sort(function (a, b) { return pnum(b.no) - pnum(a.no); })[0] || null; }
+  function todayIso() { var d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+  async function doneWith(no, via, t) { var j = job(); j.phase = 'done'; j.no = no; put(j); ev('gpSaved', { no: no, via: via, msg: String(t || '').slice(0, 200) });
+    show('Gate pass saved: <b>' + no + '</b>', [['Back to app', function () { B.backApp && B.backApp(); }]]);
+    try { var R = await histRows(j.f && j.f.date || todayIso(), todayIso()), r = R.find(function (x) { return x.no.toUpperCase() === no.toUpperCase(); }); ev('gpVerified', { no: no, found: !!r, hod: r ? r.hod : '', mgmt: r ? r.mgmt : '' }); } catch (e) {} }
+  async function watchNo() {
+    for (var i = 0; i < 14; i++) { await sleep(400); var t = popupText(), no = passNo(t);
+      var ok = btn(/^\s*(ok|yes|confirm)\s*$/i); if (!no && ok && /sure|confirm|save/i.test(t)) { press(ok); continue; }
+      if (no) { if (ok) press(ok); return doneWith(no, 'popup', t); }
+      if (/error|invalid|required|fail/i.test(t) && t.length > 4 && !/search staff/i.test(t)) { fail('The portal says: ' + t.slice(0, 200)); return; } }
+    var okb = btn(/^\s*ok\s*$/i); if (okb) press(okb);
+    show('Reading the new pass number from Gate Pass History…', []);
+    var j = job(), rows = await histRows(todayIso(), todayIso()), m = bestMatch(rows, j.f && j.f.taker, j.known);
+    if (m) return doneWith(m.no, 'history', m.provider + ' · ' + m.reason);
+    ev('gpList', { rows: rows, from: todayIso(), to: todayIso() });
+    fail('Saved, but no matching pass number in today\'s history yet. Use "Find gate pass numbers" in the app to pick it.');
+  }
+  async function doFind(j) { show('Reading Gate Pass History…', [stopBtn()]); for (var w = 0; w < 30 && !$i('rgpPassType'); w++) await sleep(300);
+    var rows = await histRows(j.from || todayIso(), j.to || todayIso()); var x = job(); x.phase = 'done'; put(x); ev('gpList', { rows: rows, from: j.from, to: j.to });
+    show(rows.length + ' gate passes read. Pick them in the app.', [['Back to app', function () { B.backApp && B.backApp(); }]]); }
   function rowsWith(no) { var re = new RegExp(no.replace(/[\/]/g, '\\s*\\/\\s*'), 'i'); return all('tr,mat-row,.mat-row,[role=row]').filter(function (r) { return re.test(txt(r)); }); }
   function colVals(row) { var tb = row.closest('table'), heads = tb ? all('th', tb).map(txt) : all('mat-header-cell,[role=columnheader]').map(txt), cells = all('td,mat-cell,[role=cell]', row).map(txt), o = {};
     heads.forEach(function (h, i) { o[h] = cells[i] || ''; }); return o; }
@@ -1829,7 +1859,7 @@
       if (onLogin()) { await login(j); G.busy = false; setTimeout(run, 2500); return; }
       var want = j.url ? new URL(j.url).pathname : ''; if (want && location.pathname.toLowerCase() !== want.toLowerCase()) { location.href = j.url; G.busy = false; setTimeout(run, 3000); return; }
       await sleep(1500);
-      if (j.kind === 'gp') await doGp(j); else if (j.kind === 'st') await doStatus(j); else if (j.kind === 'appr') await doApprove(j); else if (j.kind === 'who') await doWho(j);
+      if (j.kind === 'gp') await doGp(j); else if (j.kind === 'st') await doStatus(j); else if (j.kind === 'appr') await doApprove(j); else if (j.kind === 'who') await doWho(j); else if (j.kind === 'find') await doFind(j);
     } catch (e) { fail('Stopped: ' + (e && e.message || e)); }
     G.busy = false;
   }
