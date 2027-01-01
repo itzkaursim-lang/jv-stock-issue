@@ -653,7 +653,7 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
-    WebView gmailView; ValueCallback<Uri[]> gmailCb; String gmailPend = null;
+    WebView gmailView; ValueCallback<Uri[]> gmailCb; String gmailPend = null; String gmailFiles = "[]"; String gmailText = "";
     static final String GMAIL_HOME = "https://mail.google.com/mail/u/0/";
     /* Org Gmail lives in its own profile: no bridge to the app, no phone storage, only the files the app prepared for this email. */
     void openGmail(String json) {
@@ -679,16 +679,26 @@ public class MainActivity extends AppCompatActivity {
         }
         String u = GMAIL_HOME; gmailPend = null;
         if (json != null) { try { JSONObject o = new JSONObject(json);
-            u = GMAIL_HOME + "?view=cm&fs=1&tf=1&to=" + Uri.encode(o.optString("to")) + "&cc=" + Uri.encode(o.optString("cc")) + "&su=" + Uri.encode(o.optString("subject"));
+            gmailText = o.optString("text", "");
+            u = GMAIL_HOME + "?view=cm&fs=1&tf=1&to=" + Uri.encode(o.optString("to")) + "&cc=" + Uri.encode(o.optString("cc")) + "&su=" + Uri.encode(o.optString("subject")) + (gmailText.isEmpty() ? "" : "&body=" + Uri.encode(gmailText));
             gmailPend = o.optString("html", ""); } catch (Exception ignored) { } }
+        else gmailFiles = "[]";
         gmailView.setVisibility(View.VISIBLE); gmailView.bringToFront(); gmailView.loadUrl(u);
     }
     void fillGmailBody() {
-        if (gmailView == null || gmailPend == null || gmailPend.isEmpty()) return;
-        String js = "(function(H){var n=0;var t=setInterval(function(){n++;var b=document.querySelector('div[aria-label=\\'Message Body\\'][contenteditable=true],div[g_editable=true][contenteditable=true],div.editable[contenteditable=true]');" +
-            "if(b&&!b.getAttribute('data-jv')){b.setAttribute('data-jv','1');b.innerHTML=H;b.dispatchEvent(new Event('input',{bubbles:true}));clearInterval(t);}if(n>120)clearInterval(t);},500);})(" + JSONObject.quote(gmailPend) + ")";
+        if (gmailView == null || gmailPend == null) return;
+        final String js = "(function(H,F){if(window.__jvMail)return;window.__jvMail=1;var n=0,bodyDone=!H,filesDone=!F||!F.length;" +
+            "function box(){return document.querySelector('div[aria-label=\"Message Body\"][contenteditable=\"true\"],div[g_editable=\"true\"][contenteditable=\"true\"],div.editable[contenteditable=\"true\"],div[role=\"textbox\"][contenteditable=\"true\"]');}" +
+            "function files(){return F.map(function(f){var b=atob(f.b64),u=new Uint8Array(b.length);for(var i=0;i<b.length;i++)u[i]=b.charCodeAt(i);return new File([u],f.name,{type:f.mime||'application/octet-stream'});});}" +
+            "function attach(b){try{var dt=new DataTransfer();files().forEach(function(x){dt.items.add(x);});var inp=document.querySelector('input[type=file][name=Filedata],input[type=file]');" +
+            "if(inp){inp.files=dt.files;inp.dispatchEvent(new Event('change',{bubbles:true}));return true;}" +
+            "['dragenter','dragover','drop'].forEach(function(t){var e=new DragEvent(t,{bubbles:true,cancelable:true,dataTransfer:dt});b.dispatchEvent(e);});return true;}catch(e){return false;}}" +
+            "var t=setInterval(function(){n++;var b=box();if(b){if(!bodyDone){b.innerHTML=H;b.dispatchEvent(new Event('input',{bubbles:true}));bodyDone=true;}if(!filesDone&&n>2){filesDone=attach(b);}}if((bodyDone&&filesDone)||n>160)clearInterval(t);},500);})(" +
+            JSONObject.quote(gmailPend) + "," + (gmailFiles == null || gmailFiles.isEmpty() ? "[]" : gmailFiles) + ")";
         gmailView.evaluateJavascript(js, null);
+        h.postDelayed(() -> { if (gmailView != null) gmailView.evaluateJavascript(js, null); }, 4000);
     }
+
 
     void show(String which) {
         if ("app".equals(which)) appView.bringToFront();
@@ -883,6 +893,7 @@ public class MainActivity extends AppCompatActivity {
         @JavascriptInterface public boolean mailFiles(String json) {
             if (!"app".equals(who)) return false;
             try { File d = new File(getCacheDir(), "mail"); if (d.exists()) { File[] old = d.listFiles(); if (old != null) for (File f : old) f.delete(); } d.mkdirs();
+                gmailFiles = json == null ? "[]" : json;
                 org.json.JSONArray a = new org.json.JSONArray(json == null ? "[]" : json);
                 for (int i = 0; i < a.length(); i++) { JSONObject o = a.getJSONObject(i); String nm = o.optString("name", "file").replaceAll("[^A-Za-z0-9._\\- ]", "_");
                     byte[] b = android.util.Base64.decode(o.optString("b64", ""), android.util.Base64.DEFAULT);

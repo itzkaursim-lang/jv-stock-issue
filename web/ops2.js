@@ -228,6 +228,8 @@ function sigHtml() { let pg = ''; try { pg = N && N.info ? JSON.parse(N.info()).
   return '<table cellpadding="0" cellspacing="0" style="font-family:Arial,sans-serif;border-collapse:collapse;margin-top:6px"><tr><td style="background:#C8102E;padding:10px 12px;border-radius:8px 0 0 8px">' + (logo ? '<img src="' + esc(logo) + '" height="64" alt="CU">' : '<b style="color:#fff;font-size:18px">CU</b>') + '</td>' +
     '<td style="padding:6px 14px;border:1px solid #eee;border-left:0;border-radius:0 8px 8px 0"><div style="font-size:16px;font-weight:bold;color:#1A1828">' + esc(S.me.name) + '</div><div style="font-size:12px;color:#444">' + esc(S.me.desig) + ' · ' + esc(S.me.emp) + '</div>' +
     '<div style="height:1px;background:#C8102E;margin:6px 0;width:60px"></div><div style="font-size:12px;color:#444">' + esc(S.me.storeName || 'Ration Store') + ' · Chandigarh University</div><div style="font-size:12px;color:#444">' + (base ? '<img src="' + mob + '" height="12" style="vertical-align:middle"> ' : 'Mobile ') + '' + esc(S.me.mobile || '') + '</div></td></tr></table>'; }
+function mailText(t, p, files) { const sm = summary(t, p);
+  return 'Dear Sir,\n\nPlease find attached the ' + T4[t].name + (p.kind === 'month' ? ' month closing report for ' + monName(p.from.slice(0, 7)) : ' for ' + p.label) + '.\n\n' + sm.map(([k, v]) => k + ': ' + v).join('\n') + '\n\nAttached: ' + files.join(', ') + '\n\nThanks & Regards,\n' + S.me.name + '\n' + [S.me.desig, S.me.emp].filter(Boolean).join(' · ') + '\n' + (S.me.storeName || 'Ration Store') + ' · Chandigarh University\nMobile ' + (S.me.mobile || ''); }
 function mailHtml(t, p, files) {
   const sm = summary(t, p), line = p.kind === 'day' ? 'Please find attached the ' + T4[t].name + ' for ' + p.label + '.' : p.kind === 'month' ? 'Please find attached the ' + T4[t].name + ' month closing report for ' + monName(p.from.slice(0, 7)) + '.' : 'Please find attached the ' + T4[t].name + ' for ' + p.label + '.';
   return '<div style="font-family:Arial,sans-serif;font-size:14px;color:#1A1828">Dear Sir,<br><br>' + esc(line) + '<br><br><table cellpadding="6" style="border-collapse:collapse;font-size:13px">' +
@@ -276,7 +278,7 @@ XS.scMailSh = () => {
     '<label class="f">To<input type="text" data-scm="to" value="' + esc(R.to[s.t] || '') + '" placeholder="name@cumail.in, ..."></label><label class="f">Cc<input type="text" data-scm="cc" value="' + esc(R.cc[s.t] || '') + '"></label>' +
     '<div class="sect">Subject</div><div class="card pad"><b>' + esc(mailSubject(s.t, p)) + '</b></div><div class="sect">Message</div><div class="card pad" style="overflow:auto">' + mailHtml(s.t, p, files) + '</div>' +
     '<div class="sect">Attachments: ' + files.map(esc).join(', ') + '</div><div id="mailPv" style="max-height:420px;overflow:auto"><div class="pvmsg">' + (s.pdf ? 'Making the PDF…' : 'Excel only') + '</div></div>' +
-    '<button class="btn main" style="width:100%;margin-top:10px" data-a="scGo">I checked it. Open Gmail to send</button><div class="note" style="margin-top:6px">Gmail opens inside the app with To, Subject and the message filled. Tap the clip to attach (these files are added by themselves), then tap Send.</div>';
+    '<button class="btn main" style="width:100%;margin-top:10px" data-a="scGo">I checked it. Open Gmail to send</button><div class="note" style="margin-top:6px">Gmail opens inside the app with To, Subject and the message filled. The report files are attached by themselves. If they are not, tap the clip and they are picked for you. Then tap Send.</div>';
 };
 document.addEventListener('change', ev => { const renderSheet = () => setTimeout(window.renderSheet || (() => {}), 0), render = () => setTimeout(window.render || (() => {}), 0); const d = ev.target && ev.target.dataset; if (!d) return;
   if (d.sc) { sc()[d.sc] = ev.target.value; render(); }
@@ -286,7 +288,7 @@ XA.scGo = () => {
   const files = []; try { if (s.pdf) files.push({ name: fileName(s.t, p, 'pdf'), b64: pdfB64(s.t, p), mime: 'application/pdf' }); if (s.xl) files.push({ name: fileName(s.t, p, 'xlsx'), b64: mkXlsx(s.t, p), mime: XMIME }); } catch (e) { toast('Could not make the files: ' + e.message); return; }
   const subj = mailSubject(s.t, p), html = mailHtml(s.t, p, files.map(f => f.name));
   R.log.push({ t: s.t, subj, at: new Date().toISOString(), files: files.map(f => f.name) }); if (R.log.length > 300) R.log = R.log.slice(-300); save();
-  if (N && N.gmailCompose && N.mailFiles) { if (!N.mailFiles(JSON.stringify(files))) { toast('Could not prepare the files.'); return; } N.gmailCompose(JSON.stringify({ to, cc: R.cc[s.t] || '', subject: subj, html })); ui.sheet = null; renderSheet(); return; }
+  if (N && N.gmailCompose && N.mailFiles) { if (!N.mailFiles(JSON.stringify(files))) { toast('Could not prepare the files.'); return; } N.gmailCompose(JSON.stringify({ to, cc: R.cc[s.t] || '', subject: subj, html, text: mailText(s.t, p, files.map(f => f.name)) })); ui.sheet = null; renderSheet(); return; }
   files.forEach(f => saveBlobB64(f.b64, f.name, f.mime)); location.href = 'mailto:' + encodeURIComponent(to) + '?subject=' + encodeURIComponent(subj) + '&cc=' + encodeURIComponent(R.cc[s.t] || '');
 };
 XA.scSet = () => { ui.sheet = { kind: 'scSetSh' }; renderSheet(); };
