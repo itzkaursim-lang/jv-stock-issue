@@ -419,3 +419,14 @@ XA.goWs = () => goView('ws'); XA.goExp = () => goView('expiry');
 const _goSend = XA.goSend; XA.goSend = v => { ui.drawer = false; try { renderDrawer(); } catch (e) {} _goSend(v); };
 XA.goGpLogin = () => { ui.drawer = false; try { renderDrawer(); } catch (e) {} ui.sheet = { kind: 'gpLogin' }; renderSheet(); };
 XA.openGmail = () => { ui.drawer = false; try { renderDrawer(); } catch (e) {} if (N && N.gmailOpen) N.gmailOpen(); else window.open('https://mail.google.com/', '_blank'); };
+
+/* ---------- entry cards on the Reports tab (also in the side menu) ---------- */
+(function () {
+  const card = (a, k, t, s) => '<button class="card row2" data-a="' + a + '">' + nic(k, 'rep', 40, 13, 20) + '<span><b>' + t + '</b><span>' + s + '</span></span>' + ico('right', 18) + '</button>';
+  const _vRep = vRep;
+  vRep = function () {
+    const h = _vRep(), add = '<div class="sect c-rep">Daily tasks · reports & emails</div>' + card('goSend', 'rep', 'Reports & emails', 'HV count · Other count · Wastage · Expiry — daily, parts, month closing') +
+      card('goWs', 'tasks', 'Wastage & gate passes', 'New entry, CUIMS gate pass, manager approval') + card('goExp', 'clock', 'Expiry tracker (reports)', 'Expired · within 15 · 16–45 days');
+    const i = h.indexOf('<main>'); return i < 0 ? h + add : h.slice(0, i + 6) + add + h.slice(i + 6);
+  };
+})();
