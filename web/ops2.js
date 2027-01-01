@@ -278,7 +278,7 @@ XS.scMailSh = () => {
     '<label class="f">To<input type="text" data-scm="to" value="' + esc(R.to[s.t] || '') + '" placeholder="name@cumail.in, ..."></label><label class="f">Cc<input type="text" data-scm="cc" value="' + esc(R.cc[s.t] || '') + '"></label>' +
     '<div class="sect">Subject</div><div class="card pad"><b>' + esc(mailSubject(s.t, p)) + '</b></div><div class="sect">Message</div><div class="card pad" style="overflow:auto">' + mailHtml(s.t, p, files) + '</div>' +
     '<div class="sect">Attachments: ' + files.map(esc).join(', ') + '</div><div id="mailPv" style="max-height:420px;overflow:auto"><div class="pvmsg">' + (s.pdf ? 'Making the PDF…' : 'Excel only') + '</div></div>' +
-    '<button class="btn main" style="width:100%;margin-top:10px" data-a="scGo">I checked it. Open Gmail to send</button><div class="note" style="margin-top:6px">Gmail opens inside the app with To, Subject and the message filled. The report files are attached by themselves. If they are not, tap the clip and they are picked for you. Then tap Send.</div>';
+    '<button class="btn main" style="width:100%;margin-top:10px" data-a="scGo">Prepare in Gmail</button><div class="note" style="margin-top:6px">Gmail fills in the background. The app then checks To, Cc, Subject, message and files in colour, and Send is in the app. You can open Gmail any time.</div>';
 };
 document.addEventListener('change', ev => { const renderSheet = () => setTimeout(window.renderSheet || (() => {}), 0), render = () => setTimeout(window.render || (() => {}), 0); const d = ev.target && ev.target.dataset; if (!d) return;
   if (d.sc) { sc()[d.sc] = ev.target.value; render(); }
@@ -288,7 +288,9 @@ XA.scGo = () => {
   const files = []; try { if (s.pdf) files.push({ name: fileName(s.t, p, 'pdf'), b64: pdfB64(s.t, p), mime: 'application/pdf' }); if (s.xl) files.push({ name: fileName(s.t, p, 'xlsx'), b64: mkXlsx(s.t, p), mime: XMIME }); } catch (e) { toast('Could not make the files: ' + e.message); return; }
   const subj = mailSubject(s.t, p), html = mailHtml(s.t, p, files.map(f => f.name));
   R.log.push({ t: s.t, subj, at: new Date().toISOString(), files: files.map(f => f.name) }); if (R.log.length > 300) R.log = R.log.slice(-300); save();
-  if (N && N.gmailCompose && N.mailFiles) { if (!N.mailFiles(JSON.stringify(files))) { toast('Could not prepare the files.'); return; } N.gmailCompose(JSON.stringify({ to, cc: R.cc[s.t] || '', subject: subj, html, text: mailText(s.t, p, files.map(f => f.name)) })); ui.sheet = null; renderSheet(); return; }
+  if (N && N.gmailCompose && N.mailFiles) { if (!N.mailFiles(JSON.stringify(files))) { toast('Could not prepare the files.'); return; } N.gmailCompose(JSON.stringify({ to, cc: R.cc[s.t] || '', subject: subj, html: htmlTree(html), text: mailText(s.t, p, files.map(f => f.name)) }));
+    ui.mail = { to: to.split(/[,;]+/).map(x => x.trim().toLowerCase()).filter(Boolean), cc: String(R.cc[s.t] || '').split(/[,;]+/).map(x => x.trim().toLowerCase()).filter(Boolean), subject: subj, files: files.map(f => f.name), st: null, at: Date.now(), sent: false, t: s.t };
+    ui.sheet = null; renderSheet(); ui.view = 'mailrun'; render(); window.scrollTo(0, 0); mailPoll(); return; }
   files.forEach(f => saveBlobB64(f.b64, f.name, f.mime)); location.href = 'mailto:' + encodeURIComponent(to) + '?subject=' + encodeURIComponent(subj) + '&cc=' + encodeURIComponent(R.cc[s.t] || '');
 };
 XA.scSet = () => { ui.sheet = { kind: 'scSetSh' }; renderSheet(); };
@@ -523,3 +525,37 @@ XA.gpPickSave = () => { const rows = ui.gpList || [], d = ui.gpFindDay || ui.wsD
 (function () { const prev = window.onSiteEvent; window.onSiteEvent = function (raw) { let e = null; try { e = JSON.parse(raw); } catch (x) {}
   if (e && e.type === 'gpList') { ui.gpList = e.rows || []; ui.gpFindDay = e.from || ui.gpFindDay || ui.wsDay || today(); ui.gpPickSel = null; if (ui.view === 'gprun') ui.view = 'ws'; render(); ui.sheet = { kind: 'gpPick' }; renderSheet(); return; }
   return prev && prev(raw); }; })();
+
+/* ---------- email: Gmail stays behind the app; the app checks it and sends ---------- */
+function htmlTree(html) { try { const d = new DOMParser().parseFromString('<div>' + html + '</div>', 'text/html').body.firstChild;
+  const walk = n => n.nodeType === 3 ? n.textContent : n.nodeType === 1 ? [n.tagName.toLowerCase(), Object.fromEntries([...n.attributes].map(a => [a.name, a.value])), [...n.childNodes].map(walk).filter(x => x !== null)] : null;
+  return JSON.stringify([...d.childNodes].map(walk).filter(x => x !== null)); } catch (e) { return ''; } }
+window.jvMailState = raw => { let o = raw; try { if (typeof o === 'string') o = JSON.parse(o); } catch (e) { o = { ok: false }; } const M = ui.mail; if (!M) return; M.st = o;
+  if (o && o.sent && !M.sent) { M.sent = true; const R = R2(); R.log.push({ t: M.t, subj: M.subject, at: new Date().toISOString(), files: M.files, sent: true }); save(); toast('Email sent'); }
+  if (ui.view === 'mailrun') render(); };
+window.jvMailCheck = () => { if (!ui.mail) return; ui.view = 'mailrun'; render(); if (N && N.gmailCheck) N.gmailCheck(); };
+function mailPoll() { clearInterval(mailPoll.t); let n = 0; mailPoll.t = setInterval(() => { n++; if (!ui.mail || ui.mail.sent || n > 60 || ui.view !== 'mailrun') { clearInterval(mailPoll.t); return; } if (N && N.gmailCheck) N.gmailCheck(); }, 3000); }
+function mailChecks() { const M = ui.mail, o = M.st || {}, rec = o.rec || [], fl = (o.files || []).map(x => x.toLowerCase());
+  const has = L => L.every(a => rec.includes(a));
+  return [['To', M.to.join(', '), !!o.ok && has(M.to)], ['Cc', M.cc.join(', ') || 'none', !!o.ok && has(M.cc)], ['Subject', M.subject, !!o.ok && o.subject === M.subject],
+    ['Message', o.table && o.sig ? 'Dear Sir, numbers table, signature' : o.bodyLen ? 'Filled (plain)' : 'Empty', !!o.ok && o.bodyLen > 40 && o.sig]]
+    .concat(M.files.map(f => ['Attachment', f, fl.includes(f.toLowerCase()) && !o.uploading])); }
+XV.mailrun = function () {
+  const M = ui.mail; if (!M) { ui.view = 'send'; return XV.send(); }
+  const C = M.st ? mailChecks() : [], bad = C.filter(c => !c[2]).length, ic = ok => '<span class="gpi ' + (M.st ? (ok ? 'ok' : 'bad') : 'run') + '">' + (M.st ? (ok ? '✓' : '✕') : '…') + '</span>';
+  let h = '<header class="top"><div><button class="btn sm ghost" data-a="mailBack">‹ Back</button><h1 style="margin-top:10px">' + (M.sent ? 'Email sent' : 'Check before send') + '</h1><div class="sub">' + esc(M.subject) + '</div></div></header><main>';
+  if (M.sent) h += '<div class="card pad" style="text-align:center"><span class="gpi ok" style="width:44px;height:44px;font-size:22px">✓</span><div style="font-weight:700;margin-top:8px">Gmail says: Message sent</div><div class="note">To ' + esc(M.to.join(', ')) + '</div></div><button class="btn main" style="width:100%" data-a="mailBack">Done</button>';
+  else {
+    h += '<div class="gpsum"><div><b style="color:#168250">' + (C.length - bad) + '</b><span>Ready</span></div><div><b style="color:' + (bad ? '#C8184A' : '#15141C') + '">' + (M.st ? bad : '…') + '</b><span>Not yet</span></div><div><b>' + M.files.length + '</b><span>Files</span></div></div>';
+    h += '<div class="card pad">' + (M.st ? C.map(c => '<div class="gprow' + (c[2] ? '' : ' gpbad') + '">' + ic(c[2]) + '<span class="gpk">' + c[0] + '</span><span class="gpv">' + esc(c[1]) + '</span></div>').join('') : '<div class="note">Opening Gmail in the background and filling the email…</div>') + '</div>';
+    if (M.st && !M.st.ok) h += '<div class="note" style="color:#C8184A;margin:6px 4px">Gmail is not ready (sign in once with Show Gmail).</div>';
+    h += M.st && !bad ? '<button class="btn main" style="width:100%" data-a="mailSend">Send now</button>' : '<button class="btn" style="width:100%;opacity:.45" disabled>Send now (waits for all green)</button>';
+    h += '<div class="grid2" style="margin-top:8px"><button class="btn" data-a="mailShow">Show Gmail</button><button class="btn" data-a="mailRecheck">Check again</button></div>';
+    if (M.st && C.some(c => c[0] === 'Attachment' && !c[2])) h += '<div class="note" style="margin:6px 4px">Files missing? Tap Show Gmail, tap the clip: your report files are picked by themselves. Then tap Check & send in app.</div>';
+  }
+  return h + '</main>';
+};
+XA.mailBack = () => { ui.view = 'send'; render(); };
+XA.mailShow = () => { if (N && N.gmailShow) N.gmailShow(true); };
+XA.mailRecheck = () => { if (N && N.gmailCheck) N.gmailCheck(); toast('Checking Gmail…'); };
+XA.mailSend = async () => { const M = ui.mail; if (!M) return; if (!(await uiConfirm('Send "' + M.subject + '" to ' + M.to.join(', ') + '?', 'Send'))) return; if (N && N.gmailSend) { N.gmailSend(); toast('Sending…'); setTimeout(() => N.gmailCheck && N.gmailCheck(), 7000); } };
