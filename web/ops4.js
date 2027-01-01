@@ -81,13 +81,13 @@ function retStrip() {
   const by = {}; (S.returns || []).forEach(r => { const k = retDay(r); by[k] = by[k] || [0, 0]; by[k][0]++; if (!r.serial) by[k][1]++; });
   let h = '<div class="jsub">' + [['day', 'Day'], ['all', 'All days']].map(([k, l]) => '<button data-a="retMode" data-v="' + k + '" class="' + (mode === k ? 'on' : '') + '">' + l + '</button>').join('') + '</div>';
   if (mode === 'day') {
-    h += '<div class="jmon"><b>' + new Date(d + 'T12:00').toLocaleString('en-US', { month: 'long', year: 'numeric' }) + '</b><span><button data-a="retDay" data-v="' + td + '"' + (d === td ? ' class="on"' : '') + '>Today</button><label class="jpick">Pick date<input type="date" data-retday="1" value="' + d + '"></label></span></div><div class="jdays" id="jretdays">';
+    h += '<div class="jmon"><b>' + new Date(d + 'T12:00').toLocaleString('en-US', { month: 'long', year: 'numeric' }) + '</b><span><button data-a="retDay" data-v="' + td + '"' + (d === td ? ' class="on"' : '') + '>Today</button><label class="jpick">Pick date<input type="date" class="dthid" data-retday="1" value="' + d + '"></label></span></div><div class="jdays" id="jretdays">';
     for (let iso = from, n = 0; iso <= to && n < 120; iso = isoAdd(iso, 1), n++) { const dd = new Date(iso + 'T12:00'), b = by[iso];
       h += '<button class="jd' + (iso === d ? ' on' : '') + '" data-a="retDay" data-v="' + iso + '"><small>' + dd.toLocaleString('en-GB', { weekday: 'short' }) + '</small><b>' + dd.getDate() + '</b><i class="' + (b ? (b[1] ? 'ad' : 'gd') : '') + '"></i></button>'; }
     h += '</div>';
     const L = (S.returns || []).filter(r => retDay(r) === d), arts = L.reduce((n, r) => n + r.items.length, 0), on = L.filter(r => r.serial).length;
     h += hero('ink', fmtLong(d), num(arts), 'articles · ' + L.length + ' returns', [[on, 'On CUIMS'], [L.length - on, 'Not on CUIMS']]);
-    setTimeout(() => { try { const el = document.getElementById('jretdays'), o = el && el.querySelector('.jd.on'); if (el && o) el.scrollLeft = o.offsetLeft - el.clientWidth / 2 + o.offsetWidth / 2; } catch (e) {} }, 0);
+    setTimeout(() => { try { const el = document.getElementById('jretdays'), o = el && el.querySelector('.jd.on'); if (el && o) el.scrollLeft = o.offsetLeft - el.offsetLeft - el.clientWidth / 2 + o.offsetWidth / 2; } catch (e) {} }, 80);
   }
   return h;
 }
@@ -586,7 +586,7 @@ try { const _rd = render; render = function () { _rd.apply(this, arguments); try
     return out.join('') + '<div class="jlvn">' + pdf.numPages + ' page' + (pdf.numPages === 1 ? '' : 's') + '</div>';
   }
   function gRun() { const b = document.getElementById('gBox'), st = document.getElementById('gSt'); if (!b) return; const k = gk(); if (k === gKey && ui._gHtml) { b.innerHTML = ui._gHtml; if (st) st.textContent = 'Up to date'; return; } if (st) st.textContent = 'Updating…';
-    clearTimeout(gT); gT = setTimeout(async () => { const k2 = gk(); try { const html = await gBuild(); gKey = k2; ui._gHtml = html; const bb = document.getElementById('gBox'), s2 = document.getElementById('gSt'); if (bb && ui.view === 'gLook') { bb.innerHTML = html; if (s2) s2.textContent = gk() === k2 ? 'Up to date' : 'Updating…'; if (gk() !== k2) gRun(); } }
+    clearTimeout(gT); gT = setTimeout(async () => { const k2 = gk(); try { const html = await gBuild(); gKey = k2; ui._gHtml = html; const bb = document.getElementById('gBox'), s2 = document.getElementById('gSt'); if (bb && (ui.view === 'gLook' || ui.view === 'gDefault')) { bb.innerHTML = html; if (s2) s2.textContent = gk() === k2 ? 'Up to date' : 'Updating…'; if (gk() !== k2) gRun(); } }
       catch (e) { const bb = document.getElementById('gBox'); if (bb) bb.innerHTML = '<div class="pvmsg">' + ((ui.gPvM || 'pdf') === 'pdf' ? 'The PDF viewer needs internet the first time.' : 'Could not build the Excel preview.') + '</div>'; const s2 = document.getElementById('gSt'); if (s2) s2.textContent = ''; } }, 350); }
   XA.gPv = v => { ui.gPv = v; ui._gHtml = ''; render(); };
   XA.gPvM = v => { ui.gPvM = v; ui._gHtml = ''; if (v === 'xl' && !T4[ui.gPv || 'hv']) ui.gPv = 'hv'; render(); };
@@ -632,4 +632,122 @@ try { const _rd = render; render = function () { _rd.apply(this, arguments); try
 }
 /* first open: draw again now that every screen is loaded, so Home shows the new look at once */
 try { if (document.getElementById('app')) render(); } catch (e) {}
+
+/* ---------- 18. Issues clean · Returns fixed · one PDF & Excel home for every report · new Other Articles paper sheet ---------- */
+{
+  const tier = (n, t, r) => '<div class="jtier"><em>' + n + '</em><b>' + t + '</b>' + (r ? '<span>' + r + '</span>' : '') + '</div>';
+  const jp = (key, id, ic, g, t, sub, body, badge) => { const o = (ui.pillOpen || {})[key] === id; return '<div class="jpill' + (o ? ' open' : '') + '"><button class="jph" data-a="pillT" data-v="' + key + '|' + id + '">' + th(ic, g) + '<span class="tx"><b>' + t + '</b><span>' + sub + '</span></span>' + (badge || '') + '<span class="jtog"></span></button>' + (o ? '<div class="jpb">' + body + '</div>' : '') + '</div>'; };
+  const gi = (a, v, ic, g, t) => '<button class="jgi" data-a="' + a + '"' + (v != null ? ' data-v="' + esc(v) + '"' : '') + '><span class="jth" style="background:' + (GR[g] || g) + '">' + sv(ic, 18) + '</span><span>' + t + '</span></button>';
+  /* Issues: no alerts, tasks or Edit-all button here */
+  try { const _vi2 = vIss; vIss = function () { const html = _vi2(); try { const doc = new DOMParser().parseFromString('<div id="r">' + html + '</div>', 'text/html'), r = doc.querySelector('#r');
+    r.querySelectorAll('.alertcard,.taskcard,[data-a="bulkEdit"]').forEach(e => { const c = e.closest('.grid2') || e; if (!c.closest('.jpill')) c.remove(); });
+    return r.innerHTML; } catch (e) { return html; } }; } catch (e) {}
+  /* Returns: same frame as Issues, everything inside the page */
+  try { const _vr2 = vRet; vRet = function () { const html = _vr2(); try {
+    const doc = new DOMParser().parseFromString('<div id="r">' + html + '</div>', 'text/html'), r = doc.querySelector('#r'), head = r.querySelector('header.top');
+    if (head) { const sub = head.querySelector('.sub'); if (sub) sub.textContent = ((S.me && S.me.storeName) || 'Ration Store') + ' · requests, slips and returns'; }
+    const parts = []; [...r.children].forEach(e => { if (e === head) return; if (e.tagName === 'MAIN') parts.push(...e.children); else parts.push(e); });
+    const tools = []; parts.forEach(e => { e.querySelectorAll && e.querySelectorAll('[data-a="retBatch"],[data-a="raiOpen"],[data-a="retStartAll"],[data-a="pdfReturn"]').forEach(b => tools.push(b.dataset.a)); });
+    const keep = parts.filter(e => !(e.matches && (e.matches('.jfab') || (e.querySelector && e.querySelector('[data-a="retBatch"],[data-a="raiOpen"]') && e.children.length <= 2) || e.matches('[data-a="raiOpen"],[data-a="retStartAll"],[data-a="pdfReturn"]'))));
+    let h = (head ? head.outerHTML : '') + '<main class="jtabp">' + keep.map(e => e.outerHTML).join('');
+    const Q = T(() => retQueue().length) || 0;
+    h += tier(3, 'Tools') + jp('ret', 'tools', 'list', 'teal', 'Add &amp; CUIMS', 'Batch add · Against an issue · Return on CUIMS · Make PDF', '<div class="jgrid4">' + gi('retBatch', null, 'list', 'teal', 'Batch add') + gi('raiOpen', null, 'doc', 'teal', 'Against an issue') + gi('retStartAll', null, 'box', 'green', 'Return on CUIMS' + (Q ? ' · ' + Q : '')) + gi('pdfReturn', null, 'doc', 'ink', 'Make PDF') + '</div>', Q ? pl('jpA', Q + ' waiting') : '');
+    return h + '<button class="jfab" data-a="newReturn"><i>' + sv('plus', 20) + '</i><b>New return</b></button></main>';
+  } catch (e) { return html; } }; } catch (e) {}
+
+  /* ---- one PDF & Excel home ---- */
+  S.rs.cust = S.rs.cust || {};
+  const RLIST = [
+    ['Daily reports', [['hv', 'High Value Articles Cycle Count', 'Day · parts · closing', 'blue'], ['oa', 'Other Articles Daily Cycle Count', 'Day · parts · closing', 'orange'], ['ws', 'Wastage Tracking', 'Day · parts · closing', 'violet'], ['ex', 'High Value Articles Expiry Tracker', 'Day · closing', 'pink']]],
+    ['Issue & return', [['issue', 'Issues Report', 'Daily Issue Register', 'blue'], ['ret', 'Return Report', 'Daily Return Register', 'teal'], ['pending', 'Pending Issues Report', 'Pending by store', 'orange'], ['arts', 'Pending Articles', 'One row per item', 'orange'], ['done', 'Done List', 'Entered on CUIMS', 'green'], ['cons', 'Consumption', 'Store-wise', 'teal'], ['verify', 'CUIMS Verification', 'Requests and articles', 'green']]],
+    ['Stock & counting', [['zwatch', 'Zero Watch List', 'Order-only articles', 'pink'], ['erp', 'ERP Variance', 'Stock vs Issue screen', 'violet'], ['expiry', 'Expiry Tracker (counts)', 'Batches from counts', 'pink'], ['ownSheet', 'Paper count sheet · High Value', 'Printed before counting', 'blue'], ['empSheet', 'Paper count sheets · Other Articles', 'One per staff', 'orange'], ['empResult', 'Other Articles count result', 'Per staff result', 'orange'], ['counts', 'Count history', 'Past counts', 'ink']]]];
+  const isCust = k => !!(S.rs.cust[k] && S.rs.cust[k].on);
+  const gsz = () => ({ s: 's', n: 'n', l: 'b' })[(S.rs.g || {}).size || 'n'];
+  /* app default applied at the moment a file is made, unless that report is custom */
+  function applyDefault(t) { const g = S.rs.g || {}; const d = DZ(t); d.orient = g.orient || 'auto'; d.size = g.size || 'n'; d.wm = !!S.rs.wm; d.desig = !!S.rs.desig; d.signs.mgr = !!(S.mgr && S.mgr.on); d.signs.me = !!S.rs.meBox;
+    if ((t === 'hv' || t === 'oa') && g.cols) d.cols.forEach(c => { if (c.k in g.cols) c.on = !!g.cols[c.k]; }); }
+  try { const _mk2 = mkPdf; mkPdf = function (t) { if (T4[t] && !isCust(t)) applyDefault(t); return _mk2.apply(this, arguments); }; } catch (e) {}
+  try { const _mx = mkXlsx; mkXlsx = function (t) { if (T4[t] && !isCust(t)) applyDefault(t); return _mx.apply(this, arguments); }; } catch (e) {}
+  try { const _rp = rptPref; rptPref = function (type) { const p = _rp(type); try { if (!isCust(type) && REPORTS[type] && REPORTS[type].pdf) { const g = S.rs.g || {}; if (g.orient && g.orient !== 'auto') p.orient = g.orient; p.font = gsz(); p.mgr = !!(S.mgr && S.mgr.on); } } catch (e) {} return p; }; } catch (e) {}
+  try { const _r2 = rpPdf2; rpPdf2 = function (type) { window.__jvRep = type; try { return _r2.apply(this, arguments); } finally { setTimeout(() => { window.__jvRep = null; }, 0); } }; } catch (e) {}
+  /* the old per-report designers and copies now live only here */
+  try { const _t2 = XV.sRepT; XV.sRepT = function () { let h = _t2(); h = h.replace(/<div class="sect">Design<\/div><div class="card"[\s\S]*?<\/div>(?=<\/main>|<div class="sect">)/, ''); return h.replace('</main>', li('gRepOpen', ui.srt || 'hv', 'doc', 'ink', 'How this file looks', isCust(ui.srt || 'hv') ? 'Custom · in Settings → PDF &amp; Excel' : 'Uses the app PDF &amp; Excel settings') + '</main>'); }; } catch (e) {}
+  try { const _lk2 = XV.sLook; XV.sLook = function () { let h = _lk2(); h = h.replace(/<div class="sect">On every PDF<\/div>[\s\S]*?(?=<div class="sect">Words next to my name)/, ''); return h.replace('<div class="sect">Preview</div>', li('goGLook', null, 'doc', 'pink', 'PDF &amp; Excel', 'Page, font, watermark, Excel · every report') + '<div class="sect">Preview</div>'); }; } catch (e) {}
+  try { const _dz2 = XV.dzPdf; XV.dzPdf = function () { let h = _dz2(); h = h.replace(/<div class="note"[^>]*>Use this design for[\s\S]*?<\/div><\/div>/, '').replace(/data-a="sGo" data-v="sRepT"/, 'data-a="gRepOpen" data-v="' + ui.dz.t + '"'); return h; }; } catch (e) {}
+  XA.gRepOpen = k => { ui.gRep = k; ui.view = 'gRep'; render(); window.scrollTo(0, 0); };
+  /* the PDF & Excel home */
+  const _gl = XV.gLook; XV.gDefault = _gl;
+  XV.gLook = function () {
+    const g = S.rs.g || {};
+    let h = vHead('PDF &amp; Excel', 'The only place for how files look', 'jBackSet');
+    h += tier(1, 'App default') + '<div class="jwc">' + li('jGo', 'gDefault', 'doc', 'ink', 'Default for every report', esc([({ a4: 'A4', legal: 'Legal' })[g.paper || 'a4'], ({ auto: 'Auto', p: 'Portrait', l: 'Landscape' })[g.orient || 'auto'], ({ s: 'Small', n: 'Normal', l: 'Large' })[g.size || 'n'], S.rs.pdfFont === 'helvetica' ? 'Helvetica' : 'DM Sans', S.rs.wm ? 'watermark' : 'no watermark', S.rs.pageNo === false ? 'no page no.' : 'page no.', S.rs.xlLock !== false ? 'locked Excel' : 'open Excel'].join(' · '))) + '</div>';
+    RLIST.forEach(([grp, L], i) => { h += tier(i + 2, grp, String(L.length)) + '<div class="jwc">' + L.map(([k, n, s2, c]) => li('gRepOpen', k, 'doc', c, esc(n), esc(s2), isCust(k) ? pl('jpV', 'Custom') : pl('jpG', 'Default'))).join('') + '</div>'; });
+    h += '<div class="note" style="margin:8px 4px">Default = follows the app default. Custom = its own settings, set here only. Anything new the app makes follows the default.</div>';
+    return h + '</main>';
+  };
+  XV.gRep = function () {
+    const k = ui.gRep || 'hv', meta = RLIST.flatMap(x => x[1]).find(x => x[0] === k) || [k, k, ''], cu = isCust(k);
+    let h = vHead(esc(meta[1]), esc(meta[2]), 'goGLook');
+    h += '<div class="jwc"><div class="srow"><span class="tx"><b>Use app default</b><span>' + (cu ? 'Off · this report has its own settings below' : 'On · looks like every other file') + '</span></span>' + SW('gCust', k, !cu) + '</div></div>';
+    if (!cu) { h += '<div class="note" style="margin:6px 4px">Turn it off to give this report its own page, title' + (T4[k] ? ', tiles, columns' : '') + ' and sign boxes.</div>'; return h + '</main>'; }
+    if (T4[k]) { ui.dz = ui.dz && ui.dz.t === k ? ui.dz : { t: k, tab: 'page' }; const d = XV.dzPdf(); const i = d.indexOf('<main>'); h += (i >= 0 ? d.slice(i + 6).replace(/<\/main>\s*$/, '') : d); }
+    else { const p = rptPref(k);
+      h += '<div class="jtier"><em>1</em><b>Page</b></div><div class="jwc" style="padding:10px 12px"><div class="jfl">Direction</div><div class="fchips">' + [['p', 'Portrait'], ['l', 'Landscape']].map(([o, l]) => CH('gRp', k + '|orient|' + o, l, p.orient === o)).join('') + '</div><div class="jfl">Text size</div><div class="fchips">' + [['s', 'Small'], ['n', 'Normal'], ['b', 'Large']].map(([o, l]) => CH('gRp', k + '|font|' + o, l, p.font === o)).join('') + '</div></div>';
+      h += '<div class="jtier"><em>2</em><b>Title</b></div><div class="jwc" style="padding:10px 12px"><div class="jf"><span class="jfl">Heading</span><input class="jin" type="text" data-grpt="' + k + '|title" value="' + esc(p.title || '') + '"></div><div class="jf"><span class="jfl">Second line</span><input class="jin" type="text" data-grpt="' + k + '|sub" value="' + esc(p.sub || '') + '"></div></div>';
+      h += '<div class="jtier"><em>3</em><b>Sign boxes</b></div><div class="jwc">' + '<div class="srow"><span class="tx"><b>My box</b></span>' + SW('gRp', k + '|sign|t', !!p.sign) + '</div><div class="srow"><span class="tx"><b>Store Manager</b></span>' + SW('gRp', k + '|mgr|t', !!p.mgr) + '</div></div>'; }
+    h += '<button class="btn" style="width:100%;margin-top:10px" data-a="gCust" data-v="' + k + '">Back to app default</button>';
+    return h + '</main>';
+  };
+  XA.gCust = k => { const c = S.rs.cust[k] = S.rs.cust[k] || {}; c.on = !c.on; if (c.on && T4[k]) applyDefault(k); save(); render(); };
+  XA.gRp = v => { const [k, f, x] = v.split('|'), p = rptPref(k); p[f] = x === 't' ? !p[f] : x; save(); const y = window.scrollY; render(); window.scrollTo(0, y); };
+  document.addEventListener('change', ev => { const d = ev.target && ev.target.dataset; if (d && d.grpt) { const [k, f] = d.grpt.split('|'); rptPref(k)[f] = ev.target.value; save(); } });
+  VIEW_TAB.gRep = ''; VIEW_TAB.gDefault = '';
+  /* default page: back goes to the PDF & Excel home, count columns shared by both counts */
+  try { const _gd = XV.gDefault; XV.gDefault = function () { let h = _gd(); h = h.replace('data-a="jBackSet"', 'data-a="goGLook"').replace(/PDF &amp; Excel<br>whole app/, 'App default');
+    const g = S.rs.g || {}, cols = (DZ('hv').cols || []).map(c => [c.k, c.label]), on = k => g.cols && k in g.cols ? !!g.cols[k] : !!(DZ('hv').cols.find(c => c.k === k) || {}).on;
+    const qs = [['both', 'System + Expected', on('sys') && on('exp')], ['exp', 'Expected only', !on('sys') && on('exp')], ['sys', 'System only', on('sys') && !on('exp')]];
+    const blk = '<div class="jtier"><em>3</em><b>Count reports</b><span>HV + Other</span></div><div class="jwc" style="padding:10px 12px"><div class="jfl">Stock column</div><div class="fchips" style="flex-wrap:wrap">' + qs.map(([k, l, o]) => CH('gColQ', k, l, o)).join('') + '</div><div class="jfl">Columns</div><div class="fchips" style="flex-wrap:wrap">' + cols.map(([k, l]) => CH('gCol', k, l, on(k))).join('') + '</div></div>';
+    h = h.replace('<div class="jtier"><em>3</em><b>Excel</b>', blk + '<div class="jtier"><em>4</em><b>Excel</b>').replace(/<div class="jtier"><em>4<\/em><b>Use it for<\/b>[\s\S]*?<div class="note" style="margin:6px 4px">[\s\S]*?<\/div>/, '<div class="note" style="margin:8px 4px">Every report marked Default in PDF &amp; Excel follows this page the moment it is made.</div>');
+    return h; }; } catch (e) {}
+  XA.gColQ = v => { const g = S.rs.g = S.rs.g || {}; g.cols = g.cols || {}; g.cols.sys = v !== 'exp'; g.cols.exp = v !== 'sys'; save(); ui._gHtml = ''; const y = window.scrollY; render(); window.scrollTo(0, y); };
+  XA.gCol = k => { const g = S.rs.g = S.rs.g || {}; g.cols = g.cols || {}; const cur = k in g.cols ? !!g.cols[k] : !!(DZ('hv').cols.find(c => c.k === k) || {}).on; g.cols[k] = !cur; save(); ui._gHtml = ''; const y = window.scrollY; render(); window.scrollTo(0, y); };
+  /* Settings home row now opens the PDF & Excel home */
+  try { const _vs2 = vSet; vSet = function () { return _vs2().replace('PDF &amp; Excel · whole app</b><span>One look for every file · live preview', 'PDF &amp; Excel</b><span>App default · every report · custom where needed'); }; } catch (e) {}
+
+  /* ---- Other Articles paper count sheet ---- */
+  const fmtB = iso => { if (!iso) return ''; const d = new Date(String(iso).slice(0, 10) + 'T12:00'); return isNaN(d) ? String(iso) : pad(d.getDate()) + ' ' + MON[d.getMonth()] + ' ' + String(d.getFullYear()).slice(2); };
+  try { empSheetPdf = function (p, D) {
+    const x = D.x; if (!x) return; const g = S.rs.g || {}, land = isCust('empSheet') ? p.orient === 'l' : (g.orient === 'p' ? false : true);
+    const doc = pdfDoc(land); if (!doc) return;
+    const W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight(), LN = Math.max(2, Math.min(4, +(p.bLines || 3))), pre = p.bPre !== false, fs = p.font === 's' ? 8 : p.font === 'b' ? 10 : 9;
+    const title = isCust('empSheet') && p.title ? p.title : 'Other Articles Daily Cycle Count', store = (isCust('empSheet') && p.sub) || (S.me && S.me.storeName) || 'Ration Store';
+    const printed = new Date(), pt = fmtLong(isoOf(printed)) + ' · ' + clk(printed.toISOString());
+    const TOP = 27, SIGN = 24, FOOT = 9, avail = H - TOP - SIGN - FOOT - 9, rowH = Math.max(6.2, Math.min(8.5, avail / (LN * 6))), perPage = Math.max(1, Math.floor(avail / (rowH * LN)));
+    const head = () => { doc.setFont('helvetica', 'bold'); doc.setFontSize(15); doc.setTextColor(26, 24, 40); doc.text(title, 12, 14); doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(90, 90, 100); doc.text(store, 12, 19.5);
+      doc.setFontSize(7.5); doc.text('Printed', W - 12, 12, { align: 'right' }); doc.setFont('helvetica', 'bold'); doc.setFontSize(9.5); doc.setTextColor(26, 24, 40); doc.text(pt, W - 12, 17, { align: 'right' }); doc.setDrawColor(26, 24, 40); doc.setLineWidth(0.6); doc.line(12, 22.5, W - 12, 22.5); };
+    const sign = q => { const y = H - FOOT - SIGN - 2, bw = (W - 24 - 3 * 4) / 4, B = [['Counted by', [q.name, q.code, q.desig].filter(Boolean).join(' · ') + '  · sign'], ['Received & checked by', [S.me.name, S.me.desig, S.me.emp].filter(Boolean).join(' · ')], ['Store Manager', [S.mgr && S.mgr.name, S.mgr && S.mgr.emp].filter(Boolean).join(' · ')], ['Submitted on', 'Date ____ / ____ / ______     Time ____ : ____']];
+      B.forEach((b, i) => { const x0 = 12 + i * (bw + 4); doc.setDrawColor(156, 153, 166); doc.setLineWidth(0.3); doc.roundedRect(x0, y, bw, SIGN, 1.5, 1.5, 'S'); doc.setFont('helvetica', 'bold'); doc.setFontSize(8); doc.setTextColor(26, 24, 40); doc.text(b[0], x0 + 3, y + 5); doc.setFont('helvetica', 'normal'); doc.setFontSize(6.8); doc.setTextColor(100, 100, 110); doc.text(doc.splitTextToSize ? doc.splitTextToSize(b[1], bw - 6) : b[1], x0 + 3, y + 9.5); }); };
+    let first = true;
+    x.people.forEach((q, pi) => { const R = D.rows.filter(r => r._p === pi); if (!R.length) return;
+      for (let s0 = 0; s0 < R.length; s0 += perPage) { if (!first) doc.addPage(); first = false; head();
+        const body = [], tops = [];
+        R.slice(s0, s0 + perPage).forEach((r, ii) => { const code = r['Item Code'], B = pre ? T(() => copyBatchesFor(code, null)) || [] : []; tops.push(body.length);
+          for (let b = 0; b < LN; b++) { const v = B[b] || {}, row = [];
+            if (b === 0) row.push({ content: String(s0 + ii + 1), rowSpan: LN }, { content: code, rowSpan: LN }, { content: r['Item Name'], rowSpan: LN }, { content: r.UOM || '', rowSpan: LN }, { content: '', rowSpan: LN });
+            row.push(String(b + 1), v.bno || '', fmtB(v.mfd), fmtB(v.exp), '');
+            if (b === 0) row.push({ content: '', rowSpan: LN });
+            body.push(row); } });
+        const C = { 0: { cellWidth: 8, halign: 'center' }, 1: { cellWidth: 22, fontStyle: 'bold' }, 2: { fontStyle: 'bold' }, 3: { cellWidth: 13, halign: 'center' }, 4: { cellWidth: 26 }, 5: { cellWidth: 11, halign: 'center', textColor: [150, 150, 160], fontSize: 6.5 }, 6: { cellWidth: 30 }, 7: { cellWidth: 24 }, 8: { cellWidth: 24 }, 9: { cellWidth: 22 }, 10: { cellWidth: land ? 44 : 30 } };
+        const totCells = [];
+        doc.autoTable({ keepWidths: true, startY: TOP, margin: { left: 12, right: 12, bottom: SIGN + FOOT + 4 }, head: [['#', 'Item code', 'Item name', 'UOM', 'Total qty', 'Batch', 'Batch no.', 'Mfg date', 'Expiry', 'Qty', 'Remarks']], body, columnStyles: C, pageBreak: 'avoid', rowPageBreak: 'avoid',
+          headStyles: { fillColor: [26, 24, 40], textColor: 255, fontStyle: 'bold', fontSize: fs - 1.5, halign: 'center', valign: 'middle', minCellHeight: 7 },
+          styles: { fontSize: fs, textColor: [26, 24, 40], lineColor: [156, 153, 166], lineWidth: 0.25, minCellHeight: rowH, valign: 'middle', overflow: 'ellipsize', cellPadding: { left: 1.8, right: 1.8, top: 0.4, bottom: 0.4 } },
+          didDrawCell: d => { if (d.section !== 'body') return; if (d.column.index === 4 && d.cell.rowSpan > 1) totCells.push([d.cell.x, d.cell.y, d.cell.width, d.cell.height]); if (tops.includes(d.row.index) && d.column.index === 0) { doc.setDrawColor(26, 24, 40); doc.setLineWidth(0.6); doc.line(12, d.cell.y, W - 12, d.cell.y); } } });
+        totCells.forEach(([x0, y0, w0, h0]) => { doc.setDrawColor(26, 24, 40); doc.setLineWidth(0.7); doc.rect(x0, y0, w0, h0, 'S'); doc.setFont('helvetica', 'bold'); doc.setFontSize(5.5); doc.setTextColor(150, 150, 160); doc.text('TOTAL', x0 + 1.5, y0 + 3); });
+        sign(q); } });
+    doc._jvTitle = title; pdfSave(doc, D.file + '.pdf');
+  }; } catch (e) {}
+  /* sheet choices: pre-filled batches or blank, lines per article */
+  try { const _rpS = rptPref; void _rpS; } catch (e) {}
+}
 })();

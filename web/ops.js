@@ -161,7 +161,7 @@ XA.dataToPhone = () => { try { const t = JSON.stringify(S), b64 = btoa(unescape(
     const doc = _pdfDoc(landscape); if (!doc) return doc;
     try { if (doc.autoTable && !doc._jvAT) { const at = doc.autoTable.bind(doc); doc._jvAT = 1;
       doc.autoTable = function (o) { try { o = Object.assign({}, o); o.styles = Object.assign({ overflow: 'linebreak' }, o.styles || {}, { overflow: 'linebreak' });
-        if (o.columnStyles) { const cs = {}; Object.keys(o.columnStyles).forEach(k => { const c = Object.assign({}, o.columnStyles[k]); if (typeof c.cellWidth === 'number' && c.cellWidth > 18) { delete c.cellWidth; } cs[k] = c; }); o.columnStyles = cs; } } catch (e) {} return at(o); }; } } catch (e) {}
+        const kw = o.keepWidths; delete o.keepWidths; if (o.columnStyles && !kw) { const cs = {}; Object.keys(o.columnStyles).forEach(k => { const c = Object.assign({}, o.columnStyles[k]); if (typeof c.cellWidth === 'number' && c.cellWidth > 18) { delete c.cellWidth; } cs[k] = c; }); o.columnStyles = cs; } } catch (e) {} return at(o); }; } } catch (e) {}
     if (!window.JV_PDF_FONT || (S.rs && S.rs.pdfFont === 'helvetica')) return doc;
     try {
       doc.addFileToVFS('DMSans-Regular.ttf', JV_PDF_FONT.regular); doc.addFont('DMSans-Regular.ttf', 'DMSans', 'normal');
