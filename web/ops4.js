@@ -694,7 +694,8 @@ try { if (document.getElementById('app')) render(); } catch (e) {}
     else { const p = rptPref(k);
       h += '<div class="jtier"><em>1</em><b>Page</b></div><div class="jwc" style="padding:10px 12px"><div class="jfl">Direction</div><div class="fchips">' + [['p', 'Portrait'], ['l', 'Landscape']].map(([o, l]) => CH('gRp', k + '|orient|' + o, l, p.orient === o)).join('') + '</div><div class="jfl">Text size</div><div class="fchips">' + [['s', 'Small'], ['n', 'Normal'], ['b', 'Large']].map(([o, l]) => CH('gRp', k + '|font|' + o, l, p.font === o)).join('') + '</div></div>';
       h += '<div class="jtier"><em>2</em><b>Title</b></div><div class="jwc" style="padding:10px 12px"><div class="jf"><span class="jfl">Heading</span><input class="jin" type="text" data-grpt="' + k + '|title" value="' + esc(p.title || '') + '"></div><div class="jf"><span class="jfl">Second line</span><input class="jin" type="text" data-grpt="' + k + '|sub" value="' + esc(p.sub || '') + '"></div></div>';
-      h += '<div class="jtier"><em>3</em><b>Sign boxes</b></div><div class="jwc">' + '<div class="srow"><span class="tx"><b>My box</b></span>' + SW('gRp', k + '|sign|t', !!p.sign) + '</div><div class="srow"><span class="tx"><b>Store Manager</b></span>' + SW('gRp', k + '|mgr|t', !!p.mgr) + '</div></div>'; }
+      if (k === 'empSheet') h += '<div class="note" style="margin:8px 4px">The 4 sign boxes (Counted by, Received &amp; checked by, Store Manager, Submitted on) are always on the last page of each staff member.</div>';
+      else h += '<div class="jtier"><em>3</em><b>Sign boxes</b></div><div class="jwc">' + '<div class="srow"><span class="tx"><b>My box</b></span>' + SW('gRp', k + '|sign|t', !!p.sign) + '</div><div class="srow"><span class="tx"><b>Store Manager</b></span>' + SW('gRp', k + '|mgr|t', !!p.mgr) + '</div></div>'; }
     h += '<button class="btn" style="width:100%;margin-top:10px" data-a="gCust" data-v="' + k + '">Back to app default</button>';
     return h + '</main>';
   };
@@ -714,40 +715,85 @@ try { if (document.getElementById('app')) render(); } catch (e) {}
   /* Settings home row now opens the PDF & Excel home */
   try { const _vs2 = vSet; vSet = function () { return _vs2().replace('PDF &amp; Excel · whole app</b><span>One look for every file · live preview', 'PDF &amp; Excel</b><span>App default · every report · custom where needed'); }; } catch (e) {}
 
-  /* ---- Other Articles paper count sheet ---- */
+  /* ---- Other Articles paper count sheet · Ledger look ---- */
   const fmtB = iso => { if (!iso) return ''; const d = new Date(String(iso).slice(0, 10) + 'T12:00'); return isNaN(d) ? String(iso) : pad(d.getDate()) + ' ' + MON[d.getMonth()] + ' ' + String(d.getFullYear()).slice(2); };
+  const ES = { TOP: 35, FOOT: 7 + 4, SIGN: 24, ROWMIN: 7.5 };
+  const esLand = p => { const g = S.rs.g || {}; return isCust('empSheet') ? p.orient === 'l' : (g.orient === 'p' ? false : true); };
+  const esLines = p => Math.max(2, Math.min(4, +(p.bLines || 3)));
+  /* how many articles fit: normal page and the last page (which carries the sign area) */
+  const esCap = (land, LN) => { const H = land ? 210 : 297, av = H - ES.TOP - ES.FOOT, art = LN * ES.ROWMIN; return { cap: Math.max(1, Math.floor(av / art)), last: Math.max(1, Math.floor((av - ES.SIGN - 3) / art)) }; };
+  /* split n articles into pages evenly; last page never over its capacity */
+  const esSplit = (n, c) => { if (!n) return []; let k = 1; while ((k - 1) * c.cap + c.last < n) k++; const base = Math.floor(n / k), rem = n % k, out = []; for (let i = 0; i < k; i++) out.push(base + (i < rem ? 1 : 0)); if (out[k - 1] > c.last) { let extra = out[k - 1] - c.last; out[k - 1] = c.last; for (let i = 0; i < k - 1 && extra; i++) { const add = Math.min(extra, c.cap - out[i]); out[i] += add; extra -= add; } } return out; };
+  const esPages = (p, D) => { const x = D && D.x; if (!x) return 0; const c = esCap(esLand(p), esLines(p)); return x.people.reduce((s, q, pi) => s + esSplit(D.rows.filter(r => r._p === pi).length, c).length, 0); };
   try { empSheetPdf = function (p, D) {
-    const x = D.x; if (!x) return; const g = S.rs.g || {}, land = isCust('empSheet') ? p.orient === 'l' : (g.orient === 'p' ? false : true);
+    const x = D.x; if (!x) return; const land = esLand(p);
     const doc = pdfDoc(land); if (!doc) return;
-    const W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight(), LN = Math.max(2, Math.min(4, +(p.bLines || 3))), pre = p.bPre !== false, fs = p.font === 's' ? 8 : p.font === 'b' ? 10 : 9;
+    const W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight(), LN = esLines(p), pre = p.bPre !== false, cap = esCap(land, LN), fs = p.font === 's' ? 8.5 : p.font === 'b' ? 10.5 : 9.5;
     const title = isCust('empSheet') && p.title ? p.title : 'Other Articles Daily Cycle Count', store = (isCust('empSheet') && p.sub) || (S.me && S.me.storeName) || 'Ration Store';
     const printed = new Date(), pt = fmtLong(isoOf(printed)) + ' · ' + clk(printed.toISOString());
-    const TOP = 27, SIGN = 24, FOOT = 9, BOTM = SIGN + FOOT + 4, avail = H - TOP - BOTM - 8 - 3, rowH = Math.max(6.2, Math.min(8.5, avail / (LN * 6))), perPage = Math.max(1, Math.floor(avail / (rowH * LN)));
-    const head = () => { doc.setFont('helvetica', 'bold'); doc.setFontSize(15); doc.setTextColor(26, 24, 40); doc.text(title, 12, 14); doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(90, 90, 100); doc.text(store, 12, 19.5);
-      doc.setFontSize(7.5); doc.text('Printed', W - 12, 12, { align: 'right' }); doc.setFont('helvetica', 'bold'); doc.setFontSize(9.5); doc.setTextColor(26, 24, 40); doc.text(pt, W - 12, 17, { align: 'right' }); doc.setDrawColor(26, 24, 40); doc.setLineWidth(0.6); doc.line(12, 22.5, W - 12, 22.5); };
-    const sign = q => { const y = H - FOOT - SIGN - 2, bw = (W - 24 - 3 * 4) / 4, B = [['Counted by', [q.name, q.code, q.desig].filter(Boolean).join(' · ') + '  · sign'], ['Received & checked by', [S.me.name, S.me.desig, S.me.emp].filter(Boolean).join(' · ')], ['Store Manager', [S.mgr && S.mgr.name, S.mgr && S.mgr.emp].filter(Boolean).join(' · ')], ['Submitted on', 'Date ____ / ____ / ______     Time ____ : ____']];
-      B.forEach((b, i) => { const x0 = 12 + i * (bw + 4); doc.setDrawColor(156, 153, 166); doc.setLineWidth(0.3); doc.roundedRect(x0, y, bw, SIGN, 1.5, 1.5, 'S'); doc.setFont('helvetica', 'bold'); doc.setFontSize(8); doc.setTextColor(26, 24, 40); doc.text(b[0], x0 + 3, y + 5); doc.setFont('helvetica', 'normal'); doc.setFontSize(6.8); doc.setTextColor(100, 100, 110); doc.text(doc.splitTextToSize ? doc.splitTextToSize(b[1], bw - 6) : b[1], x0 + 3, y + 9.5); }); };
-    let first = true;
-    x.people.forEach((q, pi) => { const R = D.rows.filter(r => r._p === pi); if (!R.length) return;
-      for (let s0 = 0; s0 < R.length; s0 += perPage) { if (!first) doc.addPage(); first = false; head();
-        const body = [], tops = [];
-        R.slice(s0, s0 + perPage).forEach((r, ii) => { const code = r['Item Code'], B = pre ? T(() => copyBatchesFor(code, null)) || [] : []; tops.push(body.length);
-          for (let b = 0; b < LN; b++) { const v = B[b] || {}, row = [];
-            if (b === 0) row.push({ content: String(s0 + ii + 1), rowSpan: LN }, { content: code, rowSpan: LN }, { content: r['Item Name'], rowSpan: LN }, { content: r.UOM || '', rowSpan: LN }, { content: '', rowSpan: LN });
-            row.push(String(b + 1), v.bno || '', fmtB(v.mfd), fmtB(v.exp), '');
-            if (b === 0) row.push({ content: '', rowSpan: LN });
-            body.push(row); } });
-        const C = { 0: { cellWidth: 8, halign: 'center' }, 1: { cellWidth: 22, fontStyle: 'bold' }, 2: { fontStyle: 'bold' }, 3: { cellWidth: 13, halign: 'center' }, 4: { cellWidth: 26 }, 5: { cellWidth: 11, halign: 'center', textColor: [150, 150, 160], fontSize: 6.5 }, 6: { cellWidth: 30 }, 7: { cellWidth: 24 }, 8: { cellWidth: 24 }, 9: { cellWidth: 22 }, 10: { cellWidth: land ? 44 : 30 } };
-        const totCells = [];
-        doc.autoTable({ keepWidths: true, theme: 'grid', startY: TOP, margin: { left: 12, right: 12, bottom: BOTM }, head: [['#', 'Item code', 'Item name', 'UOM', 'Total qty', 'Batch', 'Batch no.', 'Mfg date', 'Expiry', 'Qty', 'Remarks']], body, columnStyles: C, pageBreak: 'auto', rowPageBreak: 'avoid',
-          headStyles: { fillColor: [26, 24, 40], textColor: 255, fontStyle: 'bold', fontSize: fs - 1.5, halign: 'center', valign: 'middle', minCellHeight: 7, lineColor: [26, 24, 40] },
-          bodyStyles: { fillColor: [255, 255, 255] }, alternateRowStyles: { fillColor: [255, 255, 255] },
-          styles: { fontSize: fs, textColor: [26, 24, 40], lineColor: [156, 153, 166], lineWidth: 0.25, minCellHeight: rowH, valign: 'middle', overflow: 'ellipsize', cellPadding: { left: 1.8, right: 1.8, top: 0.4, bottom: 0.4 } },
-          didDrawCell: d => { if (d.section !== 'body') return; if (d.column.index === 4 && d.cell.rowSpan > 1) totCells.push([d.cell.x, d.cell.y, d.cell.width, d.cell.height]); if (tops.includes(d.row.index) && d.column.index === 0) { doc.setDrawColor(26, 24, 40); doc.setLineWidth(0.6); doc.line(12, d.cell.y, W - 12, d.cell.y); } } });
-        totCells.forEach(([x0, y0, w0, h0]) => { doc.setDrawColor(26, 24, 40); doc.setLineWidth(0.7); doc.rect(x0, y0, w0, h0, 'S'); doc.setFont('helvetica', 'bold'); doc.setFontSize(5.5); doc.setTextColor(150, 150, 160); doc.text('TOTAL', x0 + 1.5, y0 + 3); });
-        sign(q); } });
+    const L = 12, CW = W - 24, fr = land ? [70, 28, 4, 6, 38, 26, 26, 22, 4] : [52, 22, 3, 5, 28, 19, 19, 16, 3], sum = fr.reduce((a, b) => a + b, 0), rest = CW - sum * (land ? 1 : Math.min(1, (CW - 24) / sum)), k = land ? 1 : Math.min(1, (CW - 24) / sum);
+    const wd = fr.map(v => v * k); wd.push(CW - wd.reduce((a, b) => a + b, 0)); void rest;
+    const X = []; wd.reduce((a, w, i) => (X[i] = a, a + w), L);
+    /* 0 article,1 total,2 gap,3 #,4 batch,5 mfg,6 exp,7 qty,8 gap,9 remarks */
+    const dash = on => { try { doc.setLineDashPattern(on ? [0.5, 0.8] : [], 0); } catch (e) {} };
+    const head = () => { doc.setFont('helvetica', 'bold'); doc.setFontSize(16); doc.setTextColor(26, 24, 40); doc.text(title, L, 15); doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(111, 108, 120); doc.text(store, L, 20.5);
+      doc.setFontSize(7.5); doc.text('Printed', W - L, 13, { align: 'right' }); doc.setFont('helvetica', 'bold'); doc.setFontSize(9.5); doc.setTextColor(26, 24, 40); doc.text(pt, W - L, 18.5, { align: 'right' });
+      doc.setFillColor(26, 24, 40); doc.roundedRect(L, 23, CW, 1.2, 0.6, 0.6, 'F');
+      doc.setFillColor(242, 240, 244); doc.roundedRect(L, 26.5, CW, 6.5, 1.8, 1.8, 'F'); doc.setFont('helvetica', 'bold'); doc.setFontSize(6.6); doc.setTextColor(26, 24, 40);
+      [[0, 'ARTICLE'], [1, 'TOTAL QTY'], [4, 'BATCH NO.'], [5, 'MFG'], [6, 'EXPIRY'], [7, 'QTY'], [9, 'REMARKS']].forEach(([i, t]) => doc.text(t, X[i] + 2, 30.8)); };
+    const sign = (q, y) => { const gap = 6, bw = (CW - 3 * gap) / 4, B = [['Counted by', [q.name, q.code, q.desig].filter(Boolean).join(' · ')], ['Received & checked by', [S.me.name, S.me.desig, S.me.emp].filter(Boolean).join(' · ')], ['Store Manager', [S.mgr && S.mgr.name, S.mgr && S.mgr.emp].filter(Boolean).join(' · ')], ['Submitted on', 'Date ____ / ____ / ______     Time ____ : ____']];
+      B.forEach((b, i) => { const x0 = L + i * (bw + gap); doc.setFont('helvetica', 'bold'); doc.setFontSize(8.2); doc.setTextColor(26, 24, 40); doc.text(b[0], x0, y + 4); doc.setFont('helvetica', 'normal'); doc.setFontSize(7); doc.setTextColor(111, 108, 120); doc.text(doc.splitTextToSize(b[1], bw).slice(0, 2), x0, y + 8.5);
+        doc.setDrawColor(26, 24, 40); doc.setLineWidth(0.25); dash(true); doc.line(x0, y + ES.SIGN - 2, x0 + bw, y + ES.SIGN - 2); dash(false); }); };
+    let first = true, no = 0;
+    x.people.forEach((q, pi) => { const R = D.rows.filter(r => r._p === pi); if (!R.length) return; no = 0;
+      const split = esSplit(R.length, cap); let s0 = 0;
+      split.forEach((cnt, pg) => { if (!first) doc.addPage(); first = false; head(); const last = pg === split.length - 1;
+        const bottom = H - ES.FOOT - (last ? ES.SIGN + 3 : 0), avail = bottom - ES.TOP, rowH = Math.min(9.5, avail / (cnt * LN)), artH = rowH * LN;
+        R.slice(s0, s0 + cnt).forEach((r, ii) => { no++; const y = ES.TOP + ii * artH, code = r['Item Code'], B = pre ? T(() => copyBatchesFor(code, null)) || [] : [];
+          /* article */
+          doc.setFont('helvetica', 'bold'); doc.setFontSize(fs); doc.setTextColor(26, 24, 40); const nm = doc.splitTextToSize(String(r['Item Name'] || ''), wd[0] - 10).slice(0, 2), mid = y + artH / 2;
+          doc.setFont('helvetica', 'normal'); doc.setFontSize(6.8); doc.setTextColor(154, 151, 163); doc.text(String(no), X[0] + 1, y + 4.2);
+          doc.setFont('helvetica', 'bold'); doc.setFontSize(fs); doc.setTextColor(26, 24, 40); doc.text(nm, X[0] + 6, mid - (nm.length - 1) * 1.9 - 0.6);
+          doc.setFont('helvetica', 'normal'); doc.setFontSize(7.2); doc.setTextColor(111, 108, 120); doc.text([code, r.UOM].filter(Boolean).join(' · '), X[0] + 6, mid + (nm.length - 1) * 1.9 + 3.4);
+          /* total + remarks, shaded */
+          doc.setFillColor(242, 240, 244); doc.roundedRect(X[1] + 1, y + 1.6, wd[1] - 2, artH - 3.2, 2, 2, 'F');
+          doc.setFont('helvetica', 'bold'); doc.setFontSize(5.4); doc.setTextColor(154, 151, 163); doc.text('TOTAL', X[1] + 3, y + 4.8);
+          doc.setFillColor(247, 246, 249); doc.roundedRect(X[9] + 1, y + 1.6, wd[9] - 1, artH - 3.2, 2, 2, 'F');
+          /* batch lines */
+          for (let b = 0; b < LN; b++) { const v = B[b] || {}, yl = y + (b + 1) * rowH - 1.2;
+            doc.setFont('helvetica', 'normal'); doc.setFontSize(6.6); doc.setTextColor(154, 151, 163); doc.text(String(b + 1), X[3] + 1, yl - 1.2);
+            doc.setDrawColor(169, 166, 178); doc.setLineWidth(0.2); dash(true); doc.line(X[4], yl, X[7] + wd[7], yl); dash(false);
+            if (v.bno || v.mfd || v.exp) { doc.setFontSize(fs - 1); doc.setTextColor(91, 88, 104); if (v.bno) doc.text(String(v.bno), X[4] + 1.5, yl - 1.3); if (v.mfd) doc.text(fmtB(v.mfd), X[5] + 1.5, yl - 1.3); if (v.exp) doc.text(fmtB(v.exp), X[6] + 1.5, yl - 1.3); } }
+          /* between articles */
+          doc.setDrawColor(227, 225, 232); doc.setLineWidth(0.3); doc.line(L, y + artH, W - L, y + artH); });
+        if (last) sign(q, H - ES.FOOT - ES.SIGN);
+        s0 += cnt; }); });
     doc._jvTitle = title; pdfSave(doc, D.file + '.pdf');
   }; } catch (e) {}
+
+  /* ---- Print count sheets: one clean screen (look comes from Settings) ---- */
+  const esOld = typeof shExport === 'function' ? shExport : null;
+  XS.export = function () {
+    const s = ui.sheet; if (!s || s.type !== 'empSheet' || (s.fmt && s.fmt !== 'pdf')) return esOld ? esOld() : '';
+    const p = rptPref('empSheet'), D = reportDef('empSheet'), x = D.x, off = s.rowOff = s.rowOff || {}, LN = esLines(p), pre = p.bPre !== false, land = esLand(p), cap = esCap(land, LN);
+    if (!x || !x.people || !x.people.length) return '<div class="row"><h2>Print count sheets</h2><button class="btn sm ghost" data-a="closeSheet">Close</button></div><div class="note">No staff in this round yet.</div>';
+    const n = esPages(p, D), arts = D.rows.length;
+    let h = '<div class="row"><div><h2>Print count sheets</h2><div class="note">' + x.people.length + ' staff · ' + arts + ' of ' + D.all.length + ' articles</div></div><button class="btn sm ghost" data-a="closeSheet">Close</button></div>';
+    const mini = lastp => '<div class="esm"><b>' + (lastp ? 'Last page' : 'Page') + '</b><i></i>' + '<s></s>'.repeat(lastp ? 5 : 7) + (lastp ? '<em><u></u><u></u><u></u><u></u></em>' : '') + '</div>';
+    h += '<div class="esprev">' + mini(false) + mini(true) + '</div>';
+    h += '<div class="jtier"><em>1</em><b>Staff</b><span>tap to include</span></div><div class="jwc" style="padding:2px 12px">' + x.people.map((q, pi) => { const all = D.all.filter(r => r._p === pi), on = all.filter(r => !off[r._k]).length, pg = esSplit(on, cap).length, ck = on > 0;
+      let r = '<div class="esrow"><button class="esck' + (ck ? ' on' : '') + '" data-a="esPer" data-v="' + pi + '">' + (ck ? ICK : '') + '</button><span class="estx" data-a="esPer" data-v="' + pi + '"><b>' + esc(q.name || 'Staff') + '</b><small>' + esc([q.code, q.desig].filter(Boolean).join(' · ')) + (q.code || q.desig ? ' · ' : '') + on + (on === all.length ? '' : ' of ' + all.length) + ' articles · ' + pg + ' page' + (pg === 1 ? '' : 's') + '</small></span><button class="espill" data-a="esEdit" data-v="' + pi + '">' + (s.esEdit === pi ? 'Done' : 'Edit') + '</button></div>';
+      if (s.esEdit === pi) r += '<div class="eslist">' + all.map(a => '<button class="stkrow" data-a="rpRow" data-v="' + esc(a._k) + '"><span class="zwck' + (off[a._k] ? '' : ' on') + '">' + (off[a._k] ? '' : ICK) + '</span><span class="sn"><b>' + esc(a._lab) + '</b><span class="mono">' + esc(a._sub) + '</span></span></button>').join('') + '</div>';
+      return r; }).join('') + '</div>';
+    h += '<div class="jtier"><em>2</em><b>Batch lines</b></div><div class="jwc" style="padding:10px 12px"><div class="jfl">Lines per article</div><div class="seg">' + [2, 3, 4].map(v => '<button data-a="esSet" data-v="bLines|' + v + '" class="' + (LN === v ? 'on' : '') + '">' + v + '</button>').join('') + '</div>' +
+      '<div class="jfl">Batch no., Mfg, Expiry</div><div class="seg"><button data-a="esSet" data-v="bPre|1" class="' + (pre ? 'on' : '') + '">From last count</button><button data-a="esSet" data-v="bPre|0" class="' + (pre ? '' : 'on') + '">Blank</button></div></div>';
+    h += '<div class="jtier"><em>3</em><b>Look</b></div><button class="jwc eslook" data-a="esLook"><span class="esi"></span><span class="estx"><b>From Settings → PDF &amp; Excel</b><small>' + (land ? 'A4 landscape' : 'A4 portrait') + ' · ' + (isCust('empSheet') ? 'custom for this sheet' : 'app default') + '</small></span><span class="espill">Open</span></button>';
+    h += '<div class="esfoot"><button class="btn main full" data-a="pvOpen"' + (arts ? '' : ' disabled') + '>Print ' + n + ' page' + (n === 1 ? '' : 's') + '</button></div>';
+    return h; };
+  XA.esPer = v => { const s = ui.sheet, pi = +v, D = reportDef('empSheet'), o = s.rowOff = s.rowOff || {}, all = D.all.filter(r => r._p === pi), anyOn = all.some(r => !o[r._k]); all.forEach(r => { if (anyOn) o[r._k] = 1; else delete o[r._k]; }); renderSheet(); };
+  XA.esEdit = v => { const s = ui.sheet; s.esEdit = s.esEdit === +v ? null : +v; renderSheet(); };
+  XA.esSet = v => { const [k, x] = v.split('|'), p = rptPref('empSheet'); if (k === 'bLines') p.bLines = +x; else p.bPre = x === '1'; save(true); renderSheet(); };
+  XA.esLook = () => { ui.sheet = null; renderSheet(); XA.gRepOpen('empSheet'); };
   /* sheet choices: pre-filled batches or blank, lines per article */
   try { const _rpS = rptPref; void _rpS; } catch (e) {}
 }
