@@ -1655,8 +1655,8 @@
   }
   /* bottom panel shown on the portal while a job runs */
   var panel;
-  function show(msg, buttons) { if (!panel) { panel = document.createElement('div'); panel.style.cssText = 'position:fixed;left:12px;right:12px;bottom:12px;z-index:2147483647;background:#1A1828;color:#fff;border-radius:18px;padding:14px 16px;font:15px/1.45 system-ui,sans-serif;box-shadow:0 8px 30px rgba(0,0,0,.35)'; document.body.appendChild(panel); }
-    panel.innerHTML = '<div style="margin-bottom:10px">' + msg + '</div>'; (buttons || []).forEach(function (b) { var x = document.createElement('button'); x.textContent = b[0]; x.style.cssText = 'margin:4px 8px 0 0;padding:10px 16px;border-radius:12px;border:0;font-weight:700;font-size:15px;background:' + (b[2] || '#E8A33D') + ';color:' + (b[2] ? '#fff' : '#1A1828'); x.onclick = b[1]; panel.appendChild(x); }); }
+  function show(msg, buttons) { if (!panel) { panel = document.createElement('div'); panel.style.cssText = 'position:fixed;left:12px;right:12px;bottom:14px;z-index:2147483647;background:rgba(255,255,255,.97);color:#17161D;border-radius:24px;padding:14px 16px 12px;font:14.5px/1.45 system-ui,sans-serif;box-shadow:0 14px 40px rgba(23,22,29,.28);border:1px solid rgba(23,22,29,.06)'; document.body.appendChild(panel); }
+    panel.innerHTML = '<div style="margin-bottom:10px">' + msg + '</div>'; (buttons || []).forEach(function (b) { var x = document.createElement('button'); x.textContent = b[0]; x.style.cssText = 'margin:4px 8px 0 0;padding:11px 18px;border-radius:99px;font-weight:800;font-size:14px;' + (b[2] ? 'background:#fff;color:#17161D;border:1.5px solid #17161D' : 'background:#17161D;color:#fff;border:1.5px solid #17161D'); x.onclick = b[1]; panel.appendChild(x); }); }
   function stopBtn() { return ['Stop', function () { var j = job(); if (j) { j.phase = 'stopped'; put(j); } ev('gpStopped'); show('Stopped. You can finish on this page by hand.', [['Back to app', function () { B.backApp && B.backApp(); }, '#444']]); }, '#444']; }
   function fail(msg) { var j = job(); if (j) { j.phase = 'paused'; put(j); } ev('gpFail', { msg: msg }); show(msg, [['Try again', function () { var k = job(); if (k) { k.phase = 'run'; k.tries = 0; put(k); } run(); }], stopBtn()]); }
   /* capture portal popups */
@@ -1852,6 +1852,92 @@
     show(o.name ? 'Found: <b>' + o.name + '</b> (' + o.emp + ')<br>' + o.dept + ' · ' + o.desig : 'Nothing found for ' + code, [['Back to app', function () { B.backApp && B.backApp(); }]]);
     if (o.name) setTimeout(function () { B.backApp && B.backApp(); }, 1500);
   }
+  /* ---- approvals read and done from inside the app (CUIMS stays hidden) ---- */
+  var AP_L = ['Entry By', 'Entry Date', 'Status', 'Taken By', 'Expected Date Of Return', 'Requested By', 'Overall Remarks', 'Cancel Status', 'Download PDF'];
+  function apVals(t) { var pos = [];
+    AP_L.forEach(function (l) { var m = new RegExp(l.replace(/ /g, '\\s*') + '\\s*:?', 'i').exec(t); if (m) pos.push({ k: l.replace(/\s+/g, '').toLowerCase(), i: m.index, e: m.index + m[0].length }); });
+    pos.sort(function (a, b) { return a.i - b.i; }); var o = {};
+    pos.forEach(function (p, n) { var end = n + 1 < pos.length ? pos[n + 1].i : t.length; o[p.k] = t.slice(p.e, end).replace(/^\s*:\s*/, '').replace(/\s+/g, ' ').trim(); }); return o; }
+  function apDlg() { return all('.modal.show,[role=dialog],dialog[open],.glass-modal,.rna-modal,.modal-content').filter(vis).filter(function (d) { return /entry\s*by|item\s*code/i.test(txt(d)); }).pop() || null; }
+  function apRead(dlg) { var t = txt(dlg), cut = t.search(/item\s*code/i), o = apVals(cut > 0 ? t.slice(0, cut) : t), items = [];
+    var tb = all('table', dlg).find(function (x) { return /item\s*code/i.test(txt(x.querySelector('thead') || x)); });
+    if (tb) all('tbody tr', tb).forEach(function (tr) { var c = all('td', tr), v = function (i) { var x = c[i]; if (!x) return ''; var inp = x.querySelector('input,textarea'); return String(inp ? inp.value : txt(x)).trim(); }; if (c.length >= 4) items.push({ code: v(0), name: v(1), uom: v(2), qty: v(3), det: v(4) }); });
+    o.items = items; return o; }
+  async function apClose(dlg) { if (!dlg) return; var x = all('button,a,span,[role=button]', dlg).filter(vis).find(function (b) { return /^\s*[x×✕]\s*$/i.test(txt(b)) || /close/i.test((b.getAttribute('aria-label') || '') + ' ' + (b.className || '')); });
+    if (x) press(x); else document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    for (var i = 0; i < 12 && vis(dlg) && apDlg(); i++) await sleep(250); }
+  function apCard() { var pn = $i('rnaPassNo'); return (pn && (pn.closest('.glass-card-body') || pn.closest('.card'))) || document; }
+  function apRows() { return all('tbody tr', document).filter(function (r) { return !r.closest('.modal,[role=dialog],dialog') && /N?RGP\s*\d{3,4}\s*\/\s*\d+/i.test(txt(r)); }); }
+  function apNo(r) { var m = txt(r).match(/N?RGP\s*\d{3,4}\s*\/\s*\d+/i); return m ? m[0].replace(/\s+/g, '').toUpperCase() : ''; }
+  async function apSearch(st, no) { for (var w = 0; w < 30 && !$i('rnaPassNo'); w++) await sleep(300);
+    var stS = $i('rnaStatus'), pn = $i('rnaPassNo'), sb = document.querySelector('.rna-buttons .glass-btn-primary') || btn(/^\s*search\s*$/i), before = apRows().map(txt).join('|');
+    if (stS && stS.value !== st) { stS.value = st; stS.dispatchEvent(new Event('change', { bubbles: true })); await sleep(350); }
+    if (pn) { setNative(pn, no || ''); await sleep(200); }
+    if (sb) press(sb);
+    for (var i = 0; i < 24; i++) { await sleep(350); var now = apRows(); if (no ? now.some(function (r) { return apNo(r) === no.toUpperCase(); }) : now.map(txt).join('|') !== before && i > 2) break; }
+    await sleep(500); return apRows(); }
+  function apYear(r) { var t = txt(r), y = [], re = /\b\d{1,2}[\/\-]\d{1,2}[\/\-](20\d\d)\b|\b(20\d\d)-\d\d-\d\d\b|[A-Z]{3}\s+\d{1,2},?\s*(20\d\d)/gi, m; while ((m = re.exec(t))) y.push(+(m[1] || m[2] || m[3])); return y.length ? Math.max.apply(null, y) : 0; }
+  async function apOpen(r) { var d = r.querySelector('.rna-details') || all('button,a', r).find(function (b) { return /detail|view/i.test(txt(b) + ' ' + (b.className || '')); }); if (!d) return null; press(d);
+    for (var q = 0; q < 20; q++) { await sleep(300); var g = apDlg(); if (g && /entry\s*by/i.test(txt(g))) { await sleep(300); return g; } } return null; }
+  async function doApList(j) {
+    show('Reading gate passes waiting for approval…', [stopBtn()]);
+    var known = (j.known || []).map(function (x) { return String(x).toUpperCase(); }), fy = +(j.fromYear || 2027), out = [], seen = {};
+    await apSearch('P', '');
+    var ps = all('select', apCard()).find(function (s) { return all('option', s).some(function (o) { return /^(50|100|all|-1)$/i.test(o.value); }); });
+    if (ps) { var best = all('option', ps).map(function (o) { return o.value; }).sort(function (a, b) { return (b === '-1' || /all/i.test(b) ? 1e9 : +b) - (a === '-1' || /all/i.test(a) ? 1e9 : +a); })[0]; ps.value = best; ps.dispatchEvent(new Event('change', { bubbles: true })); await sleep(900); }
+    for (var page = 0; page < 20; page++) {
+      var nos = apRows().map(apNo).filter(function (n) { return n && !seen[n]; });
+      for (var k = 0; k < nos.length; k++) { var jj = job(); if (!jj || jj.stop || jj.phase !== 'run') { ev('apList', { rows: out, partial: true }); return; }
+        var no = nos[k]; seen[no] = 1; var r = apRows().find(function (x) { return apNo(x) === no; }); if (!r) continue;
+        var yr = apYear(r); if (yr && yr < fy) continue;
+        if (known.indexOf(no) >= 0) { out.push({ no: no, row: txt(r).slice(0, 300), known: true }); continue; }
+        ev('apProg', { i: out.length + 1, no: no });
+        var g = await apOpen(r); if (!g) { out.push({ no: no, row: txt(r).slice(0, 300) }); continue; }
+        var d = apRead(g); await apClose(g);
+        var ym = String(d.entrydate || '').match(/(20\d\d)/); if (ym && +ym[1] < fy) continue;
+        out.push({ no: no, row: txt(r).slice(0, 300), d: d }); }
+      var nx = all('button,a,li', apCard()).filter(vis).find(function (b) { return /^\s*(next|›|»|>)\s*$/i.test(txt(b)) && !b.disabled && !/disabled/.test(b.className + ' ' + (b.parentElement && b.parentElement.className)); });
+      if (!nx) break; var before = apRows().map(apNo).join(','); press(nx); for (var w = 0; w < 15 && apRows().map(apNo).join(',') === before; w++) await sleep(300); if (apRows().map(apNo).join(',') === before) break; }
+    var x = job(); if (x) { x.phase = 'done'; put(x); } ev('apList', { rows: out });
+    show(out.length + ' gate pass' + (out.length === 1 ? '' : 'es') + ' read.', [['Back to app', function () { B.backApp && B.backApp(); }]]);
+  }
+  async function apOne(it) {
+    var no = String(it.no).toUpperCase(), un = it.act === 'U', R = await apSearch('P', no), r = R.find(function (x) { return apNo(x) === no; });
+    if (!r) { R = await apSearch('', no); r = R.find(function (x) { return apNo(x) === no; }); if (!r) return { st: 'fail', msg: 'Not in the approval list.' }; }
+    var t0 = txt(r); if (!un && /approved\s*by/i.test(t0) && !/unapprov/i.test(t0)) return { st: 'already', msg: 'Already approved in CUIMS.' };
+    ev('apStep', { no: no, st: 'work', msg: 'Opening details…' });
+    var g = await apOpen(r); if (!g) return { st: 'fail', msg: 'Details window did not open.' };
+    var rm = all('textarea', g).filter(vis)[0] || all('input[type=text]', g).filter(function (x) { return vis(x) && /remark/i.test((x.placeholder || '') + (x.id || '') + (x.name || '')); })[0];
+    if (rm) { rm.focus(); setNative(rm, it.rm || 'OK'); rm.dispatchEvent(new Event('change', { bubbles: true })); rm.dispatchEvent(new Event('blur', { bubbles: true })); }
+    await sleep(300); ev('apStep', { no: no, st: 'work', msg: 'Remarks typed · pressing ' + (un ? 'UnApprove' : 'Approve') + '…' });
+    var re = un ? /^\s*un\s*-?\s*approve\s*$/i : /^\s*approve\s*$/i, ap = all('button', g).filter(vis).find(function (b) { return re.test(txt(b)); });
+    if (!ap) { await apClose(g); return { st: 'fail', msg: (un ? 'UnApprove' : 'Approve') + ' button not found.' }; }
+    lastMsg = ''; press(ap); var sure = false;
+    for (var k = 0; k < 24; k++) { await sleep(350);
+      var c = all('.swal2-popup button,.swal-modal button,.modal.show button,[role=dialog] button,dialog[open] button,.glass-modal button,.confirm button').filter(vis).find(function (b) { var s = txt(b); return b !== ap && /^(sure|yes|ok|confirm|yes,?\s*(un)?approve|approve)\b/i.test(s) && !/cancel|^no\b|discard/i.test(s) && !re.test(s); });
+      if (c && !sure) { ev('apStep', { no: no, st: 'work', msg: 'Pressing Sure…' }); press(c); sure = true; continue; }
+      if (sure && /approved|success|updated|saved/i.test(popupText())) break;
+      if (/error|fail|invalid/i.test(popupText()) && k > 2) break; }
+    await sleep(900); var msg = popupText().replace(/^\s*\|\s*/, '').slice(0, 160);
+    var ok = all('.swal2-popup button,.swal-modal button,.modal.show button,[role=dialog] button').filter(vis).find(function (b) { return /^\s*ok\s*$/i.test(txt(b)); }); if (ok) press(ok);
+    var g2 = apDlg(); if (g2) await apClose(g2);
+    if (/error|fail|invalid/i.test(msg) && !/success/i.test(msg)) return { st: 'fail', msg: 'Portal: ' + msg };
+    var V = await apSearch('', no), v = V.find(function (x) { return apNo(x) === no; }), vt = v ? txt(v) : '';
+    if (!un && /approved\s*by/i.test(vt) && !/unapprov/i.test(vt)) return { st: 'ok', msg: 'Approved · checked in CUIMS' };
+    if (un && /unapprov|reject/i.test(vt)) return { st: 'ok', msg: 'Unapproved · checked in CUIMS' };
+    if (!v && sure) { var P = await apSearch('P', no); if (!P.some(function (x) { return apNo(x) === no; })) return { st: 'ok', msg: 'Done · no longer pending' }; }
+    return sure ? { st: 'check', msg: 'Pressed Sure, but CUIMS still shows: ' + (vt.slice(0, 90) || 'nothing') } : { st: 'fail', msg: 'The "Are you sure" popup did not show.' };
+  }
+  async function doApRun(j) {
+    var L = j.list || [], i = +(j.i || 0);
+    for (; i < L.length; i++) { var jj = job(); if (!jj || jj.stop || jj.phase !== 'run') { ev('apDone', { stopped: true, i: i }); show('Stopped.', [['Back to app', function () { B.backApp && B.backApp(); }]]); return; }
+      show('Approving ' + (i + 1) + ' of ' + L.length + ' · ' + L[i].no, [stopBtn()]);
+      var res; try { res = await apOne(L[i]); } catch (e) { res = { st: 'fail', msg: 'Stopped: ' + (e && e.message || e) }; }
+      ev('apStep', { no: String(L[i].no).toUpperCase(), st: res.st, msg: res.msg });
+      var y = job(); if (y) { y.i = i + 1; put(y); } }
+    var z = job(); if (z) { z.phase = 'done'; put(z); } ev('apDone', { i: L.length });
+    show('All done.', [['Back to app', function () { B.backApp && B.backApp(); }]]);
+  }
   async function run() {
     if (G.busy) return; var j = job(); if (!j || j.phase !== 'run') return; G.busy = true;
     try {
@@ -1860,7 +1946,7 @@
       if (j.kind === 'logintest') { var z = job(); z.phase = 'done'; put(z); ev('gpLoginOk', { url: location.pathname }); show('Login works.', [['Back to app', function () { B.backApp && B.backApp(); }]]); G.busy = false; return; }
       var want = j.url ? new URL(j.url).pathname : ''; if (want && location.pathname.toLowerCase() !== want.toLowerCase()) { location.href = j.url; G.busy = false; setTimeout(run, 3000); return; }
       await sleep(1500);
-      if (j.kind === 'gp') await doGp(j); else if (j.kind === 'st') await doStatus(j); else if (j.kind === 'appr') await doApprove(j); else if (j.kind === 'who') await doWho(j); else if (j.kind === 'find') await doFind(j);
+      if (j.kind === 'gp') await doGp(j); else if (j.kind === 'st') await doStatus(j); else if (j.kind === 'appr') await doApprove(j); else if (j.kind === 'who') await doWho(j); else if (j.kind === 'find') await doFind(j); else if (j.kind === 'apList') await doApList(j); else if (j.kind === 'apRun') await doApRun(j);
     } catch (e) { fail('Stopped: ' + (e && e.message || e)); }
     G.busy = false;
   }

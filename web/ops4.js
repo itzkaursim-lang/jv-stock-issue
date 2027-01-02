@@ -797,4 +797,5 @@ try { if (document.getElementById('app')) render(); } catch (e) {}
   /* sheet choices: pre-filled batches or blank, lines per article */
   try { const _rpS = rptPref; void _rpS; } catch (e) {}
 }
+try { window.JV4 = { li, pl, vHead, VIEW_TAB, sv }; } catch (e) {}
 })();
