@@ -252,8 +252,8 @@ function mkXlsx(t, p) {
       sheets.push(xSheet('Matrix', 'ws', p, ['Mess'].concat(D.map(d => pad(P(d).d) + ' ' + MON[P(d).m - 1]), ['Total KG']), mb, { left: 1, color: (ri, ci, val) => ci > 0 && ci <= D.length && val !== '' ? { bg: val < a ? 'E8F7EE' : val <= b ? 'FFF3DE' : 'FDE8EE', b: 1 } : null })); }
     sheets.push(xSheet(p.kind === 'day' ? 'Wastage' : 'Detailed', 'ws', p, head, body, { left: 2 }));
   } else {
-    const L = exRows(p.to), head = ['Item code', 'Item', 'Batch no', 'Qty', 'UOM', 'Mfg date', 'Expiry', 'Days left', 'Status', 'Action'];
-    const body = L.map(r => [r.code, r.name, r.bno || '', nmb(r.qty), r.uom || '', r.mfd ? fmtLong(r.mfd) : '', fmtLong(r.exp), r.left, EXB[r.band], r.act]);
+    const L = exRows(p.to), noAct = (DZ('ex').cols.find(c => c.k === 'act') || {}).on === false, head = ['Item code', 'Item', 'Batch no', 'Qty', 'UOM', 'Mfg date', 'Expiry', 'Days left', 'Status'].concat(noAct ? [] : ['Action']);
+    const body = L.map(r => [r.code, r.name, r.bno || '', nmb(r.qty), r.uom || '', r.mfd ? fmtLong(r.mfd) : '', fmtLong(r.exp), r.left, EXB[r.band]].concat(noAct ? [] : [r.act]));
     const cnt = ['exp', 'd15', 'd45', 'safe'].map(k => [EXB[k], L.filter(r => r.band === k).length, L.filter(r => r.band === k).map(r => r.name).slice(0, 6).join(', ')]);
     sheets.push(xSheet('Dashboard', 'ex', p, ['Status', 'Batches', 'Articles (first few)'], cnt, { left: 3, widths: [18, 10, 70] }));
     sheets.push(xSheet('Detailed', 'ex', p, head, body, { color: (ri, ci) => ci === 8 ? { b: 1, c: L[ri].band === 'exp' ? 'C8184A' : L[ri].band === 'd15' ? 'BE640A' : L[ri].band === 'd45' ? '8A6A1F' : '168250' } : null }));

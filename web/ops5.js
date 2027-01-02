@@ -152,3 +152,48 @@ try { const _vd = vDash; vDash = function () { let h = _vd(); const n = pendNos(
   h = h.replace(/(<b>Needs you<\/b>)<span>(\d+|all clear)<\/span><\/div><div class="jwc">(<div class="jempty">[\s\S]*?<\/div>)?/, (m, a, c) => a + '<span>' + (c === 'all clear' ? 1 : +c + 1) + '</span></div><div class="jwc">' + item); return h; }; } catch (e) {}
 try { if (document.getElementById('app')) render(); } catch (e) {}
 })();
+
+/* JV StoreOps · High Value Articles Expiry Tracker: only batches from your own locked High Value counts */
+(function () {
+'use strict';
+const J4 = window.JV4 || {}, li = J4.li, pl = J4.pl, vHead = J4.vHead;
+const mine = () => (typeof countSaved === 'function' ? countSaved() : []).filter(c => c.mode !== 'emp' && c.status === 'done');
+try { expiryRows = function () {
+  const seen = new Set(), out = [];
+  mine().forEach(c => (c.items || []).forEach(i => { if (seen.has(i.code) || !(i.variants || []).length) return; seen.add(i.code);
+    i.variants.forEach((v, k) => { if (!v.exp || v.cleared) return; out.push({ code: i.code, name: i.name, uom: i.uom, qty: v.qty, bno: v.bno || '', mfd: v.mfd, exp: v.exp, left: -days(v.exp), countDate: c.date, cid: c.id, idx: c.items.indexOf(i), k }); }); }));
+  return out.sort((a, b) => a.left - b.left); }; } catch (e) {}
+const actOn = () => { try { const a = DZ('ex').cols.find(c => c.k === 'act'); return !a || a.on !== false; } catch (e) { return true; } };
+XA.exActTog = () => { try { const d = DZ('ex'), a = d.cols.find(c => c.k === 'act'); if (a) a.on = !a.on; else d.cols.push({ k: 'act', on: false, label: 'Action' }); } catch (e) {} save(); render(); };
+const otherBatches = () => { const seen = new Set(); let n = 0; (S.counts || []).filter(c => c.mode === 'emp' && c.status === 'done').sort((a, b) => String(b.doneAt || '').localeCompare(String(a.doneAt || ''))).forEach(c => (c.items || []).forEach(i => { if (seen.has(i.code) || !(i.variants || []).length) return; seen.add(i.code); n += i.variants.filter(v => v.exp && !v.cleared).length; })); return n; };
+const WD = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], MO = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const dT = iso => { const d = new Date(iso); return isNaN(d) ? '' : WD[d.getDay()] + ' ' + String(d.getDate()).padStart(2, '0') + ' ' + MO[d.getMonth()] + ', ' + d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }); };
+const dL = iso => { if (!iso) return ''; const d = new Date(String(iso).slice(0, 10) + 'T12:00'); return isNaN(d) ? '' : String(d.getDate()).padStart(2, '0') + ' ' + MO[d.getMonth()] + ' ' + d.getFullYear(); };
+XV.expiry = function () {
+  const L = exRows(today()), g = k => L.filter(r => r.band === k), f = ui.exF || 'need', last = mine()[0], act = actOn();
+  const arts = new Set(L.map(r => r.code)).size, pend = (S.counts || []).some(c => c.mode !== 'emp' && c.status !== 'done' && c.status !== 'old'), ob = otherBatches();
+  let h = vHead('High Value Expiry Tracker', 'Batches from your High Value counts');
+  h += '<div class="exsrc"><span class="tx"><b>From your locked High Value counts</b><small>' + (last ? 'Latest batch entry per article · last count ' + esc(dT(last.doneAt || last.date)) : 'No locked High Value count yet') + '</small></span><i>' + arts + ' article' + (arts === 1 ? '' : 's') + '</i></div>';
+  h += '<div class="exhero">' + [['exp', 'EXPIRED', 'r'], ['d15', 'IN 15 DAYS', 'o'], ['d45', '16 TO 45', 'y'], ['safe', 'SAFE', 'g']].map(([k, l, c]) => '<div class="' + c + '"><b>' + g(k).length + '</b><span>' + l + '</span></div>').join('') + '</div>';
+  const need = L.filter(r => r.band !== 'safe').length;
+  h += '<div class="fchips apchips">' + [['need', 'Needs action ' + need], ['safe', 'Safe ' + g('safe').length], ['all', 'All ' + L.length]].map(([k, l]) => '<button class="chip' + (f === k ? ' on' : '') + '" data-a="exF" data-v="' + k + '">' + l + '</button>').join('') + '</div>';
+  const bands = f === 'need' ? ['exp', 'd15', 'd45'] : f === 'safe' ? ['safe'] : ['exp', 'd15', 'd45', 'safe'], BN = { exp: 'Expired', d15: 'Within 15 days', d45: '16 to 45 days', safe: 'Safe' }, PC = { exp: 'jpR', d15: 'jpR', d45: 'jpA', safe: 'jpG' };
+  let n = 0, any = false;
+  bands.forEach(k => { const R = g(k); if (!R.length) return; any = true;
+    h += '<div class="jtier"><em>' + (++n) + '</em><b>' + BN[k] + '</b><span>' + R.length + ' batch' + (R.length === 1 ? '' : 'es') + '</span></div>';
+    h += R.map(r => { const key = r.code + '|' + r.exp + '|' + (r.bno || ''), dl = r.left < 0 ? 'Expired ' + (-r.left) + ' day' + (r.left === -1 ? '' : 's') + ' ago' : r.left === 0 ? 'Expires today' : r.left + ' day' + (r.left === 1 ? '' : 's') + ' left';
+      return '<div class="excard"><div class="apl1"><b>' + esc(r.name) + '</b>' + pl(PC[k], dl) + '</div><div class="apl3">' + esc([r.code, r.bno ? 'Batch ' + r.bno : '', (r.qty !== '' && r.qty != null ? fmtN(r.qty) + ' ' + (r.uom || '') : ''), 'Exp ' + dL(r.exp)].filter(Boolean).join(' · ')) + '</div>' +
+        '<div class="exact">' + (act ? '<label><span>Action</span><input type="text" data-exa="' + esc(key) + '" value="' + esc(r.act || '') + '" placeholder="Type action"></label>' : '<span class="exsp"></span>') + '<button class="espill" data-a="expClear" data-v="' + r.cid + '|' + r.idx + '|' + r.k + '">Cleared</button></div></div>'; }).join(''); });
+  if (!any) h += '<div class="jwc"><div class="jempty">' + (L.length ? 'Nothing here.' : last ? 'No batch with an expiry date in your last High Value counts.' : 'Lock a High Value count with batch expiry dates to see them here.') + '</div></div>';
+  const no = [ob ? 'Other Articles counts by staff · ' + ob + ' batch' + (ob === 1 ? '' : 'es') : 'Other Articles counts by staff', pend ? 'Your open draft count · until you lock it' : '', 'Old random counts from before your own list'].filter(Boolean);
+  h += '<div class="exnote"><b>Not in this list</b>' + no.map(esc).join('<br>') + '</div>';
+  h += '<button class="exnote exbtn" data-a="gRepOpen" data-v="ex"><span class="tx"><b>Action column</b>' + (act ? 'Shown · hide it in Settings → PDF &amp; Excel' : 'Hidden · on screen, PDF and Excel') + '</span><span class="espill">Change</span></button>';
+  h += '<div style="height:170px"></div><div class="apfoot"><button class="btn main full" data-a="goSend" data-v="ex">Report &amp; email</button></div>';
+  return h + '</main>';
+};
+XA.exF = v => { ui.exF = v; render(); };
+try { const _g = XV.gRep; XV.gRep = function () { let h = _g(); const k = ui.gRep; if (k !== 'ex') return h; const a = actOn();
+  const card = '<div class="jwc" style="margin-top:8px"><div class="srow"><span class="tx"><b>Action column</b><span>' + (a ? 'Shown on screen, PDF and Excel' : 'Hidden on screen, PDF and Excel') + '</span></span><button class="sw' + (a ? ' on' : '') + '" data-a="exActTog" data-v="1"></button></div></div>';
+  const i = h.indexOf('</div></div>', h.indexOf('data-a="gCust"')); return i < 0 ? h : h.slice(0, i + 12) + card + h.slice(i + 12); }; } catch (e) {}
+try { if (document.getElementById('app')) render(); } catch (e) {}
+})();
