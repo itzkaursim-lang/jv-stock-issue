@@ -197,3 +197,96 @@ try { const _g = XV.gRep; XV.gRep = function () { let h = _g(); const k = ui.gRe
   const i = h.indexOf('</div></div>', h.indexOf('data-a="gCust"')); return i < 0 ? h : h.slice(0, i + 12) + card + h.slice(i + 12); }; } catch (e) {}
 try { if (document.getElementById('app')) render(); } catch (e) {}
 })();
+
+/* JV StoreOps · wastage by date (like Returns) + representatives read from CUIMS, hidden */
+(function () {
+'use strict';
+const J4 = window.JV4 || {}, li = J4.li, pl = J4.pl, vHead = J4.vHead, th = J4.th, sh = J4.sh;
+const stage = w => { try { return J4.gpStage(w); } catch (e) { const g = w.gp || {}; return g.approved ? 4 : g.no ? 2 : 1; } };
+const norm = c => { let x = String(c || '').trim().toUpperCase(); if (/^\d+$/.test(x)) x = 'GA' + x; return x; };
+const busy = () => { const r = R2().apRun; return !!((r && !r.done && Date.now() - (r.last || 0) < 120e3) || (ui.apRead && Date.now() - ui.apRead.at < 120e3) || (ui.gpB && ui.gpB.run)); };
+function whoStart(list, quiet) { list = [...new Set(list.map(norm).filter(Boolean))]; if (!list.length) return false;
+  if (busy()) { if (!quiet) toast('CUIMS is busy with another job. Try again when it finishes.'); return false; }
+  ui.who = { list, st: Object.fromEntries(list.map(c => [c, 'wait'])), res: {}, at: Date.now(), done: false };
+  if (!gpRun({ kind: 'whoAll', who: 'emp', bg: true, url: GP_URL, list, i: 0 })) { ui.who = null; return false; } return true; }
+const rerender = () => { if (ui.sheet) renderSheet(); render(); };
+(function () { const prev = window.onSiteEvent; window.onSiteEvent = function (raw) { let e = null; try { e = JSON.parse(raw); } catch (z) {}
+  if (!e || e.kind !== 'whoAll') return prev && prev(raw); const W = ui.who;
+  if (e.type === 'whoStep' && W) { W.st[e.emp] = 'work'; rerender(); return; }
+  if (e.type === 'whoOne') { const asked = norm(e.asked || e.emp), code = norm(e.emp || asked), old = S.ppl[asked] || S.ppl[code];
+    if (e.name) { const same = old && old.name === e.name && (old.desig || '') === (e.desig || '') && (old.dept || '') === (e.dept || '');
+      S.ppl[code] = Object.assign(S.ppl[code] || {}, old || {}, { name: e.name, dept: e.dept || '', desig: e.desig || '', at: e.at });
+      if (code !== asked) { S.ppl[asked] = S.ppl[code]; if (ui.wsF && norm(ui.wsF.rep) === asked) ui.wsF.rep = code; }
+      if (W) W.st[asked] = e.dept && !/hostel\s*mess/i.test(e.dept) ? 'check' : same ? 'same' : 'ok'; }
+    else if (W) { W.st[asked] = 'none'; W.res[asked] = e.err || 'Not found on CUIMS'; }
+    save(); rerender(); return; }
+  if (e.type === 'whoDone' || e.type === 'gpFail' || e.type === 'gpStopped') { if (W) { W.done = true; Object.keys(W.st).forEach(k => { if (W.st[k] === 'wait' || W.st[k] === 'work') { W.st[k] = 'none'; W.res[k] = e.msg || 'Not read'; } });
+      const single = W.list.length === 1, c = W.list[0], x = S.ppl[c]; if (single && ui.sheet) { if (x && x.name) toast('Found ' + x.name + (x.dept && !/hostel\s*mess/i.test(x.dept) ? ' · not Hostel Mess, check' : '')); else toast('Not found on CUIMS: ' + c); } }
+    save(); rerender(); return; }
+  return prev && prev(raw); }; })();
+
+/* one tap in the form: runs hidden, also by itself when an emp code is chosen */
+XA.pplLook = () => { const F = ui.wsF; if (!F || !F.rep) { toast('Type the emp code first.'); return; } F.rep = norm(F.rep); whoStart([F.rep]); renderSheet(); };
+const autoWho = () => { const F = ui.wsF; if (!F || !F.rep) return; F.rep = norm(F.rep); const x = S.ppl[F.rep]; if (!(x && x.name)) { whoStart([F.rep], true); renderSheet(); } };
+try { const _p = XA.pkPick; XA.pkPick = function (id) { const k = ui.pk && ui.pk.kind, r = _p.apply(this, arguments); if (k === 'rep') autoWho(); return r; }; } catch (e) {}
+try { const _u = XA.pkUse; XA.pkUse = function () { const k = ui.pk && ui.pk.kind, r = _u.apply(this, arguments); if (k === 'rep') autoWho(); return r; }; } catch (e) {}
+try { const _f = XS.wsForm; XS.wsForm = function () { let h = _f(); const F = ui.wsF || {}, c = norm(F.rep), W = ui.who, st = W && W.st[c];
+  if (c && (st === 'wait' || st === 'work') && !W.done) h = h.replace('<div class="jnote">Tap Fetch to read the name from CUIMS.</div>', '<div class="jwho"><span class="wspin"></span><span><b>Reading from CUIMS…</b><span>In the background · CUIMS stays hidden</span></span></div>');
+  else if (c && st === 'none') h = h.replace('<div class="jnote">Tap Fetch to read the name from CUIMS.</div>', '<div class="jnote bad">' + esc(W.res[c] || 'Not found on CUIMS') + ' · check the emp code</div>');
+  else h = h.replace('<div class="jnote">Tap Fetch to read the name from CUIMS.</div>', '<div class="jnote">The name fills in from CUIMS by itself.</div>');
+  return h.replace('data-a="pplLook">Fetch</button>', 'data-a="pplLook">' + (S.ppl[c] && S.ppl[c].name ? 'Refresh' : 'Fetch') + '</button>'); }; } catch (e) {}
+
+/* update all representatives in one tap */
+const ini = n => String(n || '?').split(/\s+/).filter(Boolean).slice(0, 2).map(x => x[0]).join('').toUpperCase() || '?';
+XA.whoAll = () => { const L = Object.keys(S.ppl || {}).filter(c => /^[A-Z]*\d+$/.test(c)); if (!L.length) { toast('No representatives saved yet.'); return; } whoStart(L); render(); };
+try { const _dm = XV.dMess; XV.dMess = function () { let h = _dm(); const P = Object.entries(S.ppl || {}), W = ui.who && ui.who.list.length > 1 ? ui.who : null, noName = P.filter(([e, x]) => !x.name).length, run = W && !W.done;
+  const card = '<div class="whocard"><small>' + P.length + ' representative' + (P.length === 1 ? '' : 's') + (noName ? ' · ' + noName + ' without name' : '') + '</small><b>Update all from CUIMS</b><small>One tap · runs hidden · about 3 s each</small>' +
+    '<button class="btn" data-a="whoAll"' + (run || !P.length ? ' disabled' : '') + '>' + (run ? 'Reading ' + W.list.filter(c => !['wait', 'work'].includes(W.st[c])).length + ' of ' + W.list.length + '…' : 'Update ' + P.length + ' now') + '</button>' + (run ? '<button class="btn ghost" data-a="apShow" style="margin-top:6px;color:#fff!important">Show CUIMS</button>' : '') + '</div>';
+  const pillOf = c => { if (!W || !(c in W.st)) return ''; const s = W.st[c]; return s === 'ok' ? pl('jpG', 'Updated') : s === 'same' ? pl('jpG', 'Same') : s === 'check' ? pl('jpR', 'Check') : s === 'none' ? pl('jpR', 'Not found') : s === 'work' ? '<span class="wspin"></span>' : pl('jpN', String(W.list.indexOf(c) + 1)); };
+  const rows = '<div class="jwc">' + (P.length ? P.map(([e, x]) => { const bad = x.dept && !/hostel\s*mess/i.test(x.dept); return '<div class="jli"><span class="whoav' + (bad ? ' bad' : !x.name ? ' no' : '') + '">' + (bad ? '!' : x.name ? esc(ini(x.name)) : '?') + '</span><span class="tx"><b>' + esc(x.name || e) + '</b><span>' + esc([e, x.desig, x.dept].filter(Boolean).join(' · ')) + (bad ? ' · not Hostel Mess, check' : '') + '</span></span>' + (pillOf(e) || (bad ? pl('jpR', 'Check') : '')) + '</div>'; }).join('') : '<div class="jempty">No representatives yet. They are saved when you make wastage entries.</div>') + '</div>';
+  const a = h.indexOf('<div class="jsh"><b>Representatives</b>'); if (a < 0) return h; const b = h.lastIndexOf('</main>');
+  return h.slice(0, a) + sh('Representatives', P.length + '') + card + rows + h.slice(b); }; } catch (e) {}
+
+/* wastage by date, like Returns */
+const dayOf = d => (S.ws || []).filter(w => w.date === d && !w.void);
+const tm = v => { if (!v) return ''; const [H, M] = String(v).split(':').map(Number); if (isNaN(H)) return v; return ((H + 11) % 12 + 1) + ':' + String(M || 0).padStart(2, '0') + (H < 12 ? ' AM' : ' PM'); };
+function gpTag(w) { const g = w.gp || {}, s = stage(w);
+  if (s === 4) return '<span class="wtg g">Approved ' + esc(g.no || '') + '</span>';
+  if (s === -1) return '<span class="wtg r">' + esc(g.no || '') + ' · unapproved</span>';
+  if (g.no) return '<span class="wtg a">' + esc(g.no) + ' · waiting ' + (s === 2 ? 'HOD' : 'Mgmt') + '</span>';
+  return '<button class="wtg k" data-a="gpCheck" data-v="' + w.id + '">Create gate pass</button>'; }
+function wCard(w) { const p = S.ppl[norm(w.rep)] || {}, rep = p.name ? p.name + (p.desig ? ' · ' + p.desig : '') : (w.rep ? w.rep + ' · name not read' : 'No representative');
+  return '<div class="wcard"><div class="wl1"><b>' + esc(w.mess || 'Mess') + '</b><span>' + fmtN(wsNet(w)) + ' KG</span></div>' +
+    '<div class="wl2">Sr ' + esc(w.sr || '') + ' · Copy ' + esc(w.copy || 2) + ' · Rep ' + esc(rep) + '</div>' +
+    '<div class="wl2">' + esc([w.taker, w.vehicle, w.inT ? 'In ' + tm(w.inT) : '', w.outT ? 'Out ' + tm(w.outT) : ''].filter(Boolean).join(' · ')) + '</div>' +
+    '<div class="wl3">' + gpTag(w) + (w.gp && w.gp.no && stage(w) !== 4 ? '<button class="wtg" data-a="gpSt" data-v="' + w.id + '">Check status</button>' : '') + '<button class="wtg" data-a="wsEdit" data-v="' + w.id + '">Edit</button><button class="wtg" data-a="wsDel" data-v="' + w.id + '">Delete</button></div></div>'; }
+XV.ws = function () {
+  const d = ui.wsDay || today(), td = today(), mode = ui.wsMode || 'day';
+  let h = vHead('Wastage', 'Gate passes for food waste · date wise');
+  h += '<div class="jsub">' + [['day', 'Day'], ['all', 'All days']].map(([k, l]) => '<button data-a="wsMode" data-v="' + k + '" class="' + (mode === k ? 'on' : '') + '">' + l + '</button>').join('') + '</div>';
+  if (mode === 'day') {
+    const by = {}; (S.ws || []).filter(w => !w.void).forEach(w => { const b = by[w.date] = by[w.date] || [0, 0]; b[0]++; if (stage(w) !== 4) b[1]++; });
+    const from = isoAdd(d, -20) < isoAdd(td, -45) ? isoAdd(d, -10) : isoAdd(td, -45), to = isoAdd(td, 7);
+    h += '<div class="jmon"><b>' + new Date(d + 'T12:00').toLocaleString('en-US', { month: 'long', year: 'numeric' }) + '</b><span><button data-a="wsDayGo" data-v="' + td + '"' + (d === td ? ' class="on"' : '') + '>Today</button><label class="jpick">Pick date<input type="date" class="dthid" data-wsday="1" value="' + d + '"></label></span></div><div class="jdays" id="jwsdays">';
+    for (let iso = from, n = 0; iso <= to && n < 120; iso = isoAdd(iso, 1), n++) { const dd = new Date(iso + 'T12:00'), b = by[iso];
+      h += '<button class="jd' + (iso === d ? ' on' : '') + '" data-a="wsDayGo" data-v="' + iso + '"><small>' + dd.toLocaleString('en-GB', { weekday: 'short' }) + '</small><b>' + dd.getDate() + '</b><i class="' + (b ? (b[1] ? 'ad' : 'gd') : '') + '"></i></button>'; }
+    h += '</div>';
+    const cen = () => { try { const el = document.getElementById('jwsdays'), o = el && el.querySelector('.jd.on'); if (el && o) el.scrollLeft = o.offsetLeft - el.offsetLeft - el.clientWidth / 2 + o.offsetWidth / 2; } catch (e) {} }; [60, 200, 500].forEach(t => setTimeout(cen, t));
+    const L = dayOf(d).sort((a, b) => (Number(a.sr) || 0) - (Number(b.sr) || 0)), net = L.reduce((s, w) => s + wsNet(w), 0), made = L.filter(w => w.gp && w.gp.no).length, ok = L.filter(w => stage(w) === 4).length;
+    h += '<div class="wdk"><small>' + esc(fmtLong(d)) + '</small><div class="big">' + fmtN(net) + ' <span>KG net · ' + L.length + ' entr' + (L.length === 1 ? 'y' : 'ies') + '</span></div><div class="cl"><div><b>' + made + '</b><span>GATE PASS MADE</span></div><div><b>' + ok + '</b><span>APPROVED</span></div><div><b>' + (L.length - made) + '</b><span>NO GATE PASS</span></div></div></div>';
+    h += L.length ? L.map(wCard).join('') : '<div class="jwc"><div class="jempty">No wastage on this day.</div></div>';
+    const miss = L.filter(w => !(w.gp && w.gp.no)).length;
+    if (L.length) h += '<div class="wtools"><button class="btn" data-a="goBatch">Create in batch' + (miss ? ' · ' + miss : '') + '</button><button class="btn" data-a="gpFind" data-v="' + d + '">Find gate pass nos.</button></div>';
+  } else {
+    const days = [...new Set((S.ws || []).filter(w => !w.void).map(w => w.date))].sort().reverse();
+    if (!days.length) h += '<div class="jwc"><div class="jempty">No wastage entries yet.</div></div>';
+    days.slice(0, 60).forEach(dd => { const L = dayOf(dd); h += '<div class="jsh"><b>' + esc(fmtLong(dd)) + '</b><span>' + fmtN(L.reduce((s, w) => s + wsNet(w), 0)) + ' KG · ' + L.length + '</span></div>' + L.map(wCard).join(''); });
+  }
+  h += '<div class="wtools"><button class="btn" data-a="goTrack">Track gate passes</button><button class="btn" data-a="goSend" data-v="ws">Report &amp; email</button></div>';
+  h += '<div style="height:150px"></div><div class="jfab"><button class="btn main" data-a="wsNew">+ New entry</button></div>';
+  return h + '</main>';
+};
+XA.wsMode = v => { ui.wsMode = v; render(); };
+XA.wsDayGo = v => { ui.wsDay = v; ui.wsMode = 'day'; render(); };
+try { if (document.getElementById('app')) render(); } catch (e) {}
+})();

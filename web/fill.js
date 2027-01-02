@@ -1938,6 +1938,30 @@
     var z = job(); if (z) { z.phase = 'done'; put(z); } ev('apDone', { i: L.length });
     show('All done.', [['Back to app', function () { B.backApp && B.backApp(); }]]);
   }
+  /* ---- representatives: look up one or many emp codes, CUIMS hidden ---- */
+  async function whoLook(code) {
+    var q = code.replace(/^[A-Z]+/, '') || code, sel = '.staff-search-input-wrap input[type=search]', inp = all(sel).filter(vis)[0];
+    if (!inp) { var sbtn = document.getElementById('search-staff') || btn(/staff\s*search/i); if (sbtn) sbtn.click(); for (var i = 0; i < 20 && !(inp = all(sel).filter(vis)[0]); i++) await sleep(300); }
+    if (!inp) inp = document.querySelector(sel);
+    if (!inp) return { emp: code, err: 'Staff Search did not open.' };
+    inp.focus(); setNative(inp, ''); await sleep(150); setNative(inp, q);
+    var box = null, t = '';
+    for (var k = 0; k < 30; k++) { await sleep(350); box = document.querySelector('.staff-search-drawer-content'); t = box ? (box.innerText || box.textContent || '') : ''; if (/records?\s*found/i.test(t) && t.indexOf(q) >= 0) { await sleep(400); t = box.innerText || box.textContent || ''; break; } if (/no\s*records?|0\s*records?\s*found/i.test(t) && k > 3) break; }
+    var lines = t.split(/\n+/).map(function (x) { return x.trim(); }).filter(function (x) { return x && !/^send$/i.test(x) && !/records?\s*found/i.test(x); });
+    var at = -1; for (var n = 0; n < lines.length; n++) { if (lines[n].indexOf(q) >= 0) { at = n; break; } }
+    var o = { emp: code, name: '', dept: '', desig: '' };
+    if (at >= 0) { var m = lines[at].match(/^(.*?)\s*\(\s*([A-Z]*\d+)\s*\)/); if (m && m[1]) { o.name = m[1].trim(); o.emp = m[2].toUpperCase(); o.dept = lines[at + 1] || ''; o.desig = lines[at + 2] || ''; } else if (at > 0) { o.name = lines[at - 1]; var m2 = lines[at].match(/([A-Z]*\d+)/); if (m2) o.emp = m2[1].toUpperCase(); o.dept = lines[at + 1] || ''; o.desig = lines[at + 2] || ''; } }
+    return o; }
+  async function doWhoAll(j) {
+    var L = j.list || [], i = +(j.i || 0);
+    for (; i < L.length; i++) { var jj = job(); if (!jj || jj.stop || jj.phase !== 'run') break;
+      var code = String(L[i]).toUpperCase().trim(); show('Reading ' + (i + 1) + ' of ' + L.length + ' · ' + code, [stopBtn()]);
+      ev('whoStep', { emp: code, st: 'work' });
+      var o; try { o = await whoLook(code); } catch (e) { o = { emp: code, err: String(e && e.message || e) }; }
+      o.asked = code; ev('whoOne', o); var y = job(); if (y) { y.i = i + 1; put(y); } }
+    var cl = document.querySelector('.staff-search-close'); if (cl) cl.click();
+    var z = job(); if (z) { z.phase = 'done'; put(z); } ev('whoDone', { n: L.length });
+    show('Done.', [['Back to app', function () { B.backApp && B.backApp(); }]]); }
   async function run() {
     if (G.busy) return; var j = job(); if (!j || j.phase !== 'run') return; G.busy = true;
     try {
@@ -1946,7 +1970,7 @@
       if (j.kind === 'logintest') { var z = job(); z.phase = 'done'; put(z); ev('gpLoginOk', { url: location.pathname }); show('Login works.', [['Back to app', function () { B.backApp && B.backApp(); }]]); G.busy = false; return; }
       var want = j.url ? new URL(j.url).pathname : ''; if (want && location.pathname.toLowerCase() !== want.toLowerCase()) { location.href = j.url; G.busy = false; setTimeout(run, 3000); return; }
       await sleep(1500);
-      if (j.kind === 'gp') await doGp(j); else if (j.kind === 'st') await doStatus(j); else if (j.kind === 'appr') await doApprove(j); else if (j.kind === 'who') await doWho(j); else if (j.kind === 'find') await doFind(j); else if (j.kind === 'apList') await doApList(j); else if (j.kind === 'apRun') await doApRun(j);
+      if (j.kind === 'gp') await doGp(j); else if (j.kind === 'st') await doStatus(j); else if (j.kind === 'appr') await doApprove(j); else if (j.kind === 'who') await doWho(j); else if (j.kind === 'find') await doFind(j); else if (j.kind === 'apList') await doApList(j); else if (j.kind === 'whoAll') await doWhoAll(j); else if (j.kind === 'apRun') await doApRun(j);
     } catch (e) { fail('Stopped: ' + (e && e.message || e)); }
     G.busy = false;
   }
