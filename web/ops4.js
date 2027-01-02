@@ -180,7 +180,7 @@ XV.dMess = function () {
 function pkItems(kind) {
   if (kind === 'taker') return (S.takers || []).map((x, i) => ({ id: String(i), t: x.name, s: [x.vehicle, x.mobile].filter(Boolean).join(' · '), k: [x.name, x.vehicle, x.mobile].join(' '), cols: [x.name, x.vehicle || '', x.mobile || ''] }));
   if (kind === 'mess') return (T(() => messList()) || []).map(m => ({ id: m, t: m, s: '', k: m }));
-  if (kind === 'rep') return Object.entries(S.ppl || {}).map(([e, x]) => ({ id: e, t: (x.name || e), s: [e, x.desig].filter(Boolean).join(' · '), k: [e, x.name, x.desig].join(' ') }));
+  if (kind === 'rep') return Object.entries(S.ppl || {}).filter(([e]) => !(/^\d+$/.test(e) && S.ppl[pplKey(e)])).map(([e, x]) => ({ id: e, t: (x.name || e), s: [e, x.desig].filter(Boolean).join(' · '), k: [e, x.name, x.desig].join(' ') }));
   return [];
 }
 const PK_T = { taker: 'Taken by', mess: 'Mess', rep: 'Requested by (representative)' };
@@ -208,7 +208,7 @@ XA.pkNewTaker = () => { const P = ui.pk, F = ui.wsF; if (!F) return; const q = S
 
 /* ---------- 8. gate pass form in sections ---------- */
 try { const _f = XS.wsForm; XS.wsForm = function () {
-  const F = ui.wsF || {}, pp = S.ppl[F.rep], store = (S.me && S.me.storeName) || 'Ration Store', net = nmb(F.gross) - nmb(F.drum);
+  const F = ui.wsF || {}, pp = pplOf(F.rep), store = (S.me && S.me.storeName) || 'Ration Store', net = nmb(F.gross) - nmb(F.drum);
   const inp = (k, l, t, ex) => '<div class="jf"><span class="jfl">' + l + '</span><input class="jin" type="' + (t || 'text') + '" data-wsf="' + k + '" value="' + esc(F[k] == null ? '' : F[k]) + '"' + (ex || '') + '></div>';
   const lock = (l, v, tag) => '<div class="jf"><span class="jfl">' + l + '</span><div class="jin jlk"><b>' + esc(v) + '</b>' + (tag ? '<i class="jpl jpV">' + esc(tag) + '</i>' : sv('lock', 15)) + '</div></div>';
   const pick = (kind, l, val, ph) => '<div class="jf"><span class="jfl">' + l + '</span><button class="jin jpk" data-a="pkOpen" data-v="' + kind + '"><span' + (val ? '' : ' class="ph"') + '>' + esc(val || ph) + '</span>' + sv('srch', 16) + '</button></div>';

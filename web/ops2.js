@@ -246,7 +246,7 @@ function mkXlsx(t, p) {
     sheets.push(det); const fr = det.freeze + 1; if (body.length && S.rs.xlSearch !== false && ci >= 0) sheets.push(searchSheet(t, p, { name: det.name, first: fr, last: fr + body.length - 1, heads: head, code: ci + off, nm: ni >= 0 ? ni + off : ci + off }));
   } else if (t === 'ws') {
     const L = wsIn(p), head = ['Date', 'Gate pass no.', 'Copy', 'Sr no.', 'Mess', 'Representative', 'Emp code', 'Taken by', 'Vehicle', 'Mobile', 'In', 'Out', 'Gross KG', 'Drum KG', 'Net KG'];
-    const body = L.map(w => [fmtLong(w.date), (w.gp && w.gp.no) || '', w.copy || 2, w.sr || '', w.mess, (S.ppl[w.rep] || {}).name || '', w.rep || '', w.taker || '', w.vehicle || '', w.mobile || '', w.inT || '', w.outT || '', nmb(w.gross), nmb(w.drum), wsNet(w)]);
+    const body = L.map(w => [fmtLong(w.date), (w.gp && w.gp.no) || '', w.copy || 2, w.sr || '', w.mess, (pplOf(w.rep) || {}).name || '', w.rep || '', w.taker || '', w.vehicle || '', w.mobile || '', w.inT || '', w.outT || '', nmb(w.gross), nmb(w.drum), wsNet(w)]);
     if (p.kind !== 'day') { const D = perDates(p).filter(d => L.some(w => w.date === d)), mess = [...new Set(L.map(w => w.mess))].sort(), v = (m, d) => r1(L.filter(w => w.mess === m && w.date === d).reduce((s, w) => s + wsNet(w), 0));
       const mb = mess.map(m => [m].concat(D.map(d => v(m, d) || ''), [r1(D.reduce((s, d) => s + v(m, d), 0))])); const [a, b] = R2().wsRng;
       sheets.push(xSheet('Matrix', 'ws', p, ['Mess'].concat(D.map(d => pad(P(d).d) + ' ' + MON[P(d).m - 1]), ['Total KG']), mb, { left: 1, color: (ri, ci, val) => ci > 0 && ci <= D.length && val !== '' ? { bg: val < a ? 'E8F7EE' : val <= b ? 'FFF3DE' : 'FDE8EE', b: 1 } : null })); }
@@ -386,7 +386,9 @@ XV.expiry = function () {
 XA.goSend = v => { const s = sc(); s.t = v || s.t; ui.view = 'send'; render(); window.scrollTo(0, 0); };
 
 /* ---------- people (emp code lookup memory) ---------- */
-function pplLine(emp) { const x = S.ppl[emp] || {}; return [x.name, x.desig, emp].filter(Boolean).join(' · '); }
+function pplKey(e) { let x = String(e || '').trim().toUpperCase(); if (/^\d+$/.test(x)) x = 'GA' + x; return x; }
+function pplOf(e) { R2(); const P = S.ppl || {}, a = P[e], b = P[pplKey(e)]; return (a && a.name ? a : b && b.name ? b : a || b) || null; }
+function pplLine(emp) { const x = pplOf(emp) || {}; return [x.name, x.desig, emp].filter(Boolean).join(' · '); }
 function messList() { R2(); return [...new Set(allStores().map(st => twNick(st)).concat(S.ws.map(w => w.mess)).filter(Boolean))].sort(); }
 
 /* ---------- wastage + gate pass ---------- */
@@ -445,7 +447,7 @@ function gpRun(j) { j.id = j.id || nid(); j.phase = 'run'; if (!N || !N.gpStart)
 XA.gpCheck = v => { const w = S.ws.find(x => String(x.id) === String(v)); if (!w) return; ui.gpW = w.id; ui.sheet = { kind: 'gpCheckSh' }; renderSheet(); };
 XS.gpCheckSh = () => { const w = S.ws.find(x => x.id === ui.gpW); if (!w) return ''; const row = (k, v) => '<div class="row" style="align-items:flex-start;gap:12px;border-bottom:1px solid #eee;padding:7px 0"><span class="note" style="min-width:120px">' + k + '</span><b style="text-align:right;word-break:break-word">' + esc(v) + '</b></div>';
   return '<div class="row"><h2>Final check</h2><button class="btn sm ghost" data-a="closeSheet">Cancel</button></div><div class="note">These go into CUIMS (staff2027) exactly like this. After filling, the portal stays open for you to check, and it saves only when you tap Add & Save there.</div>' +
-    row('Select Type', 'Non-Returnable GatePass') + row('Vendor', 'Other') + row('Vendor / Service Ctr. Name', w.taker) + row('Requested By', w.rep + (S.ppl[w.rep] ? ' (' + S.ppl[w.rep].name + ')' : '')) + row('Issue Type', 'Other') + row('Issue To', wsIssueTo(w)) + row('Reason', 'For Sale') + row('Remarks', wsRemarks(w)) +
+    row('Select Type', 'Non-Returnable GatePass') + row('Vendor', 'Other') + row('Vendor / Service Ctr. Name', w.taker) + row('Requested By', w.rep + (pplOf(w.rep) ? ' (' + pplOf(w.rep).name + ')' : '')) + row('Issue Type', 'Other') + row('Issue To', wsIssueTo(w)) + row('Reason', 'For Sale') + row('Remarks', wsRemarks(w)) +
     row('Item', 'KM:767 FOOD WASTE') + row('Item description', wsRemarks(w)) + row('Unit / Qty / Rate', 'KG / ' + fmtN(wsNet(w)) + ' / blank') +
     '<button class="btn main" style="width:100%;margin-top:12px" data-a="gpGo">Open CUIMS and fill</button>'; };
 XA.gpGo = () => { const w = S.ws.find(x => x.id === ui.gpW); if (!w) return; ui.sheet = null; renderSheet();

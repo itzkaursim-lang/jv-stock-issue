@@ -203,7 +203,12 @@ try { if (document.getElementById('app')) render(); } catch (e) {}
 'use strict';
 const J4 = window.JV4 || {}, li = J4.li, pl = J4.pl, vHead = J4.vHead, th = J4.th, sh = J4.sh;
 const stage = w => { try { return J4.gpStage(w); } catch (e) { const g = w.gp || {}; return g.approved ? 4 : g.no ? 2 : 1; } };
-const norm = c => { let x = String(c || '').trim().toUpperCase(); if (/^\d+$/.test(x)) x = 'GA' + x; return x; };
+const norm = c => pplKey(c);
+function repMerge() { R2(); const P = S.ppl || {}; let ch = false;
+  Object.keys(P).forEach(k => { const n = norm(k); if (n !== k) { const a = P[k] || {}, b = P[n] || {}; P[n] = Object.assign({}, a, b, (b.name ? {} : a.name ? { name: a.name, desig: a.desig, dept: a.dept } : {})); delete P[k]; ch = true; } });
+  return ch; }
+const repCodes = () => { repMerge(); const set = new Set(Object.keys(S.ppl || {}).filter(c => /^[A-Z]*\d+$/.test(c))); (S.ws || []).filter(w => !w.void && w.rep).forEach(w => set.add(norm(w.rep))); return [...set]; };
+try { if (repMerge()) save(); } catch (e) {}
 const busy = () => { const r = R2().apRun; return !!((r && !r.done && Date.now() - (r.last || 0) < 120e3) || (ui.apRead && Date.now() - ui.apRead.at < 120e3) || (ui.gpB && ui.gpB.run)); };
 function whoStart(list, quiet) { list = [...new Set(list.map(norm).filter(Boolean))]; if (!list.length) return false;
   if (busy()) { if (!quiet) toast('CUIMS is busy with another job. Try again when it finishes.'); return false; }
@@ -238,14 +243,21 @@ try { const _f = XS.wsForm; XS.wsForm = function () { let h = _f(); const F = ui
 
 /* update all representatives in one tap */
 const ini = n => String(n || '?').split(/\s+/).filter(Boolean).slice(0, 2).map(x => x[0]).join('').toUpperCase() || '?';
-XA.whoAll = () => { const L = Object.keys(S.ppl || {}).filter(c => /^[A-Z]*\d+$/.test(c)); if (!L.length) { toast('No representatives saved yet.'); return; } whoStart(L); render(); };
-try { const _dm = XV.dMess; XV.dMess = function () { let h = _dm(); const P = Object.entries(S.ppl || {}), W = ui.who && ui.who.list.length > 1 ? ui.who : null, noName = P.filter(([e, x]) => !x.name).length, run = W && !W.done;
-  const card = '<div class="whocard"><small>' + P.length + ' representative' + (P.length === 1 ? '' : 's') + (noName ? ' · ' + noName + ' without name' : '') + '</small><b>Update all from CUIMS</b><small>One tap · runs hidden · about 3 s each</small>' +
+XA.whoAll = () => { const L = repCodes(); if (!L.length) { toast('No representatives yet.'); return; } whoStart(L); render(); };
+XV.dMess = function () {
+  const codes = repCodes(), P = codes.map(c => [c, S.ppl[c] || {}]).sort((a, b) => String(a[1].name || 'zz' + a[0]).localeCompare(String(b[1].name || 'zz' + b[0]))), W = ui.who && ui.who.list.length > 1 ? ui.who : null, noName = P.filter(([e, x]) => !x.name).length, run = W && !W.done;
+  let h = vHead('Messes &amp; representatives', 'Any person can take wastage from any mess');
+  const E = (S.ws || []).filter(w => !w.void), M = {}; E.forEach(w => { const m = M[w.mess] = M[w.mess] || { n: 0, kg: 0, last: '', rep: '' }; m.n++; m.kg += wsNet(w); if (w.date >= m.last) { m.last = w.date; m.rep = w.rep; } });
+  const ML = Object.entries(M).sort((a, b) => b[1].n - a[1].n);
+  h += sh('Messes with wastage', ML.length + '') + '<div class="jwc">' + (ML.length ? ML.map(([m, x]) => { const p = pplOf(x.rep) || {}; return '<div class="jli">' + th('home', 'sage') + '<span class="tx"><b>' + esc(m) + '</b><span>' + x.n + ' entr' + (x.n === 1 ? 'y' : 'ies') + ' · ' + fmtN(x.kg) + ' KG · last ' + esc(fmtLong(x.last)) + (x.rep ? ' · ' + esc(p.name || x.rep) : '') + '</span></span></div>'; }).join('') : '<div class="jempty">No wastage entries yet.</div>') + '</div>';
+  h += '<div class="note" style="margin:6px 4px 0">Other stores and messes from CUIMS stay in the Mess picker when you make an entry.</div>';
+  const card = '<div class="whocard"><small>' + P.length + ' representative' + (P.length === 1 ? '' : 's') + (noName ? ' · ' + noName + ' without name' : ' · all have names') + '</small><b>Update all from CUIMS</b><small>One tap · runs hidden · about 3 s each</small>' +
     '<button class="btn" data-a="whoAll"' + (run || !P.length ? ' disabled' : '') + '>' + (run ? 'Reading ' + W.list.filter(c => !['wait', 'work'].includes(W.st[c])).length + ' of ' + W.list.length + '…' : 'Update ' + P.length + ' now') + '</button>' + (run ? '<button class="btn ghost" data-a="apShow" style="margin-top:6px;color:#fff!important">Show CUIMS</button>' : '') + '</div>';
   const pillOf = c => { if (!W || !(c in W.st)) return ''; const s = W.st[c]; return s === 'ok' ? pl('jpG', 'Updated') : s === 'same' ? pl('jpG', 'Same') : s === 'check' ? pl('jpR', 'Check') : s === 'none' ? pl('jpR', 'Not found') : s === 'work' ? '<span class="wspin"></span>' : pl('jpN', String(W.list.indexOf(c) + 1)); };
-  const rows = '<div class="jwc">' + (P.length ? P.map(([e, x]) => { const bad = x.dept && !/hostel\s*mess/i.test(x.dept); return '<div class="jli"><span class="whoav' + (bad ? ' bad' : !x.name ? ' no' : '') + '">' + (bad ? '!' : x.name ? esc(ini(x.name)) : '?') + '</span><span class="tx"><b>' + esc(x.name || e) + '</b><span>' + esc([e, x.desig, x.dept].filter(Boolean).join(' · ')) + (bad ? ' · not Hostel Mess, check' : '') + '</span></span>' + (pillOf(e) || (bad ? pl('jpR', 'Check') : '')) + '</div>'; }).join('') : '<div class="jempty">No representatives yet. They are saved when you make wastage entries.</div>') + '</div>';
-  const a = h.indexOf('<div class="jsh"><b>Representatives</b>'); if (a < 0) return h; const b = h.lastIndexOf('</main>');
-  return h.slice(0, a) + sh('Representatives', P.length + '') + card + rows + h.slice(b); }; } catch (e) {}
+  h += sh('Representatives', P.length + '') + card + '<div class="jwc">' + (P.length ? P.map(([e, x]) => { const bad = x.dept && !/hostel\s*mess/i.test(x.dept), n = E.filter(w => norm(w.rep) === e).length;
+    return '<div class="jli"><span class="whoav' + (bad ? ' bad' : !x.name ? ' no' : '') + '">' + (bad ? '!' : x.name ? esc(ini(x.name)) : '?') + '</span><span class="tx"><b>' + esc(x.name || e) + '</b><span>' + esc([e, x.desig, x.dept].filter(Boolean).join(' · ') + (x.name ? '' : ' · name not read yet')) + (n ? ' · ' + n + ' entr' + (n === 1 ? 'y' : 'ies') : '') + (bad ? ' · not Hostel Mess, check' : '') + '</span></span>' + (pillOf(e) || (bad ? pl('jpR', 'Check') : !x.name ? pl('jpA', 'No name') : '')) + '</div>'; }).join('') : '<div class="jempty">No representatives yet. They come from your wastage entries.</div>') + '</div>';
+  return h + '</main>';
+};
 
 /* wastage by date, like Returns */
 const dayOf = d => (S.ws || []).filter(w => w.date === d && !w.void);
